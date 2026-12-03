@@ -2,7 +2,7 @@
 
 **Status:** Done
 
-Implements [perception.md](../specs/perception.md): `bridge.faces`, `bridge.people` and `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the `perception` config block; `set_face_detection`, `set_people_perception`, `engage_person`; the seam's perception slice and the fake's controls; the `face_props` live tests. It deliberately leaves out a client's own perception (identities set by a client, replacing Naoqi's modules), learning faces, Naoqi's other per-person modules and the servers (perception.md open questions 3 to 7).
+Implements [perception.md](../specs/perception.md): `bridge.faces`, `bridge.people` and `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the `perception` config block; `set_face_detection`, `set_people_perception`, `engage_person`; the seam's perception slice and the fake's controls; the `face_props` live tests. It deliberately leaves out a client's own perception (identities set by a client, replacing Naoqi's modules), learning faces, Naoqi's other per-person modules and the servers (perception.md open questions 3 to 8).
 
 ## Scope
 
