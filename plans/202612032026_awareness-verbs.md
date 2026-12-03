@@ -18,9 +18,9 @@ Implements [perception.md](../specs/perception.md) ("Basic awareness"): `start_a
 
 1. The seam: the modes, `AwarenessRead`, the three calls on both robots.
 2. `refresh_awareness(engaged)`: read awareness, publish running and the modes with the person engaged (none when stopped), keep the person followed while it runs; read once at `start()`.
-3. `start_awareness`: modes checked (`ValueError`); a restart when going back to automatic from an engaged person; start; engage `person_id` (`CommandFailedError` when refused, the report refreshed first); refresh. `stop_awareness`: stop, refresh. One lock for both.
+3. `start_awareness`: modes checked, and with people perception on the person too (`ValueError`); a restart when going back to automatic from an engaged person; start; engage `person_id`, NAOqi's `False` logged and not raised (it engages all the same, measured on both sims with NAOqi's log showing no reason); refresh. `stop_awareness`: stop, refresh. One lock for both.
 4. The WebSocket commands and the protocol version.
-5. Fast tests on the fake and the stub; live tests: the modes read back, awareness choosing a face, and engaging the other of two faces, both in the camera's view (a 2.1 sim refused one out of view, perception.md open question 6).
+5. Fast tests on the fake and the stub; live tests: the modes read back, awareness choosing a face, and engaging the other of two faces.
 
 ## Verification
 

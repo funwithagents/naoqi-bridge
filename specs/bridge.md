@@ -46,7 +46,7 @@ Every action is `async`, returns `None` when it succeeded, and **raises** to say
 | `wake_up()` / `rest()` | `wake_up` / `rest` |
 | `stand_up()` / `sit_down()` | `go_to_posture("Stand"\|"Sit", 0.8, 3)`; `CommandFailedError` when it returns `False`. Cancelled: `stop_posture` |
 | `change_eyes_color(color)` | `fade_eyes` |
-| `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (`CommandFailedError` when it returns `False`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([perception.md](perception.md) "Basic awareness") |
+| `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (its `False` is logged, not raised: [perception.md](perception.md) "NAOqi's answer is no verdict"; a person `bridge.people` doesn't hold while it runs is a `ValueError`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([perception.md](perception.md) "Basic awareness") |
 | `set_face_detection(enabled)` / `set_people_perception(enabled)` | `subscribe_faces` / `unsubscribe_faces`, `subscribe_people` / `unsubscribe_people` ([perception.md](perception.md) "Verbs") |
 | `set_breathing_enabled(enabled, chain_name)` | `set_breathing` |
 | `run_behavior(name)` / `stop_behavior(name)` | `run_behavior` (awaits the behavior's end) / `stop_behavior` |

@@ -827,8 +827,9 @@ class NaoqiBridge:
 
         ``person_id`` (a ``Person.person_id``) has it engage that person; left out, it
         chooses whom to follow itself. Naoqi cannot disengage a person, so returning
-        to automatic from an engaged person restarts awareness. ``ValueError`` for an
-        unknown mode; ``CommandFailedError`` when Naoqi refuses the person."""
+        to automatic from an engaged person restarts awareness. Whom awareness then
+        follows is ``bridge.awareness.value.tracked_person_id``. ``ValueError`` for an
+        unknown mode, or a person ``bridge.people`` doesn't hold while it runs."""
         if engagement_mode not in ENGAGEMENT_MODES:
             raise ValueError(
                 f"unknown engagement_mode {engagement_mode!r}; "
@@ -839,6 +840,14 @@ class NaoqiBridge:
                 f"unknown tracking_mode {tracking_mode!r}; "
                 f"choose from {', '.join(TRACKING_MODES)}"
             )
+        people = self.people.value
+        if (
+            person_id is not None
+            and people.active
+            and person_id not in {p.person_id for p in people.people}
+        ):
+            present = ", ".join(str(p.person_id) for p in people.people) or "nobody"
+            raise ValueError(f"person {person_id} is not present; present: {present}")
         verb = "start_awareness"
         async with self._awareness_lock:
             current = self.awareness.value
@@ -847,16 +856,14 @@ class NaoqiBridge:
             await self._act(
                 verb, lambda r: r.start_awareness(engagement_mode, tracking_mode)
             )
-            engaged = None
             if person_id is not None:
-                if not await self._act(verb, lambda r: r.engage_person(person_id)):
-                    await self._perception.refresh_awareness(None)
-                    raise CommandFailedError(
-                        f"{verb} failed: Naoqi refused to engage person {person_id} "
-                        "(not in its population?)"
-                    )
-                engaged = person_id
-            await self._perception.refresh_awareness(engaged)
+                # Naoqi's answer is no verdict: running, it answers False with no
+                # reason logged and engages the person all the same (measured on 2.1
+                # and 2.8 sims). The person followed, from HumanTracked, confirms it.
+                accepted = await self._act(verb, lambda r: r.engage_person(person_id))
+                if not accepted:
+                    logger.debug("engagePerson(%d) answered False", person_id)
+            await self._perception.refresh_awareness(person_id)
 
     async def stop_awareness(self) -> None:
         """Stop basic awareness; ``bridge.awareness`` then follows nobody."""
