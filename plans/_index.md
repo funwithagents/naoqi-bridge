@@ -42,6 +42,8 @@ Implementation plans for naoqi-bridge — each plan turns a settled part of a sp
 | [202610161751_posture-observable.md](202610161751_posture-observable.md) | Posture observable ([bridge.md](../specs/bridge.md) "Posture"): `bridge.posture` from Naoqi's posture reads and events, `moving_to` around the bridge's own moves, the seam's `get_posture` / `subscribe_posture`, the fake's posture events, live tests | Done |
 | [202611201558_camera-yuv422.md](202611201558_camera-yuv422.md) | Camera frames in YUV422 ([camera.md](../specs/camera.md) "Colorspace"): the real robot subscribes in YUV422 and converts to BGR on the host (`yuv422_to_bgr`), `CameraFrame` unchanged; stub and live tests | Done |
 | [202612031840_naoqi-sim-perception-pin.md](202612031840_naoqi-sim-perception-pin.md) | naoqi-sim moved to its perception release (faces, people, face props, both cameras, touch), naoqi-viewer with it: 2.1 by default for a `sim` block without config, the per-camera `video_input`, the examples' window and top camera, the build command's `--naoqi`, the engines' images in CI's cache | Done |
+| [202612031855_observable-every-value.md](202612031855_observable-every-value.md) | Observable: the owner's `history`, the subscriber's `changes(every=True)`, a lapped subscriber's gap logged, `wait_for` over every value, `set_threadsafe`, `CHANGE_HISTORY` | Done |
+| [202612031856_perception-observables.md](202612031856_perception-observables.md) | Perception from Naoqi's modules ([perception.md](../specs/perception.md)): `bridge.faces`, `bridge.people` (arrivals, departures), `bridge.awareness`; the `perception` block and verbs; the seam's slice and the fake's controls; `face_props` live tests | In progress |
 
 ## Status legend
 

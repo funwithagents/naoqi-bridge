@@ -17,6 +17,8 @@ from naoqi_bridge.config import (
     JointsStream,
     JsonConfig,
     NaoqiBridgeConfig,
+    PerceptionModuleSettings,
+    PerceptionSettings,
     RobotSettings,
     SimSettings,
     StreamSettings,
@@ -40,6 +42,8 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
         or config.streams.cameras.top.enabled
         or config.streams.cameras.bottom.enabled
     )
+    # Nor does it make the robot run its perception modules.
+    assert not (config.perception.faces.enabled or config.perception.people.enabled)
     # A camera, once enabled, asks for QVGA at 10 fps unless told otherwise.
     assert config.streams.cameras.top == CameraStream(
         enabled=False, resolution="qvga", fps=10
@@ -56,6 +60,8 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
         CameraStream,
         CameraStreams,
         StreamSettings,
+        PerceptionModuleSettings,
+        PerceptionSettings,
         SimSettings,
         NaoqiBridgeConfig,
         McpServerSettings,
@@ -82,7 +88,12 @@ def test_a_full_config_loads_every_field():
                     "bottom": {"enabled": True, "resolution": "4vga", "fps": 1},
                 },
             },
+            "perception": {"faces": {"enabled": True}, "people": {"enabled": True}},
         }
+    )
+    assert config.perception == PerceptionSettings(
+        faces=PerceptionModuleSettings(enabled=True),
+        people=PerceptionModuleSettings(enabled=True),
     )
     assert config.robot == RobotSettings(
         ip="192.168.1.42", port=9600, connect_timeout_s=2.5
@@ -166,6 +177,14 @@ def test_a_full_config_loads_every_field():
         (
             {"streams": {"cameras": {"front": {}}}},
             "unknown key 'streams.cameras.front'",
+        ),
+        (
+            {"perception": {"faces": {"enabled": "yes"}}},
+            "perception.faces.enabled must be a boolean",
+        ),
+        (  # awareness has no switch
+            {"perception": {"awareness": {"enabled": True}}},
+            "unknown key 'perception.awareness'",
         ),
         ({"streams": []}, "streams must be an object"),
         ([], "config must be an object"),

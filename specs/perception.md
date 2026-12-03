@@ -1,0 +1,240 @@
+---
+code:
+  - src/naoqi_bridge/perception.py
+  - src/naoqi_bridge/bridge.py
+  - src/naoqi_bridge/config.py
+  - src/naoqi_bridge/robot.py
+  - src/naoqi_bridge/real_robot.py
+  - src/naoqi_bridge/fake_robot.py
+  - src/naoqi_bridge/testing/capabilities.py
+tests:
+  - tests/test_perception.py
+  - tests/test_real_robot.py
+  - tests/test_config.py
+  - tests-e2e/test_live_perception.py
+---
+
+# Perception: the faces in view, the people present, the person followed (`perception.py`)
+
+**Status:** Stable
+
+## Purpose
+
+What the robot perceives of the people in front of it, as three observables ([observable.md](observable.md)) a caller reads at any time and subscribes to:
+
+| Observable | Answers | Fed by (NAOqi) |
+|---|---|---|
+| `bridge.faces` | which faces the camera sees now | `ALFaceDetection` and its `FaceDetected` event |
+| `bridge.people` | who is in front of the robot, and who arrived or left | `ALPeoplePerception`: its events and its `PeoplePerception/Person/<id>/…` keys |
+| `bridge.awareness` | whom basic awareness follows | `ALBasicAwareness`: `HumanTracked`, `HumanLost` |
+
+The names follow NAOqi's own perception API, so a reader of NAOqi's documentation finds the same words, and NAOqi's split between them:
+
+- a **face** is in the current camera image;
+- a **person** is someone present, with an integer id that lasts while they are perceived, visible or not, and is not reused;
+- an **identity** is who a face or person is, when known: an opaque key (a name a face was learnt under, a client recognizer's key);
+- a **user**, in NAOqi's sense (`ALUserSession`: an identity that persists across visits, with a session and data), is not modelled.
+
+Today every report comes from NAOqi's modules, running on the robot: the bridge subscribes to them and translates what they publish, which costs a few hundred bytes an update and no camera stream. A client's own perception (its detectors and recognizer, over the camera frames, [camera.md](camera.md)) is the next step: it will feed the same observables, which is why every report says where it came from (`source`, "Sources" below).
+
+## Core concepts / Decided
+
+### The faces: `bridge.faces`
+
+```python
+@dataclass(frozen=True)
+class Face:
+    face_id: int                  # ALFaceDetection's id for the face
+    alpha: float                  # horizontal angle of the face's centre in the camera's frame, rad, + left
+    beta: float                   # vertical angle, rad, + down (NAOqi's conventions)
+    size_x: float                 # angular width, rad
+    size_y: float                 # angular height, rad
+    identity: str | None = None   # the label the face was learnt under, when recognised
+    score: float = 0.0            # the recognition score behind `identity`, 0 to 1
+
+@dataclass(frozen=True)
+class FaceReport:
+    faces: tuple[Face, ...]       # by face_id
+    ts: float                     # time.monotonic() when the bridge received it; 0.0 before any
+    naoqi_ts: float               # NAOqi's timestamp of the image, seconds on the robot's clock
+    camera: Camera | None         # the camera the faces were found in; None before any
+    camera_pose: tuple[float, ...]  # the camera's pose in FRAME_ROBOT, (x, y, z, wx, wy, wz); () before any
+    active: bool                  # face detection runs for the bridge. False means "unknown", not "nobody"
+    source: PerceptionSource = "naoqi"
+```
+
+- **From `FaceDetected`**, whose value is `[TimeStamp, [FaceInfo..., Time_Filtered_Reco_Info], CameraPose_InTorsoFrame, CameraPose_InRobotFrame, Camera_Id]`, each `FaceInfo` `[[0, alpha, beta, sizeX, sizeY], [faceID, scoreReco, faceLabel, …]]`. `identity` is `faceLabel` when it is a non-empty string, else `None`. The landmarks and the time-filtered recognition summary are not carried. An empty value (`[]`, NAOqi's "the faces are gone") is a report with no faces.
+- **Angles, not pixels.** NAOqi reports a face as angles in the camera's frame, which hold whatever the resolution; with the camera's field of view a consumer maps them to the image ([camera.md](camera.md) "The frame") and with `camera_pose` to the robot's frame.
+- **Published on a change of who is in view.** Every event `update`s the report; it is `set` when the set of `face_id`s changes, when a face's `identity` changes, and when `active` flips. So `faces.changes()` wakes on a face entering or leaving the image, a face recognised, detection starting or stopping, never on a face moving. NAOqi filters the faces itself; the bridge adds no debounce.
+
+### The people: `bridge.people`
+
+```python
+@dataclass(frozen=True)
+class Person:
+    person_id: int                # ALPeoplePerception's id
+    visible: bool                 # IsVisible: seen now
+    distance: float               # Distance, m: from the robot's camera
+    yaw: float                    # AnglesYawPitch, rad
+    pitch: float
+    position_robot: tuple[float, float, float]   # PositionInRobotFrame: the head, m
+    position_world: tuple[float, float, float]   # PositionInWorldFrame
+    present_since: float          # PresentSince, s
+    not_seen_since: float         # NotSeenSince, s
+    face_detected: bool           # IsFaceDetected (False when NAOqi has not said)
+    real_height: float            # RealHeight, m
+    identity: str | None = None   # who they are, when known
+
+class PersonDeparture(NamedTuple):
+    person_id: int
+    reason: Literal["left", "reset", "stopped"]
+
+@dataclass(frozen=True)
+class PeopleReport:
+    people: tuple[Person, ...]            # by person_id
+    arrived: tuple[int, ...]              # ids that joined `people` on this report
+    left: tuple[PersonDeparture, ...]     # people who left on this report
+    identified: tuple[int, ...]           # people present whose identity became known on this report
+    ts: float                             # time.monotonic() of the read; 0.0 before any
+    active: bool                          # people perception runs for the bridge; False is "unknown"
+    source: PerceptionSource = "naoqi"
+```
+
+- **From NAOqi's population.** `PeoplePerception/PopulationUpdated`, `JustArrived`, `JustLeft` and `PopulationReset` each prompt a read of the population: `PeoplePerception/PeopleList`, then each person's keys in one `ALMemory.getListData` (`robot.read_people()`). Reads are coalesced: one in flight at a time, and one more after it when events came meanwhile, so the report follows NAOqi's 5 Hz without queueing.
+- **Arrivals and departures come from the population itself**, by comparing a read with the last: an id in this read and not the last is in `arrived`, an id in the last and not this one is in `left`. So `arrived` and `left` always agree with `people`, whatever order NAOqi's events arrive in. The reason is `"left"` for a person NAOqi forgot (not seen for `TimeBeforePersonDisappears`, 10 s by default, or for `TimeBeforeVisiblePersonDisappears`, 2 s, in view); `"reset"` when NAOqi emptied its population (`PopulationReset`: `resetPopulation()`, or its last subscriber left); `"stopped"` when the bridge stopped reading (the switch off, the session's end).
+- **`identified`** lists the people present whose `identity` was set on this report, at most once per person; a person who arrives already identified is in `arrived` only. With NAOqi as the source `identity` stays `None` today: NAOqi recognises faces, not people, and does not say which person a face belongs to (open question 1).
+- **Published on presence only.** The report is `set` on an arrival, a departure, an identification or an `active` flip, and `update`d on every other read (fresh positions and distances for a reader of `value`). `arrived`, `left` and `identified` are non-empty only on the report that published them. A client that acts on each arrival and departure reads `people.changes(every=True)`, which keeps up to `CHANGE_HISTORY` reports ([observable.md](observable.md)).
+- **What NAOqi's population is.** One person per face NAOqi tracks, within `MaximumDetectionRange` (3.5 m by default). A person NAOqi loses and finds again may come back under a new id (measured on a Nao v5: a person walking from 0.8 to 1.3 m got three ids). A person is a track, not an identity.
+
+### The person followed: `bridge.awareness`
+
+```python
+@dataclass(frozen=True)
+class AwarenessReport:
+    tracked_person_id: int | None  # the person basic awareness follows; None: nobody
+    ts: float                      # time.monotonic() of the last change; 0.0 before any
+    active: bool                   # the bridge listens to awareness (inside a session)
+```
+
+- **From `ALBasicAwareness/HumanTracked`** (the person's id, `-1` for nobody) and `HumanLost` (nobody). The id is a `Person.person_id`, so a client finds the person on `bridge.people` when people perception runs.
+- **Always on, no switch**, like posture: it only listens to two events and costs the robot nothing. Whether awareness runs is NAOqi's (`set_basic_awareness_state`, or Autonomous Life); when the bridge stops awareness itself, the followed person is set to `None` at once, since NAOqi may not say so.
+- **Published on a change** of the followed person.
+
+### Verbs
+
+| Verb | What it does |
+|---|---|
+| `set_face_detection(enabled)` | Subscribes the bridge to `ALFaceDetection` (or unsubscribes it) and follows `FaceDetected`; `bridge.faces` turns active, or publishes its inactive value |
+| `set_people_perception(enabled)` | The same for `ALPeoplePerception` and `bridge.people`; turned off, everyone present leaves as `"stopped"` |
+| `engage_person(person_id)` | `ALBasicAwareness.engagePerson(person_id)`: awareness follows that person. `CommandFailedError` when NAOqi refuses (an id it does not know); awareness must run for the head to move |
+
+- They are instant verbs ([bridge.md](bridge.md) "Cancellation"): mode switches, no motors check. On a stopped bridge they raise `NotRunningError`.
+- **What subscribing costs.** NAOqi's extractors process frames only while they have subscribers. The bridge subscribes as `NaoqiBridgeFaces` and `NaoqiBridgePeople` at `PERCEPTION_PERIOD_MS = 200` ms, awareness's own rate; it first unsubscribes those names, which a bridge that died may have left behind. When awareness runs it subscribes to people perception too, so NAOqi's population may change without the bridge subscribed: `bridge.people` reports only while the bridge's own switch is on, so `active` keeps its meaning.
+- **The switches last the session**: each session starts from the config (below).
+
+### Sources
+
+```python
+type PerceptionSource = Literal["naoqi"]
+```
+
+Every report carries `source`. Today it is always `"naoqi"`. A client's own perception will add `"client"`: a client that runs its own detectors and recognizer (over `bridge.cameras`, or a faster stream from the robot) will either set people's identities on NAOqi's population, or replace NAOqi's modules and publish its own people, which basic awareness then follows. The reports keep their shape either way, so a consumer written against NAOqi's perception keeps working; only `source` changes. That design is its own spec.
+
+### Config: the `perception` block
+
+```json
+"perception": {
+  "faces":  { "enabled": false },
+  "people": { "enabled": false }
+}
+```
+
+```python
+@dataclass
+class PerceptionModuleSettings(JsonConfig):
+    enabled: bool = False
+
+@dataclass
+class PerceptionSettings(JsonConfig):
+    faces: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+    people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+```
+
+- Off by default: subscribing makes the robot process its camera, which the default config never asks for.
+- A block of its own, beside `streams`, because its switches also have verbs and because each one starts processing on the robot, where a stream only reads what NAOqi already produces.
+- Awareness has no switch (above).
+
+### Lifecycle
+
+- **`start()`**, after the posture and before the mic and camera feeds: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture), then each perception module the config enables (a failure is logged and leaves that observable inactive).
+- **`stop()`**, before the feeds: unsubscribes everything; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`), `bridge.awareness` publishes nobody, inactive.
+- **The observables belong to the bridge** and outlive its sessions, as `bridge.posture` does.
+- **NAOqi's callbacks** arrive on NAOqi's threads and are marshalled onto the loop; a callback after the switch went off is dropped.
+
+### The seam ([robot.md](robot.md))
+
+```python
+@dataclass(frozen=True)
+class PersonRead:                 # one person's keys, in NAOqi's terms
+    person_id: int
+    visible: bool
+    distance: float
+    yaw: float
+    pitch: float
+    position_robot: tuple[float, float, float]
+    position_world: tuple[float, float, float]
+    present_since: float
+    not_seen_since: float
+    face_detected: bool
+    real_height: float
+
+class NaoqiRobot(Protocol):
+    def subscribe_faces(self, callback: FacesCallback) -> None: ...       # extractor + FaceDetected
+    def unsubscribe_faces(self) -> None: ...
+    def subscribe_people(self, callback: PeopleCallback) -> None: ...     # extractor + its 4 events
+    def unsubscribe_people(self) -> None: ...
+    def read_people(self) -> list[PersonRead]: ...
+    def subscribe_awareness(self, callback: AwarenessCallback) -> None: ...  # HumanTracked, HumanLost
+    def unsubscribe_awareness(self) -> None: ...
+    def engage_person(self, person_id: int) -> bool: ...
+```
+
+- `RealNaoqiRobot`: an extractor subscription is `unsubscribe(name)` (its error ignored), then `subscribe(name, PERCEPTION_PERIOD_MS, 0.0)`; the events are `ALMemory` subscribers, as for posture. `read_people` reads `PeoplePerception/PeopleList` (a missing key is an empty population), then the person keys of every id in one `getListData`; a person whose keys are already gone (they left between the two calls) is skipped.
+- The callbacks receive NAOqi's values as they are (`FaceDetected`'s nested lists, an id); `perception.py` parses them, so the fake and the real robot share the parser.
+- `FakeNaoqiRobot` records the subscriptions and lets a test act as NAOqi: `emit_faces(faces, camera)` raises `FaceDetected` with NAOqi's format, `people` holds the population `read_people` returns, `people_event(key, value)` raises a population event, `awareness_event(key, value)` an awareness one; `engage_person` succeeds for an id in `people`.
+
+### Testing
+
+**Fast tier** (`tests/test_perception.py` on the fake, `tests/test_real_robot.py` on the stub `qi`):
+
+- `FaceDetected` values parse into faces with their angles, size, label and score; the empty value is no faces; the recognition summary is not taken for a face.
+- `bridge.faces`: inactive outside a session and with the switch off; active once switched on; `set` on a face entering, leaving or recognised, `update` on a face moving; inactive again when switched off and at `stop()`.
+- `bridge.people`: an arrival on the read that shows a new person, its departure as `"left"` on the read without them, `"reset"` after `PopulationReset`, `"stopped"` when switched off and at `stop()`; positions updated without a wake-up; `every=True` reading each arrival and departure in order; a burst of events coalesced into reads, the last read the population's.
+- `bridge.awareness`: the followed person from `HumanTracked`, `None` on `-1` and `HumanLost`, `None` when the bridge stops awareness; inactive outside a session.
+- The verbs: `NotRunningError` on a stopped bridge; `engage_person` refused for an unknown id; the config's switches applied at `start()`, the verbs' changes not carried into the next session.
+- The real robot: the extractor subscribed after clearing its name, the events subscribed and unsubscribed, the population read in one `getListData` and parsed, a person gone between the calls skipped.
+
+**Live tier** (`tests-e2e/test_live_perception.py`), gated on `face_props` ([testing_support.md](testing_support.md)): a sim the session started, whose world takes props and whose NAOqi detects faces (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` on its perception engine). A face prop spawned in front of the top camera:
+
+- appears on `bridge.faces` within a few seconds, at angles near the ones its position gives, and leaves the faces once despawned;
+- arrives on `bridge.people` once, at a `position_robot` within 0.3 m of where it was spawned, and leaves as `"left"` once despawned (after NAOqi's timeouts);
+- with awareness started and `room_to_move`, becomes the person `bridge.awareness` follows.
+
+## Relationship to the other specs
+
+- **[observable.md](observable.md):** the three observables keep `CHANGE_HISTORY`; their producers are NAOqi's callbacks, marshalled onto the loop.
+- **[bridge.md](bridge.md):** `bridge.faces`, `bridge.people`, `bridge.awareness`; the verbs; their place in `start()` / `stop()`; `set_basic_awareness_state` clearing the followed person.
+- **[config.md](config.md):** the `perception` block.
+- **[robot.md](robot.md):** the seam's perception slice; the fake's controls.
+- **[camera.md](camera.md):** a face's angles map to the camera's image through its field of view; a client's own perception reads the camera feeds.
+- **[testing_support.md](testing_support.md):** the `face_props` capability.
+
+## Open questions
+
+1. **A face's person.** NAOqi's docs do not say whether `FaceDetected`'s `faceID` is the person's id. If a Nao shows it is, NAOqi's recognised labels become people's identities; otherwise a face would be matched to a person by its angles. To measure on a Nao, with recognition on and a learnt face.
+2. **NAOqi's cadence on a Nao.** Whether a Nao raises `FaceDetected` once per processed frame, and its empty value once or at every frame without a face, is unmeasured (naoqi-sim follows the documentation); a debounce would come from that measurement.
+3. **A client's own perception** (sources above): setting identities on NAOqi's people (`identify(person_id, identity)`), and replacing NAOqi's modules with a client's results so basic awareness follows them (pausing the module, publishing its contract); with the faster camera stream from the robot for Wi-Fi.
+4. **Learning faces.** `learnFace`, `forgetPerson` and the learnt names as verbs, once a client wants NAOqi's recognition rather than its own. naoqi-sim's recognition is a stub.
+5. **More about a person.** NAOqi's other modules add per-person keys (age, gender, smile and expression; gaze and whether the person looks at the robot; engagement zones), each at the cost of another subscription. Added under NAOqi's names when a client needs one.
+6. **Awareness's state.** Whether awareness runs, its engagement and tracking modes, and the stimuli it reacts to (`StimulusDetected`) could join `bridge.awareness`; NAOqi signals no change of the first three, so they would be read, not followed.
+7. **The servers.** Neither the WebSocket nor the MCP server carries perception yet.

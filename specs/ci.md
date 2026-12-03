@@ -59,7 +59,7 @@ One entry per NAOqi version, each on its own runner, since one sim runs per mach
 
 ### Required capabilities and expected skips
 
-Each `e2e-sim` entry runs on the `sim` target, so the harness holds it to the `sim` profile (`sim`, `audio_in`, `audio_inject`, `camera`, `room_to_move`: [testing_support.md](testing_support.md) "Profiles") with no variable to set. A sim that comes up without one of them, an audio input or a render camera that didn't start, fails the run, every test erroring at setup with the missing name, instead of turning green with the tests that needed it skipped. CI declares nothing; `room_to_move` comes with the `sim` target.
+Each `e2e-sim` entry runs on the `sim` target, so the harness holds it to the `sim` profile (`sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move`: [testing_support.md](testing_support.md) "Profiles") with no variable to set. A sim that comes up without one of them, an audio input or a render camera that didn't start, fails the run, every test erroring at setup with the missing name, instead of turning green with the tests that needed it skipped. CI declares nothing; `room_to_move` comes with the `sim` target.
 
 What a sim lacks then skips by design, named by the skip reason (`-rs`), and is the same on both entries:
 

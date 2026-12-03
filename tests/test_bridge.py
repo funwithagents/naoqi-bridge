@@ -764,11 +764,14 @@ def test_a_start_cancelled_while_connecting_closes_the_robot(
     running, elapsed = asyncio.run(run())
     assert not running
     assert elapsed >= 0.1  # waited for the connection in flight
-    # the bring-up ran through (touch and posture are always on), then was undone
+    # the bring-up ran through (touch, posture and awareness are always on), then
+    # was undone
     assert command_names(robots[0]) == [
         "connect",
         "subscribe_touch",
         "subscribe_posture",
+        "subscribe_awareness",
+        "unsubscribe_awareness",
         "unsubscribe_touch",
         "unsubscribe_posture",
         "close",
@@ -852,7 +855,12 @@ def test_disabled_streams_are_not_subscribed_and_their_apis_refuse():
             return [name for name, _ in fake(bridge).commands]
 
     # Touch and posture have no switch: subscribed with no stream enabled.
-    assert asyncio.run(run()) == ["connect", "subscribe_touch", "subscribe_posture"]
+    assert asyncio.run(run()) == [
+        "connect",
+        "subscribe_touch",
+        "subscribe_posture",
+        "subscribe_awareness",
+    ]
 
 
 def test_a_failing_touch_subscription_is_logged_and_the_bridge_still_starts(
@@ -874,7 +882,7 @@ def test_a_failing_touch_subscription_is_logged_and_the_bridge_still_starts(
 
     running, received, commands = asyncio.run(run())
     assert running and received == []
-    assert commands == ["connect", "subscribe_posture"]
+    assert commands == ["connect", "subscribe_posture", "subscribe_awareness"]
     assert "Touch subscription failed; on_touch will not emit" in caplog.messages
 
 

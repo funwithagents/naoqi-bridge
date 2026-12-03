@@ -89,11 +89,17 @@ SIM_SERVICES = ["NaoqiSim", "ALMemory", "ALAudioDevice", "ALVideoDevice", "ALMot
 ROBOT_SERVICES = ["ALMemory", "ALAudioDevice", "ALVideoDevice", "ALSystem", "ALMotion"]
 
 
-def sim_memory(version: str, audio: str = "fake", camera: str = "render") -> dict:
+def sim_memory(
+    version: str,
+    audio: str = "fake",
+    camera: str = "render",
+    perception: str = "engine",
+) -> dict:
     return {
         "NaoqiSim/NaoqiVersion": version,
         "NaoqiSim/Audio/Source": audio,
         "NaoqiSim/Camera/Source": camera,
+        "NaoqiSim/Perception/Source": perception,
     }
 
 
@@ -104,10 +110,25 @@ def test_the_sessions_sim_meets_the_sim_profile(version: str):
         StubCatalog(),  # the animations package only: no dance, body action or app
         owns_fake_audio=True,
     )
-    assert probe.caps == {"sim", "audio_in", "audio_inject", "camera"}
+    assert probe.caps == {"sim", "audio_in", "audio_inject", "camera", "face_props"}
     assert probe.naoqi_version == version
     target = LiveTarget("sim", version, probe.caps, frozenset({"room_to_move"}))
     assert PROFILES["sim"] <= target.caps
+
+
+def test_face_props_need_the_sessions_sim_and_its_perception_engine():
+    without_engine = probe_capabilities(
+        StubNaoqi(SIM_SERVICES, sim_memory("2.1.4.13", perception="none")),
+        StubCatalog(),
+        owns_fake_audio=True,
+    )
+    borrowed = probe_capabilities(
+        StubNaoqi(SIM_SERVICES, sim_memory("2.1.4.13")),
+        StubCatalog(),
+        owns_fake_audio=False,  # its props are another process's
+    )
+    assert "face_props" not in without_engine.caps
+    assert "face_props" not in borrowed.caps
 
 
 def test_a_borrowed_sim_without_devices_offers_neither_audio_nor_camera():
@@ -159,7 +180,7 @@ def test_an_unreadable_sim_key_drops_that_capability_only():
     probe = probe_capabilities(
         StubNaoqi(SIM_SERVICES, memory), StubCatalog(), owns_fake_audio=True
     )
-    assert probe.caps == {"sim", "audio_in", "audio_inject"}
+    assert probe.caps == {"sim", "audio_in", "audio_inject", "face_props"}
 
 
 # endregion

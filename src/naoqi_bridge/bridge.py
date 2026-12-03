@@ -36,6 +36,7 @@ from .errors import (
 from .events import Event
 from .microphone import MicFeed
 from .observable import Observable
+from .perception import AwarenessReport, FaceReport, PeopleReport, Perception
 from .robot import (
     CAMERAS,
     POSTURE_KEYS,
@@ -311,6 +312,7 @@ class NaoqiBridge:
         self._move_run: asyncio.Future[Any] | None = None
         self._posture_read: asyncio.Task[None] | None = None
         self._joints: Observable[JointsState | None] = Observable(None)
+        self._perception = Perception()
         self._mic = MicFeed()
         cameras = config.streams.cameras
         self._cameras: dict[Camera, CameraFeed] = {
@@ -406,6 +408,7 @@ class NaoqiBridge:
                     "Touch subscription failed; on_touch will not emit", exc_info=True
                 )
             await self._start_posture(robot)
+            await self._perception.start(robot, self._config.perception)
             if streams.audio.enabled:
                 await self._mic.start(robot, streams.audio.channel)
             for camera, feed in self._cameras.items():
@@ -471,6 +474,7 @@ class NaoqiBridge:
 
     async def _teardown(self, robot: NaoqiRobot) -> None:
         await self._close_viewer()
+        await self._perception.stop()
         for feed in self._cameras.values():
             await feed.stop()
         await self._mic.stop()
@@ -496,6 +500,23 @@ class NaoqiBridge:
         """The robot's posture (``None`` outside a session, or when it couldn't be
         read at start), and the posture a bridge verb is moving it to."""
         return self._posture
+
+    @property
+    def faces(self) -> Observable[FaceReport]:
+        """The faces in view now, from Naoqi's face detection while the bridge runs it
+        (``set_face_detection``, specs/perception.md)."""
+        return self._perception.faces
+
+    @property
+    def people(self) -> Observable[PeopleReport]:
+        """Who is in front of the robot, and who arrived or left, from Naoqi's people
+        perception while the bridge runs it (``set_people_perception``)."""
+        return self._perception.people
+
+    @property
+    def awareness(self) -> Observable[AwarenessReport]:
+        """The person basic awareness follows, while a session runs."""
+        return self._perception.awareness
 
     @property
     def joints(self) -> Observable[JointsState | None]:
@@ -796,6 +817,41 @@ class NaoqiBridge:
             "set_basic_awareness_state",
             lambda r: r.set_basic_awareness(enabled, engagement_mode, tracking_mode),
         )
+        if not enabled:
+            self._perception.clear_tracked()
+
+    async def set_face_detection(self, enabled: bool) -> None:
+        """Run Naoqi's face detection for ``bridge.faces``, or stop it
+        (specs/perception.md "Verbs")."""
+        await self._perception_switch(
+            "set_face_detection", self._perception.set_faces, enabled
+        )
+
+    async def set_people_perception(self, enabled: bool) -> None:
+        """Run Naoqi's people perception for ``bridge.people``, or stop it; stopped,
+        everyone present leaves as ``"stopped"``."""
+        await self._perception_switch(
+            "set_people_perception", self._perception.set_people, enabled
+        )
+
+    async def _perception_switch(
+        self, verb: str, switch: Callable[[bool], Coroutine[Any, Any, None]], on: bool
+    ) -> None:
+        _ = self.robot  # NotRunningError while stopped
+        try:
+            await switch(on)
+        except Exception as e:
+            raise CommandFailedError(f"{verb} failed: {e or type(e).__name__}") from e
+
+    async def engage_person(self, person_id: int) -> None:
+        """Have basic awareness follow person ``person_id`` (``ALBasicAwareness.
+        engagePerson``); ``CommandFailedError`` when Naoqi refuses it."""
+        engaged = await self._act("engage_person", lambda r: r.engage_person(person_id))
+        if not engaged:
+            raise CommandFailedError(
+                f"engage_person failed: Naoqi refused person {person_id} "
+                "(not in its population?)"
+            )
 
     async def set_breathing_enabled(self, enabled: bool, chain_name: str) -> None:
         """Enable or disable breathing on a chain (e.g. 'Body'); enabling it needs the

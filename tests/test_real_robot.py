@@ -381,3 +381,122 @@ def test_camera_calls_while_disconnected_raise(stub_qi: type[StubSession]):
     with pytest.raises(RobotConnectionError, match="not connected"):
         robot.read_camera("top")
     assert stub_qi.calls == []
+
+
+# --- Perception (specs/perception.md "The seam") ---
+
+
+def _perception_robot(stub_qi: type[StubSession]) -> RealNaoqiRobot:
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    stub_qi.calls.clear()
+    return robot
+
+
+def test_face_detection_subscribes_the_extractor_after_clearing_its_name(
+    stub_qi: type[StubSession],
+):
+    robot = _perception_robot(stub_qi)
+    robot.subscribe_faces(lambda value: None)
+    robot.unsubscribe_faces()
+    robot.unsubscribe_faces()  # nothing left to give back
+    assert stub_qi.calls == [
+        ("ALFaceDetection", "unsubscribe", ("NaoqiBridgeFaces",)),
+        ("ALFaceDetection", "subscribe", ("NaoqiBridgeFaces", 200, 0.0)),
+        ("ALMemory", "connect", ("FaceDetected",)),
+        ("ALMemory", "disconnect", ("FaceDetected",)),
+        ("ALFaceDetection", "unsubscribe", ("NaoqiBridgeFaces",)),
+    ]
+
+
+def test_a_stale_subscription_naoqi_does_not_hold_is_no_error(
+    stub_qi: type[StubSession],
+):
+    def unknown(name: str) -> None:
+        raise RuntimeError(f"{name} is not subscribed")
+
+    robot = _perception_robot(stub_qi)
+    stub_qi.returns[("ALPeoplePerception", "unsubscribe")] = unknown
+    robot.subscribe_people(lambda key, value: None)
+    assert ("ALPeoplePerception", "subscribe", ("NaoqiBridgePeople", 200, 0.0)) in (
+        stub_qi.calls
+    )
+    assert [
+        args[0] for service, method, args in stub_qi.calls if method == "connect"
+    ] == [
+        "PeoplePerception/PopulationUpdated",
+        "PeoplePerception/JustArrived",
+        "PeoplePerception/JustLeft",
+        "PeoplePerception/PopulationReset",
+    ]
+
+
+def test_the_population_is_read_in_one_call_and_a_person_already_gone_is_skipped(
+    stub_qi: type[StubSession],
+):
+    keys_read: list[list[str]] = []
+
+    def values(keys: list[str]) -> list[Any]:
+        keys_read.append(keys)
+        person = {
+            "IsVisible": True,
+            "Distance": 1.2,
+            "AnglesYawPitch": [0.3, -0.1],
+            "PositionInRobotFrame": [1.0, 0.3, 0.5],
+            "PositionInWorldFrame": [2.0, 0.3, 0.5],
+            "PresentSince": 4,
+            "NotSeenSince": 0,
+            "IsFaceDetected": None,  # never said: not detected
+            "RealHeight": 1.7,
+        }
+        # person 3 is complete; person 9 left between the two reads
+        return [person[k.rsplit("/", 1)[1]] if "/3/" in k else None for k in keys]
+
+    stub_qi.returns[("ALMemory", "getData")] = [3, 9]
+    stub_qi.returns[("ALMemory", "getListData")] = values
+    robot = _perception_robot(stub_qi)
+    [person] = robot.read_people()
+    assert len(keys_read) == 1 and len(keys_read[0]) == 18  # 9 keys, 2 people
+    assert person.person_id == 3
+    assert (person.visible, person.distance, person.yaw, person.pitch) == (
+        True,
+        1.2,
+        0.3,
+        -0.1,
+    )
+    assert person.position_robot == (1.0, 0.3, 0.5)
+    assert person.position_world == (2.0, 0.3, 0.5)
+    assert (person.present_since, person.face_detected, person.real_height) == (
+        4.0,
+        False,
+        1.7,
+    )
+
+
+def test_no_population_yet_reads_as_nobody(stub_qi: type[StubSession]):
+    def missing(key: str) -> None:
+        raise RuntimeError(f"ALMemory: {key} does not exist")
+
+    stub_qi.returns[("ALMemory", "getData")] = missing
+    robot = _perception_robot(stub_qi)
+    assert robot.read_people() == []
+    assert not [call for call in stub_qi.calls if call[1] == "getListData"]
+
+
+def test_close_gives_the_extractors_back(stub_qi: type[StubSession]):
+    robot = _perception_robot(stub_qi)
+    robot.subscribe_faces(lambda value: None)
+    robot.subscribe_people(lambda key, value: None)
+    stub_qi.calls.clear()
+    robot.close()
+    assert sorted(call for call in stub_qi.calls if call[1] == "unsubscribe") == [
+        ("ALFaceDetection", "unsubscribe", ("NaoqiBridgeFaces",)),
+        ("ALPeoplePerception", "unsubscribe", ("NaoqiBridgePeople",)),
+    ]
+
+
+def test_engaging_a_person_is_awareness_engage_person(stub_qi: type[StubSession]):
+    robot = _perception_robot(stub_qi)
+    stub_qi.returns[("ALBasicAwareness", "engagePerson")] = False
+    assert robot.engage_person(12) is False
+    assert stub_qi.calls == [("ALBasicAwareness", "engagePerson", (12,))]

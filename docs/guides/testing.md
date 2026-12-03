@@ -109,15 +109,16 @@ Run the live tier explicitly: `uv run pytest tests-e2e -rs`. The run ends with a
 | `audio_in` | Naoqi pushes microphone audio | ✅ | ✅ |
 | `audio_inject` | a test can play a sound into the microphone (an owned sim with the `fake` source) | ✅ | ❌ |
 | `camera` | Naoqi serves camera images | ✅ | ✅ |
+| `face_props` | a test can put a face in front of the robot that Naoqi's perception detects (an owned sim, `sim.props.spawn("face", …)`) | ✅ | ❌ |
 | `touch_sensors` | head sensors a person can press | ❌ | ✅ |
 | `dances`, `body_actions`, `apps` | the catalog holds at least one | ❌ | the robot's packages |
 | `room_to_move` | the robot may move its limbs: the floor is clear and someone watches | always | `NAOQI_E2E_ALLOW_MOTION=1` |
 | `person_present` | someone at the robot acts on prompts | | `NAOQI_E2E_INTERACTIVE=1` |
 | `display` | the run may open windows (the viewer) | `NAOQI_E2E_VIEWER=1` | `NAOQI_E2E_VIEWER=1` |
 
-The first eight are **probed** from the target; the last three are **declared** by whoever runs the tests, since no probe can see the room. A test never asks which target it is on, or which NAOqi version, only what the target can do.
+The first nine are **probed** from the target; the last three are **declared** by whoever runs the tests, since no probe can see the room. A test never asks which target it is on, or which NAOqi version, only what the target can do.
 
-A **profile** names what a kind of target is expected to offer, and a missing capability then **fails** the run instead of skipping tests: `sim` (the default on the sim target: `sim`, `audio_in`, `audio_inject`, `camera`, `room_to_move`), `nao` (`audio_in`, `camera`, `touch_sensors`, `body_actions`), `none`. `NAOQI_E2E_REQUIRED_CAPS` adds names on top.
+A **profile** names what a kind of target is expected to offer, and a missing capability then **fails** the run instead of skipping tests: `sim` (the default on the sim target: `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move`), `nao` (`audio_in`, `camera`, `touch_sensors`, `body_actions`), `none`. `NAOQI_E2E_REQUIRED_CAPS` adds names on top.
 
 ### Environment variables
 
