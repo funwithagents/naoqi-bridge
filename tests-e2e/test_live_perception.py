@@ -106,9 +106,7 @@ def test_awareness_follows_the_person_in_front_of_it(live_target: LiveTarget):
 @pytest.mark.requires("face_props", "room_to_move")
 def test_awareness_engages_the_person_it_is_asked_for(live_target: LiveTarget):
     """Two faces, one to each side: awareness follows one of its own choosing, then
-    the other once the bridge asks for them. Close enough that the head turned to one
-    still sees the other (a 2.1 NAOqi refused to engage a person out of view), far
-    enough apart to stay two people."""
+    the other once the bridge asks for them."""
     sim = live_target.sim
     assert sim is not None
     left, right = (1.0, 0.2, 0.45), (1.0, -0.2, 0.45)
@@ -135,12 +133,6 @@ def test_awareness_engages_the_person_it_is_asked_for(live_target: LiveTarget):
                     for p in bridge.people.value.people
                     if p.person_id != first
                 )
-                async with asyncio.timeout(10.0):
-                    await bridge.people.wait_for(
-                        lambda r: any(
-                            p.person_id == other and p.visible for p in r.people
-                        )
-                    )
                 await bridge.start_awareness(
                     engagement_mode="FullyEngaged", person_id=other
                 )

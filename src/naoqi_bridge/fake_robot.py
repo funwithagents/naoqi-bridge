@@ -658,7 +658,11 @@ class FakeNaoqiRobot:
 
     def engage_person(self, person_id: int) -> bool:
         self._record("engage_person", person_id=person_id)
-        return self.awareness.running and person_id in self.people
+        engaged = self.awareness.running and person_id in self.people
+        if engaged and self._awareness_callback is not None:
+            # As Naoqi does, at once here: awareness now follows them.
+            self._awareness_callback("ALBasicAwareness/HumanTracked", person_id)
+        return engaged
 
     def emit_faces(
         self,

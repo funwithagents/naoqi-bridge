@@ -427,7 +427,10 @@ def test_starting_awareness_on_a_person_engages_them_and_back_to_automatic_resta
         async with NaoqiBridge(BOTH_ON) as bridge:
             robot = fake(bridge)
             robot.people = {5: fake_person(5), 6: fake_person(6)}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/PopulationUpdated"))
+            await wait_until(lambda: len(bridge.people.value.people) == 2)
             await bridge.start_awareness(person_id=5)
+            await wait_until(lambda: bridge.awareness.value.tracked_person_id == 5)
             engaged = bridge.awareness.value
             robot.commands.clear()
             await bridge.start_awareness()  # Naoqi can't disengage: restart it
@@ -436,20 +439,49 @@ def test_starting_awareness_on_a_person_engages_them_and_back_to_automatic_resta
 
     engaged, automatic, calls = asyncio.run(run())
     assert engaged.running and engaged.engaged_person_id == 5
+    assert engaged.tracked_person_id == 5  # the fake's awareness follows them
     assert automatic.running and automatic.engaged_person_id is None
     assert calls == ["stop_awareness", "start_awareness"]
 
 
-def test_a_person_naoqi_refuses_to_engage_raises_and_leaves_awareness_automatic():
-    async def run() -> tuple[str, AwarenessReport]:
+def test_a_person_not_present_is_refused_before_anything_reaches_the_robot():
+    async def run() -> tuple[str, list[str]]:
         async with NaoqiBridge(BOTH_ON) as bridge:
-            with pytest.raises(CommandFailedError) as refused:
+            robot = fake(bridge)
+            robot.people = {5: fake_person(5)}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/PopulationUpdated"))
+            await wait_until(lambda: bool(bridge.people.value.people))
+            robot.commands.clear()
+            with pytest.raises(ValueError) as absent:
                 await bridge.start_awareness(person_id=99)
-            return str(refused.value), bridge.awareness.value
+            return str(absent.value), [name for name, _ in robot.commands]
 
-    refused, report = asyncio.run(run())
-    assert "person 99" in refused
-    assert report.running and report.engaged_person_id is None
+    absent, calls = asyncio.run(run())
+    assert absent == "person 99 is not present; present: 5"
+    assert calls == []
+
+
+def test_naoqi_answering_false_is_no_refusal_the_person_followed_tells():
+    # Naoqi's engagePerson answers False while running with no reason, and engages the
+    # person all the same: the bridge records the request and lets HumanTracked confirm.
+    async def run() -> tuple[AwarenessReport, AwarenessReport]:
+        async with NaoqiBridge(
+            "fake"
+        ) as bridge:  # people off: nothing to check against
+            robot = fake(bridge)
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(FakeNaoqiRobot, "engage_person", lambda self, i: False)
+                await bridge.start_awareness(person_id=4)
+            requested = bridge.awareness.value
+            from_naoqi(
+                lambda: robot.awareness_event("ALBasicAwareness/HumanTracked", 4)
+            )
+            await wait_until(lambda: bridge.awareness.value.tracked_person_id == 4)
+            return requested, bridge.awareness.value
+
+    requested, followed = asyncio.run(run())
+    assert requested.running and requested.engaged_person_id == 4
+    assert followed.tracked_person_id == 4
 
 
 def test_an_unknown_mode_is_refused_before_anything_reaches_the_robot():
