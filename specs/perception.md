@@ -16,7 +16,7 @@ tests:
 
 # Perception: the faces in view, the people present, the person followed (`perception.py`)
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

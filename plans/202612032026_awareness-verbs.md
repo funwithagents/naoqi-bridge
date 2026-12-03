@@ -1,6 +1,6 @@
 # Awareness: start and stop it, engage a person, report its state
 
-**Status:** In progress
+**Status:** Done
 
 Implements [perception.md](../specs/perception.md) ("Basic awareness"): `start_awareness(*, engagement_mode, tracking_mode, person_id)` and `stop_awareness()` replace `set_basic_awareness_state` and `engage_person`, and `AwarenessReport` reports whether awareness runs, its modes, whom the bridge asked for and whom it follows. The WebSocket server's `SetBasicAwarenessState` becomes `StartAwareness` / `StopAwareness` (protocol 3). It deliberately leaves out awareness's stimuli (`StimulusDetected`) and following a change made outside the bridge (perception.md open question 7), and an MCP tool.
 
@@ -25,5 +25,4 @@ Implements [perception.md](../specs/perception.md) ("Basic awareness"): `start_a
 ## Verification
 
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`: pass (357 tests).
-- The live tier on the 2.1 and 2.8 sims (CI's `e2e-sim`), the awareness tests included. Pending.
-- Then this plan `Done` and perception.md `Implemented`.
+- The live tier on the 2.1 and 2.8 sims (CI's `e2e-sim`): 29 passed, 9 skipped on each, the three awareness tests included. Not yet run on a Nao.
