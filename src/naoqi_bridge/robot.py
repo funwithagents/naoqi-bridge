@@ -26,6 +26,7 @@ __all__ = [
     "CAMERA_NAMES",
     "CAMERA_RESOLUTION_CODES",
     "CAMERA_SUBSCRIBER_NAMES",
+    "ENGAGEMENT_MODES",
     "FACES_KEY",
     "FRAME_ROBOT",
     "PEOPLE_KEYS",
@@ -33,11 +34,14 @@ __all__ = [
     "PERCEPTION_SUBSCRIBER_NAMES",
     "POSTURE_KEYS",
     "TOUCH_KEYS",
+    "TRACKING_MODES",
     "AudioCallback",
     "AwarenessCallback",
     "AwarenessKey",
+    "AwarenessRead",
     "Camera",
     "CameraRead",
+    "EngagementMode",
     "FacesCallback",
     "NaoqiRobot",
     "PeopleCallback",
@@ -48,6 +52,7 @@ __all__ = [
     "RobotConnectionError",
     "TouchCallback",
     "TouchPart",
+    "TrackingMode",
     "build_robot",
 ]
 
@@ -102,6 +107,21 @@ AWARENESS_KEYS: tuple[AwarenessKey, ...] = (
 )
 # Called on Naoqi's threads: (memory key, its value: a person id, -1, or nothing).
 type AwarenessCallback = Callable[[AwarenessKey, Any], None]
+# ALBasicAwareness's modes, by their Naoqi names (specs/perception.md "The person
+# followed"): how long it stays on someone, and how it follows them.
+type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
+ENGAGEMENT_MODES: tuple[EngagementMode, ...] = (
+    "Unengaged",
+    "SemiEngaged",
+    "FullyEngaged",
+)
+type TrackingMode = Literal["Head", "BodyRotation", "WholeBody", "MoveContextually"]
+TRACKING_MODES: tuple[TrackingMode, ...] = (
+    "Head",
+    "BodyRotation",
+    "WholeBody",
+    "MoveContextually",
+)
 # Called on Naoqi's threads: (channels, samples per channel, 16-bit LE PCM buffer).
 type AudioCallback = Callable[[int, int, bytes], None]
 AUDIO_SAMPLE_RATE = 16000
@@ -169,6 +189,15 @@ class PersonRead:
     real_height: float
 
 
+@dataclass(frozen=True)
+class AwarenessRead:
+    """ALBasicAwareness's state, as it answers it: whether it runs, and its modes."""
+
+    running: bool
+    engagement_mode: str
+    tracking_mode: str
+
+
 class RobotConnectionError(RuntimeError):
     """The robot could not be reached, or the real backend lacks the ``qi`` package."""
 
@@ -191,9 +220,9 @@ class NaoqiRobot(Protocol):
     def unsubscribe_posture(self) -> None: ...
     def set_breathing(self, chain_name: str, enabled: bool) -> None: ...
     def fade_eyes(self, color: str) -> None: ...
-    def set_basic_awareness(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
-    ) -> None: ...
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None: ...
+    def stop_awareness(self) -> None: ...
+    def read_awareness(self) -> AwarenessRead: ...
     def list_packages(self) -> list[dict[str, Any]]: ...
     def run_behavior(self, name: str) -> None: ...
     def stop_behavior(self, name: str) -> None: ...

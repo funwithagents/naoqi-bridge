@@ -61,14 +61,24 @@ def test_every_documented_eye_color_is_accepted():
     asyncio.run(run())
 
 
-def test_basic_awareness_starts_and_stops():
-    async def run() -> None:
+def test_basic_awareness_starts_in_its_modes_and_stops():
+    async def run() -> tuple[bool, str | None, str | None, bool]:
         async with live_session(live_config()) as bridge:
-            await bridge.set_basic_awareness_state(True, "Unengaged", "Head")
+            await bridge.start_awareness(
+                engagement_mode="SemiEngaged", tracking_mode="Head"
+            )
+            started = bridge.awareness.value
             await asyncio.sleep(1.0)
-            await bridge.set_basic_awareness_state(False, "Unengaged", "Head")
+            await bridge.stop_awareness()
+            return (
+                started.running,
+                started.engagement_mode,
+                started.tracking_mode,
+                bridge.awareness.value.running,
+            )
 
-    asyncio.run(run())
+    # as Naoqi answers it after each verb
+    assert asyncio.run(run()) == (True, "SemiEngaged", "Head", False)
 
 
 def test_an_unknown_id_names_the_robots_own_catalog():

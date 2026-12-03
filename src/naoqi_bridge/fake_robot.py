@@ -21,6 +21,7 @@ from .robot import (
     AudioCallback,
     AwarenessCallback,
     AwarenessKey,
+    AwarenessRead,
     Camera,
     CameraRead,
     FacesCallback,
@@ -317,7 +318,8 @@ class FakeNaoqiRobot:
     ``touch`` / ``posture_event`` / ``emit_audio``. For perception it acts as Naoqi:
     ``emit_faces`` raises ``FaceDetected``, ``people`` is the population
     ``read_people`` serves, ``people_event`` raises a population event and
-    ``awareness_event`` an awareness one. A subscribed posture callback hears
+    ``awareness_event`` an awareness one; ``awareness`` is basic awareness's state, which
+    ``start_awareness`` / ``stop_awareness`` change and ``engage_person`` needs running. A subscribed posture callback hears
     every change of ``posture`` made by ``rest()`` or a completed move, as Naoqi's
     posture events. ``get_joints()`` reports the angles of ``posture``,
     which starts at ``REST_POSTURE`` and follows ``rest()`` and completed
@@ -362,6 +364,8 @@ class FakeNaoqiRobot:
         self._awareness_callback: AwarenessCallback | None = None
         # The population read_people serves, by person id.
         self.people: dict[int, PersonRead] = {}
+        # Basic awareness, stopped at boot with Naoqi's default modes.
+        self.awareness = AwarenessRead(False, "Unengaged", "Head")
 
     def _record(self, method: str, **args: Any) -> None:
         self.commands.append((method, args))
@@ -484,15 +488,22 @@ class FakeNaoqiRobot:
     def fade_eyes(self, color: str) -> None:
         self._record("fade_eyes", color=color)
 
-    def set_basic_awareness(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
-    ) -> None:
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
         self._record(
-            "set_basic_awareness",
-            enabled=enabled,
+            "start_awareness",
             engagement_mode=engagement_mode,
             tracking_mode=tracking_mode,
         )
+        self.awareness = AwarenessRead(True, engagement_mode, tracking_mode)
+
+    def stop_awareness(self) -> None:
+        self._record("stop_awareness")
+        self.awareness = AwarenessRead(
+            False, self.awareness.engagement_mode, self.awareness.tracking_mode
+        )
+
+    def read_awareness(self) -> AwarenessRead:
+        return self.awareness
 
     def list_packages(self) -> list[dict[str, Any]]:
         return copy.deepcopy(_FAKE_PACKAGES)
@@ -647,7 +658,7 @@ class FakeNaoqiRobot:
 
     def engage_person(self, person_id: int) -> bool:
         self._record("engage_person", person_id=person_id)
-        return person_id in self.people
+        return self.awareness.running and person_id in self.people
 
     def emit_faces(
         self,

@@ -16,7 +16,7 @@ tests:
 
 # Perception: the faces in view, the people present, the person followed (`perception.py`)
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -26,7 +26,7 @@ What the robot perceives of the people in front of it, as three observables ([ob
 |---|---|---|
 | `bridge.faces` | which faces the camera sees now | `ALFaceDetection` and its `FaceDetected` event |
 | `bridge.people` | who is in front of the robot, and who arrived or left | `ALPeoplePerception`: its events and its `PeoplePerception/Person/<id>/…` keys |
-| `bridge.awareness` | whom basic awareness follows | `ALBasicAwareness`: `HumanTracked`, `HumanLost` |
+| `bridge.awareness` | whether basic awareness runs, in which modes, whom the bridge asked for and whom it follows | `ALBasicAwareness`: `HumanTracked`, `HumanLost`, and its state, read |
 
 The names follow NAOqi's own perception API, so a reader of NAOqi's documentation finds the same words, and NAOqi's split between them:
 
@@ -106,19 +106,39 @@ class PeopleReport:
 - **Published on presence only.** The report is `set` on an arrival, a departure, an identification or an `active` flip, and `update`d on every other read (fresh positions and distances for a reader of `value`). `arrived`, `left` and `identified` are non-empty only on the report that published them. A client that acts on each arrival and departure reads `people.changes(every=True)`, which keeps up to `CHANGE_HISTORY` reports ([observable.md](observable.md)).
 - **What NAOqi's population is.** One person per face NAOqi tracks, within `MaximumDetectionRange` (3.5 m by default). A person NAOqi loses and finds again may come back under a new id (measured on a Nao v5: a person walking from 0.8 to 1.3 m got three ids). A person is a track, not an identity.
 
-### The person followed: `bridge.awareness`
+### Basic awareness: `bridge.awareness`
+
+NAOqi's `ALBasicAwareness` turns the robot toward people and other stimuli (sound, movement, touch), on the robot. The bridge starts and stops it, can ask it to engage a given person, and reports what it does; it does not choose whom to look at itself.
 
 ```python
+type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
+type TrackingMode = Literal["Head", "BodyRotation", "WholeBody", "MoveContextually"]
+
 @dataclass(frozen=True)
 class AwarenessReport:
-    tracked_person_id: int | None  # the person basic awareness follows; None: nobody
-    ts: float                      # time.monotonic() of the last change; 0.0 before any
-    active: bool                   # the bridge listens to awareness (inside a session)
+    running: bool                    # awareness runs, as NAOqi answered
+    engagement_mode: str | None      # NAOqi's; None before a read
+    tracking_mode: str | None
+    engaged_person_id: int | None    # whom start_awareness asked for; None: awareness chooses
+    tracked_person_id: int | None    # whom awareness follows (HumanTracked); None: nobody
+    ts: float                        # time.monotonic() of the last change; 0.0 before any
+    active: bool                     # the bridge listens to awareness (inside a session)
 ```
 
-- **From `ALBasicAwareness/HumanTracked`** (the person's id, `-1` for nobody) and `HumanLost` (nobody). The id is a `Person.person_id`, so a client finds the person on `bridge.people` when people perception runs.
-- **Always on, no switch**, like posture: it only listens to two events and costs the robot nothing. Whether awareness runs is NAOqi's (`set_basic_awareness_state`, or Autonomous Life); when the bridge stops awareness itself, the followed person is set to `None` at once, since NAOqi may not say so.
-- **Published on a change** of the followed person.
+```python
+await bridge.start_awareness(engagement_mode="Unengaged", tracking_mode="Head", person_id=None)
+await bridge.stop_awareness()
+```
+
+- **`start_awareness`** sets the two modes and starts awareness (`setEngagementMode`, `setTrackingMode`, `startAwareness`); called while it runs, it changes them in place. With `person_id` (a `Person.person_id`) it then asks awareness to engage that person (`engagePerson`), which the report records as `engaged_person_id`; NAOqi refusing them (an id it does not hold) is a `CommandFailedError`, awareness left running and choosing for itself. Without `person_id` awareness chooses whom to follow from its stimuli.
+- **Back to automatic.** NAOqi has no call to disengage a person, so `start_awareness()` without `person_id` while one is engaged stops awareness and starts it again, which lets it choose afresh. The restart is brief, and the head may move.
+- **The modes.** The engagement mode is how long awareness stays on someone: `Unengaged`, any new stimulus can take it away; `SemiEngaged`, it glances at new stimuli and comes back; `FullyEngaged`, it ignores them until it loses the person: with `person_id`, the closest to holding one person. The tracking mode is how it follows them: the `Head`, the head and a `BodyRotation`, the `WholeBody` without rotating, or `MoveContextually` (small steps toward or away). An unknown mode is a `ValueError` naming the known ones, before anything reaches the robot.
+- **`stop_awareness`** stops it (`stopAwareness`); the report then follows nobody, since NAOqi may not say so.
+- **No motors check**: these are mode switches. With the motors off, awareness still reports whom it would follow; the head does not move.
+- **Whom it follows** comes from `ALBasicAwareness/HumanTracked` (the person's id, `-1` for nobody) and `HumanLost` (nobody), followed live; the id is a `Person.person_id`, so a client finds the person on `bridge.people` when people perception runs. `engaged_person_id` is the bridge's request and stays until the next `start_awareness` or `stop_awareness`, whether or not the person is still there; `tracked_person_id` is what awareness actually does.
+- **Running and the modes are read, not followed.** NAOqi signals no change of them, so the bridge reads them (`isAwarenessRunning`, `getEngagementMode`, `getTrackingMode`) at `start()` and after each of its verbs. A change made outside the bridge (Autonomous Life, another client) shows at the bridge's next read.
+- **Always on in a session, no switch**, like posture: listening to two events and three reads cost the robot nothing.
+- **Published on a change** of any field but `ts`.
 
 ### Verbs
 
@@ -126,7 +146,7 @@ class AwarenessReport:
 |---|---|
 | `set_face_detection(enabled)` | Subscribes the bridge to `ALFaceDetection` (or unsubscribes it) and follows `FaceDetected`; `bridge.faces` turns active, or publishes its inactive value |
 | `set_people_perception(enabled)` | The same for `ALPeoplePerception` and `bridge.people`; turned off, everyone present leaves as `"stopped"` |
-| `engage_person(person_id)` | `ALBasicAwareness.engagePerson(person_id)`: awareness follows that person. `CommandFailedError` when NAOqi refuses (an id it does not know); awareness must run for the head to move |
+| `start_awareness(engagement_mode=, tracking_mode=, person_id=)` / `stop_awareness()` | Basic awareness ("Basic awareness" above) |
 
 - They are instant verbs ([bridge.md](bridge.md) "Cancellation"): mode switches, no motors check. On a stopped bridge they raise `NotRunningError`.
 - **What subscribing costs.** NAOqi's extractors process frames only while they have subscribers. The bridge subscribes as `NaoqiBridgeFaces` and `NaoqiBridgePeople` at `PERCEPTION_PERIOD_MS = 200` ms, awareness's own rate; it first unsubscribes those names, which a bridge that died may have left behind. When awareness runs it subscribes to people perception too, so NAOqi's population may change without the bridge subscribed: `bridge.people` reports only while the bridge's own switch is on, so `active` keeps its meaning.
@@ -167,7 +187,7 @@ class PerceptionSettings(JsonConfig):
 ### Lifecycle
 
 - **`start()`**, after the posture and before the mic and camera feeds: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture), then each perception module the config enables (a failure is logged and leaves that observable inactive).
-- **`stop()`**, before the feeds: unsubscribes everything; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`), `bridge.awareness` publishes nobody, inactive.
+- **`stop()`**, before the feeds: unsubscribes everything; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`), `bridge.awareness` publishes its inactive value.
 - **The observables belong to the bridge** and outlive its sessions, as `bridge.posture` does.
 - **NAOqi's callbacks** arrive on NAOqi's threads and are marshalled onto the loop; a callback after the switch went off is dropped.
 
@@ -196,12 +216,15 @@ class NaoqiRobot(Protocol):
     def read_people(self) -> list[PersonRead]: ...
     def subscribe_awareness(self, callback: AwarenessCallback) -> None: ...  # HumanTracked, HumanLost
     def unsubscribe_awareness(self) -> None: ...
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None: ...
+    def stop_awareness(self) -> None: ...
+    def read_awareness(self) -> AwarenessRead: ...    # (running, engagement_mode, tracking_mode)
     def engage_person(self, person_id: int) -> bool: ...
 ```
 
 - `RealNaoqiRobot`: an extractor subscription is `unsubscribe(name)` (its error ignored), then `subscribe(name, PERCEPTION_PERIOD_MS, 0.0)`; the events are `ALMemory` subscribers, as for posture. `read_people` reads `PeoplePerception/PeopleList` (a missing key is an empty population), then the person keys of every id in one `getListData`; a person whose keys are already gone (they left between the two calls) is skipped.
 - The callbacks receive NAOqi's values as they are (`FaceDetected`'s nested lists, an id); `perception.py` parses them, so the fake and the real robot share the parser.
-- `FakeNaoqiRobot` records the subscriptions and lets a test act as NAOqi: `emit_faces(faces, camera)` raises `FaceDetected` with NAOqi's format, `people` holds the population `read_people` returns, `people_event(key, value)` raises a population event, `awareness_event(key, value)` an awareness one; `engage_person` succeeds for an id in `people`.
+- `FakeNaoqiRobot` records the subscriptions and lets a test act as NAOqi: `emit_faces(faces, camera)` raises `FaceDetected` with NAOqi's format, `people` holds the population `read_people` returns, `people_event(key, value)` raises a population event, `awareness_event(key, value)` an awareness one; `awareness` is awareness's state (stopped at boot, `Unengaged`, `Head`), which `start_awareness` and `stop_awareness` change; `engage_person` succeeds for an id in `people` while awareness runs.
 
 ### Testing
 
@@ -210,20 +233,24 @@ class NaoqiRobot(Protocol):
 - `FaceDetected` values parse into faces with their angles, size, label and score; the empty value is no faces; the recognition summary is not taken for a face.
 - `bridge.faces`: inactive outside a session and with the switch off; active once switched on; `set` on a face entering, leaving or recognised, `update` on a face moving; inactive again when switched off and at `stop()`.
 - `bridge.people`: an arrival on the read that shows a new person, its departure as `"left"` on the read without them, `"reset"` after `PopulationReset`, `"stopped"` when switched off and at `stop()`; positions updated without a wake-up; `every=True` reading each arrival and departure in order; a burst of events coalesced into reads, the last read the population's.
-- `bridge.awareness`: the followed person from `HumanTracked`, `None` on `-1` and `HumanLost`, `None` when the bridge stops awareness; inactive outside a session.
-- The verbs: `NotRunningError` on a stopped bridge; `engage_person` refused for an unknown id; the config's switches applied at `start()`, the verbs' changes not carried into the next session.
+- `bridge.awareness`: the followed person from `HumanTracked`, `None` on `-1` and `HumanLost`, `None` when the bridge stops awareness; NAOqi's state read at `start()`; `start_awareness` reporting it running in its modes, and changing them in place; with `person_id`, the person engaged, and back to automatic restarting awareness; a person NAOqi refuses raising `CommandFailedError`, awareness left choosing; an unknown mode refused before anything reaches the robot; inactive outside a session.
+- The verbs: `NotRunningError` on a stopped bridge; the config's switches applied at `start()`, the verbs' changes not carried into the next session.
 - The real robot: the extractor subscribed after clearing its name, the events subscribed and unsubscribed, the population read in one `getListData` and parsed, a person gone between the calls skipped.
 
 **Live tier** (`tests-e2e/test_live_perception.py`), gated on `face_props` ([testing_support.md](testing_support.md)): a sim the session started, whose world takes props and whose NAOqi detects faces (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` on its perception engine). A face prop spawned in front of the top camera:
 
 - appears on `bridge.faces` within a few seconds, at angles near the ones its position gives, and leaves the faces once despawned;
 - arrives on `bridge.people` once, at a `position_robot` within 0.3 m of where it was spawned, and leaves as `"left"` once despawned (after NAOqi's timeouts);
-- with awareness started and `room_to_move`, becomes the person `bridge.awareness` follows.
+- with awareness started and `room_to_move`, becomes the person `bridge.awareness` follows, chosen by awareness itself;
+- with two faces, one to each side, awareness first follows one of its choosing, then the other once `start_awareness(engagement_mode="FullyEngaged", person_id=…)` asks for them.
+
+`tests-e2e/test_live_verbs.py` also starts awareness in `SemiEngaged` / `Head` and stops it, and checks `running` and the modes as NAOqi answers them.
 
 ## Relationship to the other specs
 
 - **[observable.md](observable.md):** the three observables keep `CHANGE_HISTORY`; their producers are NAOqi's callbacks, marshalled onto the loop.
-- **[bridge.md](bridge.md):** `bridge.faces`, `bridge.people`, `bridge.awareness`; the verbs; their place in `start()` / `stop()`; `set_basic_awareness_state` clearing the followed person.
+- **[bridge.md](bridge.md):** `bridge.faces`, `bridge.people`, `bridge.awareness`; the verbs; their place in `start()` / `stop()`.
+- **[naoqi-websocket-server.md](naoqi-websocket-server.md):** the `StartAwareness` and `StopAwareness` commands.
 - **[config.md](config.md):** the `perception` block.
 - **[robot.md](robot.md):** the seam's perception slice; the fake's controls.
 - **[camera.md](camera.md):** a face's angles map to the camera's image through its field of view; a client's own perception reads the camera feeds.
@@ -236,5 +263,5 @@ class NaoqiRobot(Protocol):
 3. **A client's own perception** (sources above): setting identities on NAOqi's people (`identify(person_id, identity)`), and replacing NAOqi's modules with a client's results so basic awareness follows them (pausing the module, publishing its contract); with the faster camera stream from the robot for Wi-Fi.
 4. **Learning faces.** `learnFace`, `forgetPerson` and the learnt names as verbs, once a client wants NAOqi's recognition rather than its own. naoqi-sim's recognition is a stub.
 5. **More about a person.** NAOqi's other modules add per-person keys (age, gender, smile and expression; gaze and whether the person looks at the robot; engagement zones), each at the cost of another subscription. Added under NAOqi's names when a client needs one.
-6. **Awareness's state.** Whether awareness runs, its engagement and tracking modes, and the stimuli it reacts to (`StimulusDetected`) could join `bridge.awareness`; NAOqi signals no change of the first three, so they would be read, not followed.
-7. **The servers.** Neither the WebSocket nor the MCP server carries perception yet.
+6. **Awareness's stimuli.** `StimulusDetected` (a sound, a movement, a touch, a person) as an event beside `bridge.awareness`; and following a change of its state made outside the bridge, which NAOqi does not signal (a periodic read would).
+7. **The servers.** Neither the WebSocket nor the MCP server carries the perception reports yet; the WebSocket server has the awareness commands, the MCP server no awareness tool.

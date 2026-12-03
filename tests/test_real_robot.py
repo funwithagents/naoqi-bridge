@@ -500,3 +500,29 @@ def test_engaging_a_person_is_awareness_engage_person(stub_qi: type[StubSession]
     stub_qi.returns[("ALBasicAwareness", "engagePerson")] = False
     assert robot.engage_person(12) is False
     assert stub_qi.calls == [("ALBasicAwareness", "engagePerson", (12,))]
+
+
+def test_awareness_starts_in_its_modes_stops_and_is_read_back(
+    stub_qi: type[StubSession],
+):
+    robot = _perception_robot(stub_qi)
+    stub_qi.returns[("ALBasicAwareness", "isAwarenessRunning")] = True
+    stub_qi.returns[("ALBasicAwareness", "getEngagementMode")] = "SemiEngaged"
+    stub_qi.returns[("ALBasicAwareness", "getTrackingMode")] = "WholeBody"
+    robot.start_awareness("SemiEngaged", "WholeBody")
+    read = robot.read_awareness()
+    robot.stop_awareness()
+    assert [call[1:] for call in stub_qi.calls] == [
+        ("setEngagementMode", ("SemiEngaged",)),
+        ("setTrackingMode", ("WholeBody",)),
+        ("startAwareness", ()),
+        ("isAwarenessRunning", ()),
+        ("getEngagementMode", ()),
+        ("getTrackingMode", ()),
+        ("stopAwareness", ()),
+    ]
+    assert (read.running, read.engagement_mode, read.tracking_mode) == (
+        True,
+        "SemiEngaged",
+        "WholeBody",
+    )
