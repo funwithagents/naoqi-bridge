@@ -71,10 +71,18 @@ def _naoqi_sim() -> ModuleType:
         ) from e
 
 
+# The NAOqi a sim runs when the `sim` block names no config: naoqi-sim asks for one.
+DEFAULT_SIM_VERSION = "2.1"
+
+
 def naoqi_sim_config(settings: SimSettings) -> NaoqiSimConfig:
     """The naoqi-sim config the ``sim`` block asks for: its own, or naoqi-sim's
-    defaults."""
-    return settings.config or _naoqi_sim().NaoqiSimConfig()
+    defaults on NAOqi ``DEFAULT_SIM_VERSION``."""
+    if settings.config is not None:
+        return settings.config
+    return _naoqi_sim().NaoqiSimConfig.from_dict(
+        {"naoqi": {"version": DEFAULT_SIM_VERSION}}
+    )
 
 
 def _runs(status: StackStatus) -> bool:

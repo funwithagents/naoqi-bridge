@@ -74,7 +74,7 @@ class StreamSettings:
 @dataclass
 class SimSettings:
     spawn: SimSpawn = "auto"                 # "never" | "auto" | "always" (sim.md, "Own it or borrow it")
-    config: NaoqiSimConfig | None = None     # naoqi-sim's own config; None: naoqi-sim's defaults
+    config: NaoqiSimConfig | None = None     # naoqi-sim's own config; None: naoqi-sim's defaults on NAOqi 2.1
 
 @dataclass
 class ViewerSettings:
@@ -89,7 +89,7 @@ class ViewerSettings:
 
 The `sim` block has two keys, mirroring `SimSettings`: the bridge's `spawn` ([sim.md](sim.md)) and `config`, which is exactly a naoqi-sim config file, so one pastes in unchanged and copies back out unchanged:
 
-- `spawn` is checked here (one of the three values). `config` goes to naoqi-sim's own `NaoqiSimConfig.from_dict`, imported lazily from `naoqi_sim.config` (which needs neither `qi` nor Docker); absent, it is `None`, naoqi-sim's defaults. naoqi-sim's `ConfigError` carries its key path the same way ours does; the loader re-raises it as ours with `sim.config.` in front (`sim.config.viewer.scene`). Its rules are naoqi-sim's: unknown keys, types, ranges.
+- `spawn` is checked here (one of the three values). `config` goes to naoqi-sim's own `NaoqiSimConfig.from_dict`, imported lazily from `naoqi_sim.config` (which needs neither `qi` nor Docker); absent, it is `None`: naoqi-sim's defaults on NAOqi 2.1 (naoqi-sim needs a version named; the bridge names 2.1). naoqi-sim's `ConfigError` carries its key path the same way ours does; the loader re-raises it as ours with `sim.config.` in front (`sim.config.viewer.scene`). Its rules are naoqi-sim's: unknown keys, types, ranges.
 - **Without the `[sim]` extra** naoqi-sim can't check `config`. With `backend: "sim"` that's a `ConfigError` (key `backend`) naming `naoqi-bridge[sim]`; with another backend `sim.config` is accepted unchecked and `config` stays `None`, so a file that switches backends still loads on a platform without the extra.
 - **On `real` and `fake`, `sim` is validated but not applied**, as `robot` on `fake`; on `sim`, `robot.ip` and `robot.port` are, and `robot.connect_timeout_s` applies (the qi connection to the sim).
 

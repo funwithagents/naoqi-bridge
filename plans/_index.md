@@ -41,6 +41,7 @@ Implementation plans for naoqi-bridge — each plan turns a settled part of a sp
 | [202610161530_touch-always-on.md](202610161530_touch-always-on.md) | Touch always on: `streams.touch` and `TouchStream` removed, `start()` always subscribes the tactile keys (a failure logged, not fatal), the WebSocket session always streams `Touch`; examples and README updated | Done |
 | [202610161751_posture-observable.md](202610161751_posture-observable.md) | Posture observable ([bridge.md](../specs/bridge.md) "Posture"): `bridge.posture` from Naoqi's posture reads and events, `moving_to` around the bridge's own moves, the seam's `get_posture` / `subscribe_posture`, the fake's posture events, live tests | Done |
 | [202611201558_camera-yuv422.md](202611201558_camera-yuv422.md) | Camera frames in YUV422 ([camera.md](../specs/camera.md) "Colorspace"): the real robot subscribes in YUV422 and converts to BGR on the host (`yuv422_to_bgr`), `CameraFrame` unchanged; stub and live tests | Done |
+| [202612031840_naoqi-sim-perception-pin.md](202612031840_naoqi-sim-perception-pin.md) | naoqi-sim moved to its perception release (faces, people, face props, both cameras, touch), naoqi-viewer with it: 2.1 by default for a `sim` block without config, the per-camera `video_input`, the examples' window and top camera, the build command's `--naoqi`, the engines' images in CI's cache | Done |
 
 ## Status legend
 

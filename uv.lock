@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "platform_machine == 'arm64' and sys_platform == 'darwin'",
@@ -365,8 +365,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=1.9,<2" },
-    { name = "naoqi-sim", extras = ["viewer"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=e0750eab5820f5256bf95ca41b4725578fe0319e" },
-    { name = "naoqi-viewer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'viewer') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'viewer') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'viewer')", git = "https://github.com/funwithagents/naoqi-viewer?rev=9964bc00df11194757251fe22c256cce3f740fe4" },
+    { name = "naoqi-sim", extras = ["viewer"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=0cebbf023c1a540730e12f275ab9e96b00aef592" },
+    { name = "naoqi-viewer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'viewer') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'viewer') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'viewer')", git = "https://github.com/funwithagents/naoqi-viewer?rev=e16c92bf77446f1b90eae27def6db5143d99c51b" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=10" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.1.1" },
@@ -386,7 +386,7 @@ dev = [
 [[package]]
 name = "naoqi-sim"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-sim?rev=e0750eab5820f5256bf95ca41b4725578fe0319e#e0750eab5820f5256bf95ca41b4725578fe0319e" }
+source = { git = "https://github.com/funwithagents/naoqi-sim?rev=0cebbf023c1a540730e12f275ab9e96b00aef592#0cebbf023c1a540730e12f275ab9e96b00aef592" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
@@ -402,7 +402,7 @@ viewer = [
 [[package]]
 name = "naoqi-viewer"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=9964bc00df11194757251fe22c256cce3f740fe4#9964bc00df11194757251fe22c256cce3f740fe4" }
+source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=e16c92bf77446f1b90eae27def6db5143d99c51b#e16c92bf77446f1b90eae27def6db5143d99c51b" }
 dependencies = [
     { name = "mujoco" },
     { name = "numpy" },
