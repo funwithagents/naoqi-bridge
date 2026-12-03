@@ -79,7 +79,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
-| Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; its live tests, on naoqi-sim's face props (`face_props`), run in CI's `e2e-sim`; not yet run on a Nao ([perception.md](perception.md)) |
+| Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; not yet run on a Nao ([perception.md](perception.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
 | Viewer (naoqi-viewer mirror window, `[viewer]` extra) | Built and tested; the live check (`NAOQI_E2E_VIEWER=1`) passes locally on a 2.1 sim, as `real` and as a borrowed `sim`; not in CI, which has no display ([viewer.md](viewer.md)) |
