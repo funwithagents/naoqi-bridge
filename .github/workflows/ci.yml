@@ -95,7 +95,7 @@ jobs:
         run: |
           stamp=$(uv run python -c "import hashlib, pathlib; from naoqi_sim import docker_images as d, suite; print(f'{d.naoqi_sim_version()}-{d.recipes_digest()}-{hashlib.sha256(pathlib.Path(suite.__file__).read_bytes()).hexdigest()[:16]}')")
           echo "key=naoqi-${{ matrix.version }}-$stamp" >> "$GITHUB_OUTPUT"
-      # The version's NAOqi image and the tts image (`docker save`), and the record of
+      # The version's NAOqi image and the engines' images (`docker save`), and the record of
       # their verified IDs. The images contain Aldebaran's software: this repository's
       # cache only, never a registry or an artifact. The downloads are never cached.
       - name: Images (restore)
@@ -114,9 +114,9 @@ jobs:
       - name: Fetch, build and verify the images (naoqi-sim fetch-and-build-images)
         if: steps.images.outputs.cache-hit != 'true'
         run: |
-          uv run naoqi-sim fetch-and-build-images ${{ matrix.version }}
+          uv run naoqi-sim fetch-and-build-images --naoqi ${{ matrix.version }}
           image=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; print(IMAGES['${{ matrix.version }}'].image)")
-          docker save -o "$RUNNER_TEMP/images.tar" "$image" naoqi-sim/tts:dev
+          docker save -o "$RUNNER_TEMP/images.tar" "$image" naoqi-sim/tts:dev naoqi-sim/perception:dev naoqi-sim/asr:dev
           rm -rf "$NAOQI_SIM_IMAGE_DATA/${{ matrix.version }}"
       # Saved right after the build, so a failing live tier doesn't build again next run.
       - name: Images (save)

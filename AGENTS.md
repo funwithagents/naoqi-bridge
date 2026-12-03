@@ -88,7 +88,7 @@ The mapping is **many-to-many**: a file can be governed by several specs, so the
 
 Some tests run against a live Naoqi. They live in `tests-e2e/`, a directory separate from `tests/`, so the default `uv run pytest` never runs them — no Docker, robot or network is needed for the normal dev loop. Run them explicitly, and only when you actually want to verify against a live target. Without a target they **skip**, not fail (unless `NAOQI_E2E_TARGET` names one), so the tier is safe to run on any machine; each test runs where the capabilities it declares are available.
 
-Here the "live service" is a **Naoqi**: a headless naoqi-sim by default (`NAOQI_E2E_TARGET` unset or `sim`; one sim per run; it needs Docker and `uv run naoqi-sim fetch-and-build-images` once, and the tier skips without them unless `NAOQI_E2E_TARGET=sim` is set), or a **real Nao robot** (`NAOQI_E2E_TARGET=real`, address in `NAOQI_E2E_IP`) — see [testing.md](specs/testing.md) "Live tier: the target". The fast tier runs on the `fake` backend (`FakeNaoqiRobot`, reached through `bridge.robot`), a stub `qi` module or a stubbed naoqi-sim — never a real robot or a real sim.
+Here the "live service" is a **Naoqi**: a headless naoqi-sim by default (`NAOQI_E2E_TARGET` unset or `sim`; one sim per run; it needs Docker and `uv run naoqi-sim fetch-and-build-images --naoqi <version>` once, and the tier skips without them unless `NAOQI_E2E_TARGET=sim` is set), or a **real Nao robot** (`NAOQI_E2E_TARGET=real`, address in `NAOQI_E2E_IP`) — see [testing.md](specs/testing.md) "Live tier: the target". The fast tier runs on the `fake` backend (`FakeNaoqiRobot`, reached through `bridge.robot`), a stub `qi` module or a stubbed naoqi-sim — never a real robot or a real sim.
 
 ## Implementation plans
 

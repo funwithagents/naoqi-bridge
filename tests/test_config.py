@@ -275,7 +275,7 @@ def test_a_naoqi_sim_config_pastes_in_as_sim_config():
     naoqi_sim_file = {
         "naoqi": {"version": "2.8", "ready_timeout_s": 60},
         "viewer": {"headless": True, "variant": "placeholder"},
-        "video_input": {"source": "render"},
+        "video_input": {"top": {"source": "render"}},
         "audio_output": {"mode": "silent"},
         "audio_input": {"source": "fake"},
     }

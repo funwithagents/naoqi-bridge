@@ -1,7 +1,7 @@
 {
   "bridge": {
     "backend": "sim",
-    "sim": { "spawn": "auto", "config": { "naoqi": { "version": "2.1" } } }
+    "sim": { "spawn": "auto", "config": { "naoqi": { "version": "2.1" }, "viewer": { "headless": false }, "video_input": { "top": { "source": "render" } } } }
   },
   "server": { "transport": "stdio" }
 }

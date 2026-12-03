@@ -27,8 +27,8 @@ Where it opens, and where it doesn't:
 | Backend | The viewer |
 |---|---|
 | `real` | mirrors the robot |
-| `sim`, borrowed or started headless | mirrors the sim: a borrowed sim may have no window of its own |
-| `sim`, started by the bridge with its own window (naoqi-sim's default) | **not opened**, with a warning: the sim's window already shows this robot. Set `sim.config.viewer.headless` to `true` to use the bridge's window instead |
+| `sim`, borrowed or started headless (naoqi-sim's default) | mirrors the sim: a borrowed sim may have no window of its own |
+| `sim`, started by the bridge with its own window (`sim.config.viewer.headless` false) | **not opened**, with a warning: the sim's window already shows this robot. Set `sim.config.viewer.headless` to `true` to use the bridge's window instead |
 | `fake` | **not opened**, with a warning: there is no Naoqi to mirror |
 
 The two skips are warnings, not errors: the session is fine without the window. A viewer that can't launch (no display, no `mjpython`, the `aldebaran` variant without the meshes, a timeout) is a `ViewerError` from `start()`, with naoqi-viewer's message; the servers' CLIs exit 1 on it. The `real` example configs carry a disabled `viewer` block with the ghost on, ready to switch on.

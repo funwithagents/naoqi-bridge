@@ -10,7 +10,7 @@ The `[sim]` extra, Docker (Docker Desktop on macOS and Windows), and once per ma
 
 ```
 uv add "naoqi-bridge[sim] @ git+https://github.com/funwithagents/naoqi-bridge"   # or uv sync --dev in a checkout
-uv run naoqi-sim fetch-and-build-images        # both versions; or: … 2.1 / … 2.8
+uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8   # or only one of them
 uv run naoqi-viewer fetch-meshes               # optional: Aldebaran's meshes in the window, after a license prompt
 ```
 
@@ -60,7 +60,7 @@ uv run naoqi-sim logs --follow
 uv run naoqi-sim cleanup                                       # after a run that died without stopping
 ```
 
-The servers take the same `sim` block: `examples/configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with naoqi-sim's defaults, `spawn: "auto"`.
+The servers take the same `sim` block: `examples/configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with its window and its top camera rendered (naoqi-sim's defaults are headless, with no camera source), `spawn: "auto"`.
 
 ## What a sim offers
 
@@ -81,7 +81,7 @@ A sim is a desktop NAOqi with naoqi-sim's replacements for the devices it lacks,
 | Message says | Do |
 |---|---|
 | Docker isn't running or isn't installed | start Docker Desktop, or install Docker |
-| images missing or outdated | `uv run naoqi-sim fetch-and-build-images` (again, after naoqi-sim moved) |
+| images missing or outdated | `uv run naoqi-sim fetch-and-build-images --naoqi <version>` (again, after naoqi-sim moved) |
 | port 9559 in use, not a naoqi-sim | stop what listens there (a Choregraphe virtual robot, say); `uv run naoqi-sim cleanup` for a dead sim |
 | a sim already runs, `spawn: "always"` | use `auto` to borrow it, or stop it |
 | no sim to borrow, `spawn: "never"` | `uv run naoqi-sim run`, or `auto` |

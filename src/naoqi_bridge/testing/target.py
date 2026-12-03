@@ -167,7 +167,7 @@ def sim_config(settings: LiveSettings) -> dict[str, Any]:
     return {
         "naoqi": {"version": settings.sim_version},
         "viewer": viewer,
-        "video_input": {"source": "render"},
+        "video_input": {"top": {"source": "render"}},
         "audio_output": {"mode": "silent"},
         "audio_input": {"source": "fake"},
     }

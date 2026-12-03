@@ -110,7 +110,7 @@ So an unavailable sim is what an unreachable robot is: `start()` raises `RobotCo
 
 - `naoqi-bridge[sim]` adds `naoqi-sim[viewer]`, from naoqi-sim's GitHub repository pinned to a commit in `[tool.uv.sources]` ([project.md](project.md)). The viewer extra comes with it, so `"viewer": {"headless": false}` opens the sim window and the render camera works; whether the viewer runs at all stays naoqi-sim's rule (a window, or a headless viewer only with `video_input.source: "render"`).
 - The extra carries the platform marker of `qi`: naoqi-sim needs `qi`, so `sim` exists on macOS arm64, Linux x86_64 and Windows x64 only, as `real`.
-- Once per machine, `uv run naoqi-sim fetch-and-build-images` builds the images (the one slow step; Docker and Aldebaran's public suite downloads). The bridge never runs it.
+- Once per machine, `uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8` builds the images (the one slow step; Docker and Aldebaran's public suite downloads). The bridge never runs it.
 - Without the extra, `naoqi_bridge` and every other backend work as before; `config.py` and the bridge import nothing from naoqi-sim at module level.
 
 ### What a sim offers the bridge
@@ -129,7 +129,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 
 ### Example files
 
-`examples/configs/mcp-sim.json` and `websocket-sim.json`: the `sim` backend on 2.1 with naoqi-sim's defaults (the sim window, speech on the loudspeaker), `spawn: "auto"`, so a user who already runs `naoqi-sim run` gets it borrowed.
+`examples/configs/mcp-sim.json` and `websocket-sim.json`: the `sim` backend on 2.1 with the sim window and its top camera rendered (naoqi-sim's defaults otherwise: speech on the loudspeaker), `spawn: "auto"`, so a user who already runs `naoqi-sim run` gets it borrowed.
 
 ## Open questions
 

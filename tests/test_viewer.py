@@ -92,7 +92,9 @@ def _sim(headless: bool | None) -> NaoqiBridgeConfig:
     sim_config = (
         None
         if headless is None
-        else NaoqiSimConfig.from_dict({"viewer": {"headless": headless}})
+        else NaoqiSimConfig.from_dict(
+            {"naoqi": {"version": "2.1"}, "viewer": {"headless": headless}}
+        )
     )
     return NaoqiBridgeConfig(
         backend="sim", sim=SimSettings(config=sim_config), viewer=ON
@@ -113,8 +115,15 @@ def _lease(owned: bool) -> SimLease:
         (_sim(headless=False), _lease(owned=False), SIM_URL),
         (_sim(headless=None), _lease(owned=False), SIM_URL),
         (_sim(headless=True), _lease(owned=True), SIM_URL),
+        (_sim(headless=None), _lease(owned=True), SIM_URL),
     ],
-    ids=["real", "borrowed sim", "borrowed sim, defaults", "owned headless sim"],
+    ids=[
+        "real",
+        "borrowed sim",
+        "borrowed sim, defaults",
+        "owned headless sim",
+        "owned sim, defaults (headless)",
+    ],
 )
 def test_the_viewer_mirrors_the_robot_the_bridge_connects_to(
     config: NaoqiBridgeConfig,
@@ -131,9 +140,8 @@ def test_the_viewer_mirrors_the_robot_the_bridge_connects_to(
     [
         (NaoqiBridgeConfig(viewer=ON), None, "ignored on the fake backend"),
         (_sim(headless=False), _lease(owned=True), "shows its own window"),
-        (_sim(headless=None), _lease(owned=True), "shows its own window"),
     ],
-    ids=["fake", "owned sim with its window", "owned sim, defaults"],
+    ids=["fake", "owned sim with its window"],
 )
 def test_a_viewer_that_wont_open_is_skipped_with_a_warning_saying_why(
     config: NaoqiBridgeConfig,
