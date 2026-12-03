@@ -1,6 +1,6 @@
 # Perception observables from Naoqi's modules
 
-**Status:** In progress
+**Status:** Done
 
 Implements [perception.md](../specs/perception.md): `bridge.faces`, `bridge.people` and `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the `perception` config block; `set_face_detection`, `set_people_perception`, `engage_person`; the seam's perception slice and the fake's controls; the `face_props` live tests. It deliberately leaves out a client's own perception (identities set by a client, replacing Naoqi's modules), learning faces, Naoqi's other per-person modules and the servers (perception.md open questions 3 to 7).
 
@@ -28,5 +28,4 @@ Implements [perception.md](../specs/perception.md): `bridge.faces`, `bridge.peop
 ## Verification
 
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`: pass (353 tests).
-- The live tier on naoqi-sim 2.1 and 2.8 (CI's `e2e-sim`, which builds the images of the pinned naoqi-sim), the perception tests included. Pending.
-- Then this plan `Done` and perception.md `Implemented`.
+- The live tier on naoqi-sim 2.1 and 2.8 (CI's `e2e-sim`, which builds the images of the pinned naoqi-sim): 28 passed, 9 skipped on each, both perception tests passed; a face prop seen 0.3 s (2.1) and 0.5 s (2.8) after it was spawned. Not yet run on a Nao.
