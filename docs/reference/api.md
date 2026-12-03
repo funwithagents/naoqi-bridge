@@ -66,9 +66,8 @@ Every verb is `async`, returns `None` when it succeeded, and raises to say why i
 | Postures | `stand_up()`, `sit_down()`: go to `Stand` / `Sit`; `CommandFailedError` when the robot didn't reach it | yes | the move |
 | Expression | `change_eyes_color(color)`: `white`, `red`, `green`, `blue`, `yellow`, `magenta`, `cyan` | no | instant |
 | | `set_breathing_enabled(enabled, chain_name)`: Naoqi's breathing on a chain, `"Body"` for all | to enable | instant |
-| | `set_basic_awareness_state(enabled, engagement_mode, tracking_mode)`: Naoqi's `ALBasicAwareness`, which turns the head to people | no | instant |
 | Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`: run Naoqi's face detection or people perception for `faces` / `people` ([Perception](#perception)) | no | instant |
-| | `engage_person(person_id)`: have awareness follow that person; `CommandFailedError` when Naoqi doesn't know them | no | instant |
+| | `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)`: Naoqi's basic awareness, which turns the robot toward people; with `person_id`, toward that person. `stop_awareness()` | no | instant |
 | Behaviors | `run_behavior(behavior_name)`: any installed behavior by its Naoqi name; returns when it ends. `stop_behavior(behavior_name)` | yes | the behavior |
 | Catalog | `dance(dance_id)`, `expressive_reaction(reaction_type)`, `body_action(body_action_id)`, `run_app(app_id)`: a catalog entry's behavior; return when it ends. `stop_dance`, `stop_expressive_reaction`, `stop_body_action`, `stop_app` | yes | the behavior |
 
@@ -183,7 +182,8 @@ bridge.faces.value        # FaceReport: faces (face_id, alpha, beta, size_x, siz
 bridge.people.value       # PeopleReport: people (person_id, visible, distance, yaw, pitch,
                           #   position_robot, position_world, …, identity), arrived, left,
                           #   identified, ts, active, source
-bridge.awareness.value    # AwarenessReport: tracked_person_id, ts, active
+bridge.awareness.value    # AwarenessReport: running, engagement_mode, tracking_mode,
+                          #   engaged_person_id, tracked_person_id, ts, active
 ```
 
 - **Off by default.** `faces` and `people` report only while their switch is on (the `perception` block, or `set_face_detection` / `set_people_perception`); otherwise, and outside a session, `active` is `False`, which means "unknown", not "nobody". `awareness` is always on in a session.
@@ -191,6 +191,7 @@ bridge.awareness.value    # AwarenessReport: tracked_person_id, ts, active
 - **Arrivals and departures.** `arrived` holds the ids that joined `people` on this report, `left` the `PersonDeparture(person_id, reason)` of those who left: `"left"` when Naoqi forgot them (10 s unseen by default), `"reset"` when Naoqi emptied its population, `"stopped"` when the bridge stopped reading. Both are non-empty only on the report that published them; read `people.changes(every=True)` to see each.
 - **A person is a track, not an identity**: Naoqi may give someone who walked out of view and back a new id. `identity` stays `None` for now with Naoqi as the source; a face Naoqi recognises carries its label in `Face.identity`.
 - **`source`** is `"naoqi"`: a client's own perception will feed the same reports later.
+- **Basic awareness** is Naoqi's, on the robot: `start_awareness()` lets it choose whom to follow from its stimuli (people, sound, movement, touch); `start_awareness(person_id=7)` has it engage person 7 (`CommandFailedError` when Naoqi doesn't hold that id), held best with `engagement_mode="FullyEngaged"`; called while it runs, it changes the modes or the person in place, and back to automatic from an engaged person restarts it, since Naoqi can't disengage. `stop_awareness()` stops it. `engagement_mode` is `Unengaged` (any stimulus takes it away), `SemiEngaged` (it glances and comes back) or `FullyEngaged`; `tracking_mode` is `Head`, `BodyRotation`, `WholeBody` or `MoveContextually`. `bridge.awareness` says whether it runs and in which modes (read at `start()` and after each verb: a change made by Autonomous Life shows at the next one), whom you asked for (`engaged_person_id`) and whom it follows (`tracked_person_id`, live). No motors check: with the motors off it still reports, the head doesn't move.
 
 ```python
 async with NaoqiBridge(config) as bridge:

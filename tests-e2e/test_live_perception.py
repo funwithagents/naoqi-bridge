@@ -83,7 +83,7 @@ def test_awareness_follows_the_person_in_front_of_it(live_target: LiveTarget):
     async def run() -> tuple[AwarenessReport, PeopleReport, AwarenessReport]:
         config = live_config(perception=PERCEPTION)
         async with live_session(config, motion=True) as bridge:
-            await bridge.set_basic_awareness_state(True, "Unengaged", "Head")
+            await bridge.start_awareness()
             state = sim.props.spawn("face", FACE, frame="robot")
             try:
                 async with asyncio.timeout(15.0):
@@ -93,10 +93,60 @@ def test_awareness_follows_the_person_in_front_of_it(live_target: LiveTarget):
                 people = bridge.people.value
             finally:
                 sim.props.despawn(state.name)
-                await bridge.set_basic_awareness_state(False, "Unengaged", "Head")
+                await bridge.stop_awareness()
             return followed, people, bridge.awareness.value
 
     followed, people, after = asyncio.run(run())
-    assert followed.active
+    assert followed.active and followed.running
+    assert followed.engaged_person_id is None  # it chose for itself
     assert followed.tracked_person_id in {p.person_id for p in people.people}
-    assert after.tracked_person_id is None  # the bridge stopped awareness
+    assert not after.running and after.tracked_person_id is None
+
+
+@pytest.mark.requires("face_props", "room_to_move")
+def test_awareness_engages_the_person_it_is_asked_for(live_target: LiveTarget):
+    """Two faces, one to each side: awareness follows one of its own choosing, then
+    the other once the bridge asks for them."""
+    sim = live_target.sim
+    assert sim is not None
+    left, right = (1.0, 0.3, 0.45), (1.0, -0.3, 0.45)
+
+    async def run() -> tuple[int, int, AwarenessReport]:
+        config = live_config(perception=PERCEPTION)
+        async with live_session(config, motion=True) as bridge:
+            names = [
+                sim.props.spawn("face", where, frame="robot").name
+                for where in (left, right)
+            ]
+            try:
+                async with asyncio.timeout(15.0):
+                    await bridge.people.wait_for(lambda r: len(r.people) == 2)
+                await bridge.start_awareness()
+                async with asyncio.timeout(15.0):
+                    chosen = await bridge.awareness.wait_for(
+                        lambda r: r.tracked_person_id is not None
+                    )
+                first = chosen.tracked_person_id
+                assert first is not None
+                other = next(
+                    p.person_id
+                    for p in bridge.people.value.people
+                    if p.person_id != first
+                )
+                await bridge.start_awareness(
+                    engagement_mode="FullyEngaged", person_id=other
+                )
+                async with asyncio.timeout(15.0):
+                    switched = await bridge.awareness.wait_for(
+                        lambda r: r.tracked_person_id == other
+                    )
+            finally:
+                for name in names:
+                    sim.props.despawn(name)
+                await bridge.stop_awareness()
+            return first, other, switched
+
+    first, other, switched = asyncio.run(run())
+    assert first != other
+    assert switched.engaged_person_id == other
+    assert switched.engagement_mode == "FullyEngaged"

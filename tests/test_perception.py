@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from naoqi_bridge import (
+    AwarenessReport,
     CommandFailedError,
     FaceReport,
     NaoqiBridge,
@@ -355,19 +356,22 @@ def test_awareness_reports_the_person_followed_and_nobody_after():
     assert asyncio.run(run()) == [42, None, 43, None]
 
 
-def test_stopping_awareness_from_the_bridge_clears_the_person_followed():
-    async def run() -> tuple[int | None, int | None]:
+def test_stopping_awareness_clears_the_person_followed():
+    async def run() -> tuple[int | None, AwarenessReport]:
         async with NaoqiBridge("fake") as bridge:
+            await bridge.start_awareness()
             robot = fake(bridge)
             from_naoqi(
                 lambda: robot.awareness_event("ALBasicAwareness/HumanTracked", 7)
             )
             await wait_until(lambda: bridge.awareness.value.tracked_person_id == 7)
             followed = bridge.awareness.value.tracked_person_id
-            await bridge.set_basic_awareness_state(False, "Unengaged", "Head")
-            return followed, bridge.awareness.value.tracked_person_id
+            await bridge.stop_awareness()
+            return followed, bridge.awareness.value
 
-    assert asyncio.run(run()) == (7, None)
+    followed, stopped = asyncio.run(run())
+    assert followed == 7
+    assert not stopped.running and stopped.tracked_person_id is None
 
 
 def test_awareness_is_inactive_outside_a_session():
@@ -386,20 +390,80 @@ def test_awareness_is_inactive_outside_a_session():
 # region Verbs and config
 
 
-def test_engage_person_asks_awareness_and_raises_when_naoqi_refuses():
-    async def run() -> tuple[list[Any], str]:
+def test_starting_awareness_reports_it_running_in_its_modes():
+    async def run() -> tuple[AwarenessReport, AwarenessReport, AwarenessReport, list]:
+        async with NaoqiBridge("fake") as bridge:
+            at_start = bridge.awareness.value
+            await bridge.start_awareness()
+            started = bridge.awareness.value
+            await bridge.start_awareness(
+                engagement_mode="FullyEngaged", tracking_mode="BodyRotation"
+            )
+            changed = bridge.awareness.value
+            robot = fake(bridge)
+        calls = [c for c in robot.commands if "awareness" in c[0]]
+        return at_start, started, changed, calls
+
+    at_start, started, changed, calls = asyncio.run(run())
+    # read at the session's start: Naoqi's own state, stopped at boot
+    assert (at_start.active, at_start.running) == (True, False)
+    assert (at_start.engagement_mode, at_start.tracking_mode) == ("Unengaged", "Head")
+    assert started.running and started.engaged_person_id is None
+    # changed in place while running: the modes, no restart
+    assert (changed.engagement_mode, changed.tracking_mode) == (
+        "FullyEngaged",
+        "BodyRotation",
+    )
+    assert [name for name, _ in calls] == [
+        "subscribe_awareness",
+        "start_awareness",
+        "start_awareness",
+        "unsubscribe_awareness",
+    ]
+
+
+def test_starting_awareness_on_a_person_engages_them_and_back_to_automatic_restarts():
+    async def run() -> tuple[AwarenessReport, AwarenessReport, list[str]]:
         async with NaoqiBridge(BOTH_ON) as bridge:
             robot = fake(bridge)
-            robot.people = {5: fake_person(5)}
-            await bridge.engage_person(5)
-            with pytest.raises(CommandFailedError) as refused:
-                await bridge.engage_person(99)
-            calls = [args for name, args in robot.commands if name == "engage_person"]
-            return calls, str(refused.value)
+            robot.people = {5: fake_person(5), 6: fake_person(6)}
+            await bridge.start_awareness(person_id=5)
+            engaged = bridge.awareness.value
+            robot.commands.clear()
+            await bridge.start_awareness()  # Naoqi can't disengage: restart it
+            automatic = bridge.awareness.value
+            return engaged, automatic, [name for name, _ in robot.commands]
 
-    calls, refused = asyncio.run(run())
-    assert calls == [{"person_id": 5}, {"person_id": 99}]
+    engaged, automatic, calls = asyncio.run(run())
+    assert engaged.running and engaged.engaged_person_id == 5
+    assert automatic.running and automatic.engaged_person_id is None
+    assert calls == ["stop_awareness", "start_awareness"]
+
+
+def test_a_person_naoqi_refuses_to_engage_raises_and_leaves_awareness_automatic():
+    async def run() -> tuple[str, AwarenessReport]:
+        async with NaoqiBridge(BOTH_ON) as bridge:
+            with pytest.raises(CommandFailedError) as refused:
+                await bridge.start_awareness(person_id=99)
+            return str(refused.value), bridge.awareness.value
+
+    refused, report = asyncio.run(run())
     assert "person 99" in refused
+    assert report.running and report.engaged_person_id is None
+
+
+def test_an_unknown_mode_is_refused_before_anything_reaches_the_robot():
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            robot = fake(bridge)
+            robot.commands.clear()
+            with pytest.raises(ValueError, match="FullyEngaged"):
+                await bridge.start_awareness(engagement_mode="Engaged")  # type: ignore[arg-type]
+            with pytest.raises(ValueError, match="MoveContextually"):
+                await bridge.start_awareness(tracking_mode="Body")  # type: ignore[arg-type]
+            return [name for name, _ in robot.commands]
+
+    assert asyncio.run(run()) == []
 
 
 def test_the_perception_verbs_need_a_running_bridge():
@@ -408,7 +472,8 @@ def test_the_perception_verbs_need_a_running_bridge():
         for verb in (
             lambda: bridge.set_face_detection(True),
             lambda: bridge.set_people_perception(True),
-            lambda: bridge.engage_person(1),
+            lambda: bridge.start_awareness(),
+            lambda: bridge.stop_awareness(),
         ):
             with pytest.raises(NotRunningError):
                 await verb()

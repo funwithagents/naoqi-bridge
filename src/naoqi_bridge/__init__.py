@@ -46,7 +46,13 @@ from .perception import (
     Person,
     PersonDeparture,
 )
-from .robot import Camera, RobotConnectionError, TouchPart
+from .robot import (
+    Camera,
+    EngagementMode,
+    RobotConnectionError,
+    TouchPart,
+    TrackingMode,
+)
 
 __all__ = [
     "CHANGE_HISTORY",
@@ -62,6 +68,7 @@ __all__ = [
     "CameraStreams",
     "CommandFailedError",
     "ConfigError",
+    "EngagementMode",
     "Event",
     "Face",
     "FaceReport",
@@ -89,6 +96,7 @@ __all__ = [
     "StreamSettings",
     "TouchEvent",
     "TouchPart",
+    "TrackingMode",
     "ViewerError",
     "ViewerSettings",
 ]

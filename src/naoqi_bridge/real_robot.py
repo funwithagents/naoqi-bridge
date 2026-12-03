@@ -34,6 +34,7 @@ from .robot import (
     TOUCH_KEYS,
     AudioCallback,
     AwarenessCallback,
+    AwarenessRead,
     Camera,
     CameraRead,
     FacesCallback,
@@ -240,16 +241,22 @@ class RealNaoqiRobot:
     def fade_eyes(self, color: str) -> None:
         self._service("ALLeds").fadeRGB("FaceLeds", color, 0)
 
-    def set_basic_awareness(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
-    ) -> None:
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
         awareness = self._service("ALBasicAwareness")
         awareness.setEngagementMode(engagement_mode)
         awareness.setTrackingMode(tracking_mode)
-        if enabled:
-            awareness.startAwareness()
-        else:
-            awareness.stopAwareness()
+        awareness.startAwareness()
+
+    def stop_awareness(self) -> None:
+        self._service("ALBasicAwareness").stopAwareness()
+
+    def read_awareness(self) -> AwarenessRead:
+        awareness = self._service("ALBasicAwareness")
+        return AwarenessRead(
+            running=bool(awareness.isAwarenessRunning()),
+            engagement_mode=str(awareness.getEngagementMode()),
+            tracking_mode=str(awareness.getTrackingMode()),
+        )
 
     def list_packages(self) -> list[dict[str, Any]]:
         return list(self._service("PackageManager").packages2())

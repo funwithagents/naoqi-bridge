@@ -19,7 +19,14 @@ from .observable import CHANGE_HISTORY, Observable
 
 if TYPE_CHECKING:
     from .config import PerceptionSettings
-    from .robot import AwarenessKey, Camera, NaoqiRobot, PeopleKey, PersonRead
+    from .robot import (
+        AwarenessKey,
+        AwarenessRead,
+        Camera,
+        NaoqiRobot,
+        PeopleKey,
+        PersonRead,
+    )
 
 __all__ = [
     "AwarenessReport",
@@ -112,16 +119,21 @@ class PeopleReport:
 
 @dataclass(frozen=True)
 class AwarenessReport:
-    """Whom basic awareness follows (specs/perception.md "The person followed")."""
+    """Basic awareness: whether it runs, its modes, whom the bridge asked it to engage
+    and whom it follows (specs/perception.md "Basic awareness")."""
 
-    tracked_person_id: int | None
+    running: bool  # as Naoqi answered at the session's start and after each verb
+    engagement_mode: str | None  # Naoqi's name; None before a read
+    tracking_mode: str | None
+    engaged_person_id: int | None  # whom start_awareness asked for; None: automatic
+    tracked_person_id: int | None  # whom awareness follows (HumanTracked); None: nobody
     ts: float  # time.monotonic() of the last change; 0.0 before any
     active: bool  # the bridge listens to awareness (inside a session)
 
 
 NO_FACES = FaceReport((), 0.0, 0.0, None, (), active=False)
 NO_PEOPLE = PeopleReport((), (), (), (), 0.0, active=False)
-NO_AWARENESS = AwarenessReport(None, 0.0, active=False)
+NO_AWARENESS = AwarenessReport(False, None, None, None, None, 0.0, active=False)
 
 # endregion
 
@@ -235,7 +247,8 @@ class Perception:
             )
         else:
             self._awareness_on = True
-            self.awareness.set(AwarenessReport(None, time.monotonic(), active=True))
+            self.awareness.set(replace(NO_AWARENESS, ts=time.monotonic(), active=True))
+            await self.refresh_awareness(None)
         for enabled, switch, what in (
             (settings.faces.enabled, self.set_faces, "Face detection"),
             (settings.people.enabled, self.set_people, "People perception"),
@@ -409,14 +422,31 @@ class Perception:
 
     # region Awareness
 
-    async def engage(self, person_id: int) -> bool:
-        return await asyncio.to_thread(self._connected().engage_person, person_id)
-
-    def clear_tracked(self) -> None:
-        """Nobody followed: the bridge stopped awareness, which Naoqi may not report."""
+    async def refresh_awareness(self, engaged: int | None) -> None:
+        """Read awareness's state from Naoqi and publish it with ``engaged``, whom the
+        bridge asked for; a read that fails is logged and keeps the last state. Stopped,
+        it follows nobody, which Naoqi may not report."""
+        robot = self._connected()
+        try:
+            read: AwarenessRead | None = await asyncio.to_thread(robot.read_awareness)
+        except Exception:
+            logger.warning("Reading basic awareness's state failed", exc_info=True)
+            read = None
+        if not self._awareness_on:
+            return
         current = self.awareness.value
-        if current.active and current.tracked_person_id is not None:
-            self.awareness.set(AwarenessReport(None, time.monotonic(), active=True))
+        running = read.running if read is not None else current.running
+        report = AwarenessReport(
+            running=running,
+            engagement_mode=read.engagement_mode if read else current.engagement_mode,
+            tracking_mode=read.tracking_mode if read else current.tracking_mode,
+            engaged_person_id=engaged if running else None,
+            tracked_person_id=current.tracked_person_id if running else None,
+            ts=time.monotonic(),
+            active=True,
+        )
+        if replace(report, ts=current.ts) != current:
+            self.awareness.set(report)
 
     def _on_awareness(self, key: AwarenessKey, value: Any) -> None:
         """Naoqi's awareness callback, on Naoqi's thread."""
@@ -433,8 +463,11 @@ class Perception:
                 return
             if tracked < 0:
                 tracked = None
-        if tracked != self.awareness.value.tracked_person_id:
-            self.awareness.set(AwarenessReport(tracked, time.monotonic(), active=True))
+        current = self.awareness.value
+        if tracked != current.tracked_person_id:
+            self.awareness.set(
+                replace(current, tracked_person_id=tracked, ts=time.monotonic())
+            )
 
     # endregion
 

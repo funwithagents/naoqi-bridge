@@ -76,7 +76,8 @@ Every message, both directions, is `{"id": <string>, "data": <object>}`.
 | `ExpressiveReaction` / `StopExpressiveReaction` | `{reactionType}` | — |
 | `BodyAction` / `StopBodyAction` | `{bodyActionId}` | — |
 | `RunApp` / `StopApp` | `{appId}` | — |
-| `SetBasicAwarenessState` | `{enabled, engagementMode, trackingMode}` | — |
+| `StartAwareness` | `{engagementMode?, trackingMode?, personId?}`: `Unengaged`, `Head` and no person when left out ([perception.md](perception.md) "Basic awareness") | — |
+| `StopAwareness` | `{}` | — |
 | `SetBreathingEnabled` | `{enabled, chainName}` | — |
 | `RunBehavior` / `StopBehavior` | `{name}` | — |
 
@@ -84,12 +85,13 @@ A verb that returns maps to `Success`, one that raises to `Error`; payloads use 
 
 ### Protocol version
 
-`NaoqiState.protocolVersion` is `PROTOCOL_VERSION`, a module constant, currently `2`. It is bumped on an **incompatible** change only: a message, command or field removed or renamed, or its meaning changed. Additions (a new command, a new message, a new field in an existing payload) keep the version, so a client must ignore message ids and fields it doesn't know. A client checks the version on `NaoqiState` and can refuse a server it wasn't written for. The tables above are the reference for the current version.
+`NaoqiState.protocolVersion` is `PROTOCOL_VERSION`, a module constant, currently `3`. It is bumped on an **incompatible** change only: a message, command or field removed or renamed, or its meaning changed. Additions (a new command, a new message, a new field in an existing payload) keep the version, so a client must ignore message ids and fields it doesn't know. A client checks the version on `NaoqiState` and can refuse a server it wasn't written for. The tables above are the reference for the current version.
 
 | Version | Change |
 |---|---|
 | 1 | The first protocol; its first message was `NaoState` |
 | 2 | `NaoState` renamed `NaoqiState` (the bridge targets any robot running Naoqi); nothing else changed |
+| 3 | `SetBasicAwarenessState` replaced by `StartAwareness` (the modes and a person to engage, all optional) and `StopAwareness` |
 
 ## Open questions
 

@@ -46,9 +46,8 @@ Every action is `async`, returns `None` when it succeeded, and **raises** to say
 | `wake_up()` / `rest()` | `wake_up` / `rest` |
 | `stand_up()` / `sit_down()` | `go_to_posture("Stand"\|"Sit", 0.8, 3)`; `CommandFailedError` when it returns `False`. Cancelled: `stop_posture` |
 | `change_eyes_color(color)` | `fade_eyes` |
-| `set_basic_awareness_state(enabled, engagement_mode, tracking_mode)` | `set_basic_awareness`; stopping it sets `bridge.awareness`'s followed person to `None` ([perception.md](perception.md)) |
+| `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (`CommandFailedError` when it returns `False`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([perception.md](perception.md) "Basic awareness") |
 | `set_face_detection(enabled)` / `set_people_perception(enabled)` | `subscribe_faces` / `unsubscribe_faces`, `subscribe_people` / `unsubscribe_people` ([perception.md](perception.md) "Verbs") |
-| `engage_person(person_id)` | `engage_person`; `CommandFailedError` when it returns `False` |
 | `set_breathing_enabled(enabled, chain_name)` | `set_breathing` |
 | `run_behavior(name)` / `stop_behavior(name)` | `run_behavior` (awaits the behavior's end) / `stop_behavior` |
 
@@ -94,7 +93,7 @@ It does **not** mean rewind. What already happened stays done: the words already
 | `run_behavior(name)` | `run_behavior` (returns when the behavior ends) | `stop_behavior(name)` |
 | `dance`, `expressive_reaction`, `body_action`, `run_app` | `run_behavior` of the entry's behavior | `stop_behavior` of that behavior (for a reaction, the one `expressive_reaction` picked) |
 
-**Instant verbs** hand Naoqi one command and return: `set_tts_language`, `change_eyes_color`, `set_basic_awareness_state`, `set_face_detection`, `set_people_perception`, `engage_person`, `set_breathing_enabled`, `wake_up` / `rest`, `stop_say` and `stop_behavior`. A cancel returns at once. The command already handed to Naoqi still runs to its end in its thread: it can't be interrupted, and none of these has a stop. If the effect lasts beyond the call, it is a *mode*, and the verb's counterpart switches it back, not a cancel. `wake_up` and `rest` take a few seconds on a robot (`rest` crouches first) but are instant verbs all the same: a half-applied `rest` would leave the motors in an unknown state, so the call completes, and `wake_up` undoes it.
+**Instant verbs** hand Naoqi one command and return: `set_tts_language`, `change_eyes_color`, `start_awareness` / `stop_awareness`, `set_face_detection`, `set_people_perception`, `set_breathing_enabled`, `wake_up` / `rest`, `stop_say` and `stop_behavior`. A cancel returns at once. The command already handed to Naoqi still runs to its end in its thread: it can't be interrupted, and none of these has a stop. If the effect lasts beyond the call, it is a *mode*, and the verb's counterpart switches it back, not a cancel. `wake_up` and `rest` take a few seconds on a robot (`rest` crouches first) but are instant verbs all the same: a half-applied `rest` would leave the motors in an unknown state, so the call completes, and `wake_up` undoes it.
 
 Each verb belongs to exactly one class, so no verb leaves an effect running that neither a cancel nor a counterpart verb can stop.
 
@@ -169,7 +168,7 @@ So `except (BridgeError, ValueError)` catches every expected verb failure, and t
 `from naoqi_bridge import NaoqiBridge` re-exports what a caller needs:
 - `NaoqiBridge`;
 - the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`);
-- the stream values (`TouchEvent`, `TouchPart`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `Camera`), the perception reports (`FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport`, `PerceptionSource`) and the `Event` / `Observable` types with `CHANGE_HISTORY`;
+- the stream values (`TouchEvent`, `TouchPart`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `Camera`), the perception reports (`FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport`, `PerceptionSource`) and awareness's modes (`EngagementMode`, `TrackingMode`) and the `Event` / `Observable` types with `CHANGE_HISTORY`;
 - `BehaviorInfos`, `LocalizedString`;
 - the errors (`BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.
 

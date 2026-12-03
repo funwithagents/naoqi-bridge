@@ -39,12 +39,16 @@ from .observable import Observable
 from .perception import AwarenessReport, FaceReport, PeopleReport, Perception
 from .robot import (
     CAMERAS,
+    ENGAGEMENT_MODES,
     POSTURE_KEYS,
     TOUCH_KEYS,
+    TRACKING_MODES,
     Camera,
+    EngagementMode,
     NaoqiRobot,
     PostureKey,
     TouchPart,
+    TrackingMode,
     build_robot,
 )
 from .sim import SimLease, acquire_sim
@@ -313,6 +317,8 @@ class NaoqiBridge:
         self._posture_read: asyncio.Task[None] | None = None
         self._joints: Observable[JointsState | None] = Observable(None)
         self._perception = Perception()
+        # One awareness verb at a time: each reads the state the previous one left.
+        self._awareness_lock = asyncio.Lock()
         self._mic = MicFeed()
         cameras = config.streams.cameras
         self._cameras: dict[Camera, CameraFeed] = {
@@ -809,16 +815,54 @@ class NaoqiBridge:
         """Change the eyes color ('white', 'red', 'green', 'blue', 'yellow', 'magenta', 'cyan')."""
         await self._act("change_eyes_color", lambda r: r.fade_eyes(color))
 
-    async def set_basic_awareness_state(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
+    async def start_awareness(
+        self,
+        *,
+        engagement_mode: EngagementMode = "Unengaged",
+        tracking_mode: TrackingMode = "Head",
+        person_id: int | None = None,
     ) -> None:
-        """Configure and start/stop basic awareness."""
-        await self._act(
-            "set_basic_awareness_state",
-            lambda r: r.set_basic_awareness(enabled, engagement_mode, tracking_mode),
-        )
-        if not enabled:
-            self._perception.clear_tracked()
+        """Start Naoqi's basic awareness, which turns the robot toward people and
+        stimuli, or change it while it runs (specs/perception.md "Basic awareness").
+
+        ``person_id`` (a ``Person.person_id``) has it engage that person; left out, it
+        chooses whom to follow itself. Naoqi cannot disengage a person, so returning
+        to automatic from an engaged person restarts awareness. ``ValueError`` for an
+        unknown mode; ``CommandFailedError`` when Naoqi refuses the person."""
+        if engagement_mode not in ENGAGEMENT_MODES:
+            raise ValueError(
+                f"unknown engagement_mode {engagement_mode!r}; "
+                f"choose from {', '.join(ENGAGEMENT_MODES)}"
+            )
+        if tracking_mode not in TRACKING_MODES:
+            raise ValueError(
+                f"unknown tracking_mode {tracking_mode!r}; "
+                f"choose from {', '.join(TRACKING_MODES)}"
+            )
+        verb = "start_awareness"
+        async with self._awareness_lock:
+            current = self.awareness.value
+            if person_id is None and current.engaged_person_id is not None:
+                await self._act(verb, lambda r: r.stop_awareness())
+            await self._act(
+                verb, lambda r: r.start_awareness(engagement_mode, tracking_mode)
+            )
+            engaged = None
+            if person_id is not None:
+                if not await self._act(verb, lambda r: r.engage_person(person_id)):
+                    await self._perception.refresh_awareness(None)
+                    raise CommandFailedError(
+                        f"{verb} failed: Naoqi refused to engage person {person_id} "
+                        "(not in its population?)"
+                    )
+                engaged = person_id
+            await self._perception.refresh_awareness(engaged)
+
+    async def stop_awareness(self) -> None:
+        """Stop basic awareness; ``bridge.awareness`` then follows nobody."""
+        async with self._awareness_lock:
+            await self._act("stop_awareness", lambda r: r.stop_awareness())
+            await self._perception.refresh_awareness(None)
 
     async def set_face_detection(self, enabled: bool) -> None:
         """Run Naoqi's face detection for ``bridge.faces``, or stop it
@@ -842,16 +886,6 @@ class NaoqiBridge:
             await switch(on)
         except Exception as e:
             raise CommandFailedError(f"{verb} failed: {e or type(e).__name__}") from e
-
-    async def engage_person(self, person_id: int) -> None:
-        """Have basic awareness follow person ``person_id`` (``ALBasicAwareness.
-        engagePerson``); ``CommandFailedError`` when Naoqi refuses it."""
-        engaged = await self._act("engage_person", lambda r: r.engage_person(person_id))
-        if not engaged:
-            raise CommandFailedError(
-                f"engage_person failed: Naoqi refused person {person_id} "
-                "(not in its population?)"
-            )
 
     async def set_breathing_enabled(self, enabled: bool, chain_name: str) -> None:
         """Enable or disable breathing on a chain (e.g. 'Body'); enabling it needs the

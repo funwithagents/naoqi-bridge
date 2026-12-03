@@ -45,7 +45,7 @@ from naoqi_bridge.naoqi_websocket_server import (
 
 LOOPBACK = WebsocketServerSettings(host="127.0.0.1", port=0)
 # The version is part of the contract: bumping it should take a test change too.
-NAOQI_STATE = {"protocolVersion": 2, "connected": True, "fakeRobot": True}
+NAOQI_STATE = {"protocolVersion": 3, "connected": True, "fakeRobot": True}
 TOUCH_ONLY = NaoqiWebsocketServerConfig(  # no stream switched on: touch is always on
     bridge=NaoqiBridgeConfig(),
     server=LOOPBACK,
