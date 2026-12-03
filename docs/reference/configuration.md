@@ -16,6 +16,10 @@ Every field of the bridge's config, its default and what it does; then the two s
       "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
     }
   },
+  "perception": {
+    "faces": { "enabled": false },
+    "people": { "enabled": false }
+  },
   "sim": {
     "spawn": "auto",
     "config": { "naoqi": { "version": "2.1" } }
@@ -53,6 +57,17 @@ The streams that cost the robot something are off by default and subscribed at `
 | `cameras.top`, `cameras.bottom` | both off | One block per camera: `enabled`, `resolution` (`qqvga` 160×120, `qvga` 320×240, `vga` 640×480, `4vga` 1280×960), `fps` (1 to 30) |
 
 A camera's `fps` is the rate the bridge pulls frames at, and a ceiling: over Wi-Fi a Nao v5 delivers QVGA at a few frames a second, over Ethernet at the asked 10 ([backends.md](backends.md)).
+
+## `perception`: the robot's own perception
+
+Naoqi's perception modules process the camera on the robot only while someone subscribes to them, so the bridge subscribes only when asked: here at `start()`, or at any time with `set_face_detection(enabled)` / `set_people_perception(enabled)` ([api.md](api.md#perception)). Each session starts from these values. The observables never raise: switched off, their report says `active: false`.
+
+| Field | Default | What it does |
+|---|---|---|
+| `faces.enabled` | `false` | Run Naoqi's face detection for `bridge.faces` |
+| `people.enabled` | `false` | Run Naoqi's people perception for `bridge.people` |
+
+The person basic awareness follows (`bridge.awareness`) has no switch: it only listens to awareness's events.
 
 ## `sim`: the simulator
 

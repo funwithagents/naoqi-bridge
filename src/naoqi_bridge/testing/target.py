@@ -24,6 +24,7 @@ from ..bridge import NaoqiBridge
 from ..config import (
     SIM_EXTRA,
     NaoqiBridgeConfig,
+    PerceptionSettings,
     RobotSettings,
     SimSettings,
     StreamSettings,
@@ -328,16 +329,21 @@ def live_bridge_dict(
 
 
 def live_config(
-    streams: StreamSettings | None = None, *, settings: LiveSettings | None = None
+    streams: StreamSettings | None = None,
+    *,
+    perception: PerceptionSettings | None = None,
+    settings: LiveSettings | None = None,
 ) -> NaoqiBridgeConfig:
-    """The target's bridge config with `streams`: the session's sim borrowed
-    (`spawn: "never"`, so a test never starts a second one), or the robot."""
+    """The target's bridge config with `streams` and `perception`: the session's sim
+    borrowed (`spawn: "never"`, so a test never starts a second one), or the robot."""
     settings = settings or live_settings()
     streams = streams or StreamSettings()
+    perception = perception or PerceptionSettings()
     if settings.target == "sim":
         return NaoqiBridgeConfig(
             backend="sim",
             streams=streams,
+            perception=perception,
             sim=SimSettings.from_dict(
                 {
                     "spawn": "never",
@@ -351,6 +357,7 @@ def live_config(
         backend="real",
         robot=RobotSettings(ip=settings.ip, port=settings.port),
         streams=streams,
+        perception=perception,
     )
 
 

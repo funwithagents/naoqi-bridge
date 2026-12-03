@@ -67,6 +67,8 @@ Every verb is `async`, returns `None` when it succeeded, and raises to say why i
 | Expression | `change_eyes_color(color)`: `white`, `red`, `green`, `blue`, `yellow`, `magenta`, `cyan` | no | instant |
 | | `set_breathing_enabled(enabled, chain_name)`: Naoqi's breathing on a chain, `"Body"` for all | to enable | instant |
 | | `set_basic_awareness_state(enabled, engagement_mode, tracking_mode)`: Naoqi's `ALBasicAwareness`, which turns the head to people | no | instant |
+| Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`: run Naoqi's face detection or people perception for `faces` / `people` ([Perception](#perception)) | no | instant |
+| | `engage_person(person_id)`: have awareness follow that person; `CommandFailedError` when Naoqi doesn't know them | no | instant |
 | Behaviors | `run_behavior(behavior_name)`: any installed behavior by its Naoqi name; returns when it ends. `stop_behavior(behavior_name)` | yes | the behavior |
 | Catalog | `dance(dance_id)`, `expressive_reaction(reaction_type)`, `body_action(body_action_id)`, `run_app(app_id)`: a catalog entry's behavior; return when it ends. `stop_dance`, `stop_expressive_reaction`, `stop_body_action`, `stop_app` | yes | the behavior |
 
@@ -115,10 +117,11 @@ The robot's data comes back out through five streams, each in the shape its data
 | joints | `joints` | `Observable[JointsState \| None]` |
 | audio | `audio_input(*, preroll_s=0.0)`, `mic` | an `AsyncIterator[bytes]` per call; the `MicFeed` behind them |
 | cameras | `cameras["top"]`, `cameras["bottom"]` | `CameraFeed` |
+| perception | `faces`, `people`, `awareness` | `Observable[FaceReport]`, `Observable[PeopleReport]`, `Observable[AwarenessReport]` ([Perception](#perception)) |
 
 **Event.** `on_touch.subscribe(handler)` / `unsubscribe(handler)`; handlers are plain functions called on the event loop, in subscription order, each isolated from the others' exceptions.
 
-**Observable.** `.value` reads now; `await .wait_for(predicate)` returns the current value when the predicate holds for it, else the first published value that does; `async for v in .changes()` yields each value published from the moment the iterator is first driven (not the current one), latest-wins: a slow consumer skips to the newest.
+**Observable.** `.value` reads now; `await .wait_for(predicate)` returns the current value when the predicate holds for it, else the first published value that does; `async for v in .changes()` yields each value published from the moment the iterator is first driven (not the current one), latest-wins: a slow consumer skips to the newest. `changes(every=True)` yields every published value in order instead, up to the observable's `history`: the perception observables keep `CHANGE_HISTORY` (64), so a consumer that acts on each arrival misses none through a slow step of its own; the others keep 1.
 
 **Audio.** Every `audio_input()` call is a subscriber of its own over the one microphone feed: any number at once, a recognizer, a wake-word detector, a recorder, each receiving every chunk in order at its own pace, as `bytes` of int16 little-endian mono PCM at `mic.sample_rate` (16000). The feed keeps the last 200 chunks (about 17 s on a robot): `preroll_s` starts a subscriber up to that far in the past, so a recognizer started by a wake word hears the sentence that woke it; a subscriber that falls further behind loses the chunks it missed, logged as a warning, without slowing the others. `mic.latest()` is the newest `MicChunk` for a level meter; the iterator ends when the session stops.
 
@@ -169,6 +172,33 @@ class CameraFrame:
 ```
 
 **Posture is Naoqi's, movement is the bridge's.** `posture` and `family` are what Naoqi's posture manager reports, whatever moved the robot: a verb, a dance, a fall. `moving` is set while `stand_up`, `sit_down` or `rest` run and cleared with a fresh read when they return. While `moving`, `posture` is Naoqi's nearest-posture guess and can name anything; wait for `not moving` for a settled one. `None` outside a session, or when the posture couldn't be read at `start()`.
+
+## Perception
+
+What the robot perceives of the people in front of it, from Naoqi's own modules running on the robot ([specs/perception.md](../../specs/perception.md)). The names are Naoqi's: a **face** is in the camera image now, a **person** is someone present with an id that lasts while they are perceived, an **identity** is who a face or person is when known.
+
+```python
+bridge.faces.value        # FaceReport: faces (face_id, alpha, beta, size_x, size_y, identity, score),
+                          #   camera, camera_pose, naoqi_ts, ts, active, source
+bridge.people.value       # PeopleReport: people (person_id, visible, distance, yaw, pitch,
+                          #   position_robot, position_world, …, identity), arrived, left,
+                          #   identified, ts, active, source
+bridge.awareness.value    # AwarenessReport: tracked_person_id, ts, active
+```
+
+- **Off by default.** `faces` and `people` report only while their switch is on (the `perception` block, or `set_face_detection` / `set_people_perception`); otherwise, and outside a session, `active` is `False`, which means "unknown", not "nobody". `awareness` is always on in a session.
+- **Published on what matters.** `faces` wakes its subscribers when a face enters or leaves the image or is recognised, never on a face moving; `people` when someone arrives or leaves; `awareness` when the person followed changes. Fresh positions are in `.value` meanwhile.
+- **Arrivals and departures.** `arrived` holds the ids that joined `people` on this report, `left` the `PersonDeparture(person_id, reason)` of those who left: `"left"` when Naoqi forgot them (10 s unseen by default), `"reset"` when Naoqi emptied its population, `"stopped"` when the bridge stopped reading. Both are non-empty only on the report that published them; read `people.changes(every=True)` to see each.
+- **A person is a track, not an identity**: Naoqi may give someone who walked out of view and back a new id. `identity` stays `None` for now with Naoqi as the source; a face Naoqi recognises carries its label in `Face.identity`.
+- **`source`** is `"naoqi"`: a client's own perception will feed the same reports later.
+
+```python
+async with NaoqiBridge(config) as bridge:
+    await bridge.set_people_perception(True)
+    async for report in bridge.people.changes(every=True):
+        for person_id in report.arrived:
+            await bridge.say("Hello!")
+```
 
 ## Errors
 

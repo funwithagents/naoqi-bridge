@@ -76,6 +76,7 @@ A capability is a name in a closed vocabulary. It comes from one of two sources,
 | `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ✅ (`dialog_move_arms`) |
 | `apps` | The catalog holds at least one app | `get_app_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | the robot's packages |
 | `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, the `ALVideoDevice` service exists | ✅ (`render` source) | ✅ | ✅ |
+| `face_props` | A test can put a face in front of the robot, which Naoqi's perception detects | The session owns the sim (`LiveTarget.sim` isn't `None`, so its world takes `sim.props.spawn("face", …)`) and `NaoqiSim/Perception/Source` in ALMemory is `engine` (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` detect on its perception engine). Gates the perception live tests ([perception.md](perception.md)) | ✅ | ✅ | ❌ |
 
 The sim columns are the headless sim the harness starts ([testing.md](testing.md)). A sim someone else started holds what its own config gives it.
 
@@ -97,7 +98,7 @@ A profile is a named set of capabilities a kind of target is expected to offer, 
 
 | Profile | Expected capabilities | For |
 |---|---|---|
-| `sim` | `sim`, `audio_in`, `audio_inject`, `camera`, `room_to_move` | The sim the harness starts, on both versions, headless or with its window. **The default on the `sim` target**: the harness picks that sim's config, so a capability missing there is a fault, locally as in CI |
+| `sim` | `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move` | The sim the harness starts, on both versions, headless or with its window. **The default on the `sim` target**: the harness picks that sim's config, so a capability missing there is a fault, locally as in CI |
 | `nao` | `audio_in`, `camera`, `touch_sensors`, `body_actions` | A stock Nao: `NAOQI_E2E_PROFILE=nao` on the `real` target |
 | `none` | nothing | Turns the default off, e.g. to run against a sim with a config of its own |
 
@@ -156,7 +157,7 @@ def test_stop_dance_ends_a_dance_and_its_verb_returns(): ...
 
 ### Helpers
 
-- `live_config(streams=None)` is the target's `NaoqiBridgeConfig` with the given streams: the session's sim borrowed (`backend: "sim"`, `spawn: "never"`, the run's version), or the robot. `live_bridge_dict(streams=None)` is the same as JSON, for a server run in a subprocess.
+- `live_config(streams=None, *, perception=None)` is the target's `NaoqiBridgeConfig` with the given streams and perception switches: the session's sim borrowed (`backend: "sim"`, `spawn: "never"`, the run's version), or the robot. `live_bridge_dict(streams=None)` is the same as JSON, for a server run in a subprocess.
 - `live_session(config, *, motion=False)` is the context manager a live test opens its bridge with. It starts the bridge and, on exit, leaves the robot as it found it, eyes white, even when the test failed. With `motion=True` the test is one that moves the robot: the motors are woken (`wake_up()`) once the bridge has started, and the robot is put to `rest` on exit. Whether such a test may run is the marker's decision (`room_to_move`). **`motion=True` without `room_to_move` fails the test**: a test that moves the robot without the marker is a test bug, not a skip.
 - What is the bridge's own stays in its `tests-e2e/support.py`: the cancel measurements and their summary, the catalog pickers, and reads of Naoqi's own state through `bridge.robot`.
 

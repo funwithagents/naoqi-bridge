@@ -37,6 +37,10 @@ It covers the **backend**, the **robot connection**, the **sim** a `sim` backend
       "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
     }
   },
+  "perception": {
+    "faces": { "enabled": false },
+    "people": { "enabled": false }
+  },
   "sim": {
     "spawn": "auto",
     "config": {
@@ -56,6 +60,7 @@ class NaoqiBridgeConfig:
     backend: Backend = "fake"         # "real" | "fake" | "sim"
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
+    perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -70,6 +75,11 @@ class StreamSettings:
     joints: JointsStream = field(default_factory=JointsStream)  # enabled: bool = False, period_s: float = 0.2
     audio: AudioStream = field(default_factory=AudioStream)     # enabled: bool = False, channel: "front" | "rear" | "left" | "right" = "front"
     cameras: CameraStreams = field(default_factory=CameraStreams)  # top / bottom: CameraStream(enabled=False, resolution="qvga", fps=10) — camera.md
+
+@dataclass
+class PerceptionSettings:
+    faces: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)   # enabled: bool = False — perception.md
+    people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)  # enabled: bool = False
 
 @dataclass
 class SimSettings:
@@ -119,10 +129,12 @@ The callbacks (`on_touch`, `on_joints`, `on_audio`) are **removed**. The config 
 | joints | `streams.joints.enabled`, `period_s` | `bridge.joints: Observable[JointsState | None]`, with `JointsState(names, angles, ts)` | `Observable[T]` (`observable.py`, specified in `observable.md`): `value`, `changes()` latest-wins, `wait_for` |
 | audio | `streams.audio.enabled`, `channel` | `bridge.audio_input(preroll_s=0.0)` and `bridge.mic` | [microphone.md](microphone.md): one feed, a ring, any number of subscribers |
 | cameras | `streams.cameras.top` / `.bottom`: `enabled`, `resolution`, `fps` | `bridge.cameras["top"]` / `["bottom"]`: `latest()`, `frames()`, `wait_for` | [camera.md](camera.md): one feed per camera, pulled at `fps`, the newest frame with the camera's pose on an `Observable` |
+| perception | `perception.faces.enabled`, `perception.people.enabled`; awareness: none, always on | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
 
 - **Posture has no switch either**, for the same reason: two `ALMemory` subscribers on Naoqi's posture events and a read at `start()` ([bridge.md](bridge.md), "Posture").
 - **Touch has no switch.** It is three `ALMemory` subscribers that fire only when a sensor changes: no task, no bandwidth, nothing to save by leaving it off. `start()` subscribes it on every backend, so `on_touch` emits without configuration, and a handler that never fires means the sensor wasn't pressed, not a forgotten flag. `streams.touch` is an unknown key, so a config from before this rule fails at load, naming it.
 - **Using a disabled stream's API raises `BridgeError`** at the call: joints, audio, cameras.
+- **Perception is a block of its own, `perception`**, not part of `streams`: its switches also have verbs (`set_face_detection`, `set_people_perception`), and each one starts processing on the robot rather than reading what Naoqi already produces. Its observables never raise: switched off, they report `active=False` ([perception.md](perception.md) "Config").
 - Because nothing is a callback any more, a server's config can't contradict its code. The MCP server just leaves streams disabled.
 
 ### `NaoqiBridge` construction
