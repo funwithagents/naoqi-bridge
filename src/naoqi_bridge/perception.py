@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "FACE_HEIGHT_M",
     "AwarenessReport",
     "Face",
     "FaceReport",
@@ -48,6 +50,16 @@ type PerceptionSource = Literal["naoqi"]
 
 _CAMERAS: dict[int, Camera] = {0: "top", 1: "bottom"}
 
+# The real height of what a face's angular height spans (brow to chin and a little more),
+# m: what turns `size_y` into a distance, as NAOqi's people perception does from a face.
+FACE_HEIGHT_M = 0.20
+
+
+def face_distance(size_y: float) -> float:
+    """How far a face of angular height ``size_y`` (rad) is from the camera, m, for a
+    face `FACE_HEIGHT_M` tall."""
+    return FACE_HEIGHT_M / (2.0 * math.tan(max(size_y, 1e-4) / 2.0))
+
 
 # region Reports
 
@@ -61,6 +73,9 @@ class Face:
     beta: float  # vertical angle, rad, + down
     size_x: float  # angular width, rad
     size_y: float  # angular height, rad
+    # from the camera along its line of sight, m: estimated from `size_y` for a face
+    # FACE_HEIGHT_M tall, so a child's face or a turned head reads farther or nearer
+    distance: float
     identity: str | None = None  # the label the face was learnt under, when recognised
     score: float = 0.0  # the recognition score behind `identity`
 
@@ -169,6 +184,7 @@ def parse_face_detected(
                     beta=float(shape[2]),
                     size_x=float(shape[3]),
                     size_y=float(shape[4]),
+                    distance=face_distance(float(shape[4])),
                     identity=label if isinstance(label, str) and label else None,
                     score=float(extra[1]) if len(extra) > 1 else 0.0,
                 )

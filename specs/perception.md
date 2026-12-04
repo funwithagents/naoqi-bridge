@@ -49,6 +49,7 @@ class Face:
     beta: float                   # vertical angle, rad, + down (NAOqi's conventions)
     size_x: float                 # angular width, rad
     size_y: float                 # angular height, rad
+    distance: float               # from the camera along its line of sight, m, estimated from size_y
     identity: str | None = None   # the label the face was learnt under, when recognised
     score: float = 0.0            # the recognition score behind `identity`, 0 to 1
 
@@ -65,6 +66,7 @@ class FaceReport:
 
 - **From `FaceDetected`**, whose value is `[TimeStamp, [FaceInfo..., Time_Filtered_Reco_Info], CameraPose_InTorsoFrame, CameraPose_InRobotFrame, Camera_Id]`, each `FaceInfo` `[[0, alpha, beta, sizeX, sizeY], [faceID, scoreReco, faceLabel, …]]`. `identity` is `faceLabel` when it is a non-empty string, else `None`. The landmarks and the time-filtered recognition summary are not carried. An empty value (`[]`, NAOqi's "the faces are gone") is a report with no faces.
 - **Angles, not pixels.** NAOqi reports a face as angles in the camera's frame, which hold whatever the resolution; with the camera's field of view a consumer maps them to the image ([camera.md](camera.md) "The frame") and with `camera_pose` to the robot's frame.
+- **A distance, estimated.** NAOqi gives a face no distance. The bridge estimates it from the angular height, for a face `FACE_HEIGHT_M = 0.20` m tall: `distance = FACE_HEIGHT_M / (2 tan(size_y / 2))`, the estimate NAOqi's people perception makes from a face too (naoqi-sim's uses the same height). It is a guess about the face's real size: a child's face reads farther, a head turned away nearer or farther. On a Nao a face 0.21 rad tall gave 0.95 m where NAOqi's people perception put the person at 1.03 m (one measurement, NAOqi 2.1.4.13). With the angles and `camera_pose` it places the face in FRAME_ROBOT.
 - **Published on a change of who is in view.** Every event `update`s the report; it is `set` when the set of `face_id`s changes, when a face's `identity` changes, and when `active` flips. So `faces.changes()` wakes on a face entering or leaving the image, a face recognised, detection starting or stopping, never on a face moving. NAOqi filters the faces itself; the bridge adds no debounce.
 
 ### The people: `bridge.people`
@@ -269,7 +271,7 @@ class NaoqiRobot(Protocol):
 
 1. **A face's person.** `FaceDetected`'s `faceID` is not the person's id: on a Nao, one person in front of the robot got face ids 4 to 9 (a new one each time the face came back in view) while their person id went 120, 151, 166 (measured on NAOqi 2.1.4.13, no learnt face). So NAOqi's recognised labels would reach a person by matching the face to them by its angles and the camera's pose. Whether a learnt face's id behaves the same is to measure, with recognition on.
 2. **NAOqi's cadence on a Nao.** Measured on a Nao (NAOqi 2.1.4.13, the bridge's 200 ms subscription): `FaceDetected` comes about every 375 ms with a face in view (76 events in 25 s, a few pairs 3 ms apart), and its empty value once per disappearance (6 empty events for 6 disappearances), nothing while nobody is in view. No debounce is needed. Left open: the cadence with several faces, and at another period.
-3. **A client's own perception** (sources above): setting identities on NAOqi's people (`identify(person_id, identity)`), and replacing NAOqi's modules with a client's results so basic awareness follows them (pausing the module, publishing its contract); with the faster camera stream from the robot for Wi-Fi.
+3. **A client's own perception** (sources above): setting identities on NAOqi's people (`identify(person_id, identity)`), and replacing NAOqi's modules with a client's results so basic awareness follows them (pausing the module, publishing its contract); with the faster camera stream from the robot for Wi-Fi. The bridge would publish a client's faces and people on its observables directly, and write into NAOqi only what basic awareness reads (the people's keys and events, not `FaceDetected`): so a client's faces can carry more than NAOqi's do, such as the head's orientation (roll, pitch, yaw) a detector fits, added to `Face` as optional fields with that design.
 4. **Learning faces.** `learnFace`, `forgetPerson` and the learnt names as verbs, once a client wants NAOqi's recognition rather than its own. naoqi-sim's recognition is a stub.
 5. **More about a person.** NAOqi's other modules add per-person keys (age, gender, smile and expression; gaze and whether the person looks at the robot; engagement zones), each at the cost of another subscription. Added under NAOqi's names when a client needs one.
 6. **`engagePerson`'s `False` on a Nao.** A Nao answers `True` for a person present with awareness running ("NAOqi's answer is no verdict"); whether a `False` there, for a person NAOqi still holds, means a refusal is unmeasured. The bridge relies on `HumanTracked` meanwhile.

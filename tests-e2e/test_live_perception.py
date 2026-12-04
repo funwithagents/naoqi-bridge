@@ -63,6 +63,7 @@ def test_a_face_in_front_of_the_robot_is_seen_arrives_and_leaves(
     assert seen.active and seen.source == "naoqi" and seen.camera == "top"
     assert face.alpha > 0  # to the robot's left: NAOqi's positive alpha
     assert 0.05 < face.size_y < 0.6  # a head's angular height at about 1 m
+    assert 0.6 < face.distance < 1.6  # the prop is about 1 m from the camera
     assert len(seen.camera_pose) == 6
 
     [person_id] = arrival.arrived

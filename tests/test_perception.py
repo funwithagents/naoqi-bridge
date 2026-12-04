@@ -65,7 +65,7 @@ async def settle() -> None:
 # region The FaceDetected parser
 
 
-def test_face_detected_parses_into_faces_with_their_angles_size_and_label():
+def test_face_detected_parses_into_faces_with_their_angles_size_distance_and_label():
     value = [
         [12, 500000],
         [
@@ -88,6 +88,9 @@ def test_face_detected_parses_into_faces_with_their_angles_size_and_label():
     )
     assert (alice.identity, alice.score) == ("Alice", 0.82)
     assert stranger.identity is None
+    # the distance from the angular height, a face 0.20 m tall: the bigger, the nearer
+    assert alice.distance == pytest.approx(1.66, abs=0.01)
+    assert stranger.distance == pytest.approx(1.11, abs=0.01)
     assert naoqi_ts == 12.5
     assert camera == "bottom"
     assert pose == (0.05, 0.0, 0.45, 0.0, 0.1, 0.0)
