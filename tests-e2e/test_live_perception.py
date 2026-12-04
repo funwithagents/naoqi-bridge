@@ -26,9 +26,10 @@ PERCEPTION = PerceptionSettings(faces=ON, people=ON)
 # A face 1 m ahead of the robot, 0.25 m to its left, near the height of its top camera
 # (FRAME_ROBOT, m): in the camera's view whether the robot crouches or stands.
 FACE = (1.0, 0.25, 0.45)
-# NAOqi forgets a person it no longer sees after TimeBeforePersonDisappears (10 s by
-# default), plus the time it takes to stop seeing them.
-DEPARTURE_S = 20.0
+# A person whose place the camera sees empty is forgotten after
+# TimeBeforeVisiblePersonDisappears (2 s by default), as on a Nao; a despawned face's
+# place is in view. The rest is slack for a slow runner.
+DEPARTURE_S = 6.0
 
 
 @pytest.mark.requires("face_props")
@@ -38,7 +39,9 @@ def test_a_face_in_front_of_the_robot_is_seen_arrives_and_leaves(
     sim = live_target.sim
     assert sim is not None  # face_props: the session's own sim
 
-    async def run() -> tuple[FaceReport, PeopleReport, FaceReport, PeopleReport, float]:
+    async def run() -> tuple[
+        FaceReport, PeopleReport, FaceReport, PeopleReport, float, float
+    ]:
         async with live_session(live_config(perception=PERCEPTION)) as bridge:
             started = time.monotonic()
             state = sim.props.spawn("face", FACE, frame="robot")
@@ -52,12 +55,15 @@ def test_a_face_in_front_of_the_robot_is_seen_arrives_and_leaves(
                 sim.props.despawn(state.name)
             async with asyncio.timeout(10.0):
                 gone = await bridge.faces.wait_for(lambda r: r.active and not r.faces)
+            gone_at = time.monotonic()
             async with asyncio.timeout(DEPARTURE_S):
                 departure = await bridge.people.wait_for(lambda r: bool(r.left))
-            return seen, arrival, gone, departure, seen_after
+            left_after = time.monotonic() - gone_at
+            return seen, arrival, gone, departure, seen_after, left_after
 
-    seen, arrival, gone, departure, seen_after = asyncio.run(run())
+    seen, arrival, gone, departure, seen_after, left_after = asyncio.run(run())
     MEASUREMENTS.append(("a face prop seen after", f"{seen_after:.1f} s"))
+    MEASUREMENTS.append(("its person forgotten after its face", f"{left_after:.1f} s"))
 
     [face] = seen.faces
     assert seen.active and seen.source == "naoqi" and seen.camera == "top"
