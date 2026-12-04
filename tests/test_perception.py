@@ -484,6 +484,75 @@ def test_naoqi_answering_false_is_no_refusal_the_person_followed_tells():
     assert followed.tracked_person_id == 4
 
 
+def test_the_person_engaged_leaving_ends_the_engagement():
+    # On a Nao a person moving in front of the robot is lost and comes back under a new
+    # id: the report must not keep a person NAOqi forgot as the one engaged.
+    async def run() -> tuple[AwarenessReport, AwarenessReport]:
+        async with NaoqiBridge(BOTH_ON) as bridge:
+            robot = fake(bridge)
+            robot.people = {5: fake_person(5)}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/PopulationUpdated"))
+            await wait_until(lambda: bool(bridge.people.value.people))
+            await bridge.start_awareness(engagement_mode="FullyEngaged", person_id=5)
+            await wait_until(lambda: bridge.awareness.value.tracked_person_id == 5)
+            engaged = bridge.awareness.value
+            robot.people = {}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/JustLeft", 5))
+            await wait_until(lambda: bridge.awareness.value.engaged_person_id is None)
+            return engaged, bridge.awareness.value
+
+    engaged, after = asyncio.run(run())
+    assert engaged.engaged_person_id == 5
+    assert after.running and after.engagement_mode == "FullyEngaged"
+
+
+def test_awareness_moving_on_to_someone_else_ends_the_engagement():
+    # People perception off: the bridge learns it from whom awareness follows. An event
+    # for the person followed before the request does not end it; following the person
+    # engaged, then someone else, does.
+    async def run() -> list[tuple[int | None, int | None]]:
+        async with NaoqiBridge("fake") as bridge:
+            robot = fake(bridge)
+            await bridge.start_awareness()
+            from_naoqi(
+                lambda: robot.awareness_event("ALBasicAwareness/HumanTracked", 3)
+            )
+            await wait_until(lambda: bridge.awareness.value.tracked_person_id == 3)
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(FakeNaoqiRobot, "engage_person", lambda self, i: False)
+                await bridge.start_awareness(person_id=4)
+            seen = []
+            for tracked in (3, 4, 9):
+                from_naoqi(
+                    lambda t=tracked: robot.awareness_event(
+                        "ALBasicAwareness/HumanTracked", t
+                    )
+                )
+                await wait_until(
+                    lambda t=tracked: bridge.awareness.value.tracked_person_id == t
+                )
+                report = bridge.awareness.value
+                seen.append((report.engaged_person_id, report.tracked_person_id))
+            return seen
+
+    assert asyncio.run(run()) == [(4, 3), (4, 4), (None, 9)]
+
+
+def test_turning_people_perception_off_keeps_the_engagement():
+    # "stopped" is the bridge no longer reading, not the person gone.
+    async def run() -> AwarenessReport:
+        async with NaoqiBridge(BOTH_ON) as bridge:
+            robot = fake(bridge)
+            robot.people = {5: fake_person(5)}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/PopulationUpdated"))
+            await wait_until(lambda: bool(bridge.people.value.people))
+            await bridge.start_awareness(person_id=5)
+            await bridge.set_people_perception(False)
+            return bridge.awareness.value
+
+    assert asyncio.run(run()).engaged_person_id == 5
+
+
 def test_an_unknown_mode_is_refused_before_anything_reaches_the_robot():
     async def run() -> list[str]:
         async with NaoqiBridge("fake") as bridge:

@@ -223,6 +223,9 @@ class Perception:
         self._reader: asyncio.Task[None] | None = None
         self._read_again = False
         self._reset_pending = False
+        # Awareness has followed the person engaged since the request: from then on,
+        # following someone else ends the engagement.
+        self._engaged_followed = False
 
     @property
     def faces_on(self) -> bool:
@@ -417,6 +420,9 @@ class Perception:
             self.people.set(report)
         else:
             self.people.update(report)
+        engaged = self.awareness.value.engaged_person_id
+        if engaged is not None and any(d.person_id == engaged for d in left):
+            self._end_engagement()
 
     # endregion
 
@@ -436,11 +442,15 @@ class Perception:
             return
         current = self.awareness.value
         running = read.running if read is not None else current.running
+        engaged = engaged if running else None
+        self._engaged_followed = (
+            engaged is not None and current.tracked_person_id == engaged
+        )
         report = AwarenessReport(
             running=running,
             engagement_mode=read.engagement_mode if read else current.engagement_mode,
             tracking_mode=read.tracking_mode if read else current.tracking_mode,
-            engaged_person_id=engaged if running else None,
+            engaged_person_id=engaged,
             tracked_person_id=current.tracked_person_id if running else None,
             ts=time.monotonic(),
             active=True,
@@ -464,9 +474,30 @@ class Perception:
             if tracked < 0:
                 tracked = None
         current = self.awareness.value
-        if tracked != current.tracked_person_id:
+        engaged = current.engaged_person_id
+        if engaged is not None and tracked is not None:
+            if tracked == engaged:
+                self._engaged_followed = True
+            elif self._engaged_followed:  # awareness moved on to someone else
+                engaged = None
+                self._engaged_followed = False
+        if tracked != current.tracked_person_id or engaged != current.engaged_person_id:
             self.awareness.set(
-                replace(current, tracked_person_id=tracked, ts=time.monotonic())
+                replace(
+                    current,
+                    tracked_person_id=tracked,
+                    engaged_person_id=engaged,
+                    ts=time.monotonic(),
+                )
+            )
+
+    def _end_engagement(self) -> None:
+        """The person engaged is gone: awareness no longer holds them."""
+        self._engaged_followed = False
+        current = self.awareness.value
+        if self._awareness_on and current.engaged_person_id is not None:
+            self.awareness.set(
+                replace(current, engaged_person_id=None, ts=time.monotonic())
             )
 
     # endregion
