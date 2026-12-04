@@ -17,4 +17,4 @@ Moves the pinned naoqi-sim from `0cebbf0` to 2026-12-04's `b354c86`, and naoqi-v
 ## Verification
 
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`: pass.
-- The live tier on the 2.1 and 2.8 sims (CI's `e2e-sim`, which builds the pinned naoqi-sim's images).
+- The live tier on the 2.1 and 2.8 sims (CI's `e2e-sim`, which builds the pinned naoqi-sim's images): 29 passed, 9 skipped on each; a despawned face's person forgotten 1.8 s (2.1) and 2.0 s (2.8) after its face, as the Nao's 2.0 s.
