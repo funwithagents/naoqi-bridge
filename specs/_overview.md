@@ -18,7 +18,8 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | --- | --- |
 | Intent-level verbs over Naoqi: speech, motors and postures, eyes, breathing, basic awareness, installed behaviors | Exposing Naoqi's full API; a raw service escape hatch beyond `bridge.robot` |
 | A catalog of what's installed (dances, expressive reactions, body actions, apps), classified from the robot's package list | Installing or managing packages on the robot |
-| Robot streams: touch events, joint angles, microphone audio, camera frames with the camera's pose | Perception (faces, people), speech recognition, gaze from a pixel (open questions below) |
+| Robot streams: touch events, joint angles, microphone audio, camera frames with the camera's pose | Speech recognition, gaze from a pixel (open questions below) |
+| Perception from Naoqi's own modules: the faces in view, the people present, the person awareness follows | A client's own perception feeding the same observables (open questions below) |
 | An MCP server and a WebSocket server over the bridge | Authentication, multi-client arbitration (the WebSocket server takes one client at a time) |
 | `real` (Naoqi over `qi`), `sim` (naoqi-sim, started or borrowed) and `fake` (offline) backends | Simulating Naoqi itself: naoqi-sim does, the bridge only starts, borrows and stops it |
 | Naoqi 2.1.4.13 on Nao v5, the only verified target | Nao v6, Pepper and newer Naoqi: expected to need adjustments inside `RealNaoqiRobot` only ([robot.md](robot.md)) |
@@ -34,7 +35,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
   └───────┬────────┘             └─────────┬────────────┘                     │
           └──────────────────┬─────────────┴──────────────────────────────────┘
                      ┌───────▼────────┐   built from NaoqiBridgeConfig
-                     │  NaoqiBridge   │   verbs · catalog · on_touch · posture · joints · mic · cameras
+                     │  NaoqiBridge   │   verbs · catalog · on_touch · posture · joints · mic · cameras · perception
                      └──┬─────────┬───┘
      sim backend:       │         │ NaoqiRobot Protocol (blocking calls, run off the loop)
      start or borrow ┌──▼──────┐  └───────┬──────────────────┬──────────────────┐
@@ -59,6 +60,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Observable | `observable.py` | `Observable[T]`: readable and subscribable latest-wins state (`bridge.joints`) | [observable.md](observable.md) |
 | Mic feed | `microphone.py` | `MicFeed`: one subscription to Naoqi's pushed audio, a 200-chunk ring, any number of `audio_input()` subscribers | [microphone.md](microphone.md) |
 | Camera feeds | `camera.py` | `CameraFeed` per camera (top, bottom): one `ALVideoDevice` subscription in YUV422 pulled at `fps`, the newest `CameraFrame` (BGR, the camera's pose in FRAME_ROBOT) on an `Observable`; `latest()`, `frames()` | [camera.md](camera.md) |
+| Perception | `perception.py` | `Perception`: `bridge.faces`, `bridge.people`, `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the perception verbs | [perception.md](perception.md) |
 | MCP server | `naoqi_mcp_server.py` | `NaoqiMcpServer`: verbs as MCP tools returning status strings; behaviors return once started; stdout reserved for JSON-RPC | [naoqi-mcp-server.md](naoqi-mcp-server.md) |
 | Viewer | `viewer.py` | A naoqi-viewer mirror window on the robot the bridge drives, opened with the session; the one module that launches naoqi-viewer | [viewer.md](viewer.md) |
 | WebSocket server | `naoqi_websocket_server.py` | `NaoqiWebsocketServer` (bridge + listener, one client at a time) and `ClientSession` (the JSON protocol: commands in, touch / joints / audio / log events out) | [naoqi-websocket-server.md](naoqi-websocket-server.md) |
@@ -77,6 +79,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
+| Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; not yet run on a Nao ([perception.md](perception.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
 | Viewer (naoqi-viewer mirror window, `[viewer]` extra) | Built and tested; the live check (`NAOQI_E2E_VIEWER=1`) passes locally on a 2.1 sim, as `real` and as a borrowed `sim`; not in CI, which has no display ([viewer.md](viewer.md)) |
@@ -92,7 +95,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 
 ## Cross-cutting rules
 
-- **Three stream shapes, chosen by what the data is.** An occurrence where every one matters and nothing replays is an `Event` (touch). A state where only the latest matters is an `Observable` (posture, joints, camera frames). A continuous signal every consumer needs whole, at its own pace, is a ring with cursors (audio). Each shape has any number of consumers; none is a callback.
+- **Three stream shapes, chosen by what the data is.** An occurrence where every one matters and nothing replays is an `Event` (touch). A state where only the latest matters is an `Observable` (posture, joints, camera frames, the perception reports, which also keep a history for a subscriber that reads every change). A continuous signal every consumer needs whole, at its own pace, is a ring with cursors (audio). Each shape has any number of consumers; none is a callback.
 - **The config switches streams; the bridge's APIs consume them.** A stream is subscribed on the robot at `start()` only when the config enables it, and using a disabled stream's API raises `BridgeError` ([config.md](config.md)).
 - **Every verb is cancellable.** Cancelling the task is the one way to interrupt a verb: the effect it started stops, the cancel returns in bounded time, and the session stays usable. There's no rewind ([bridge.md](bridge.md) "Cancellation").
 - **Raise why, not whether.** No verb returns `bool`; each failure has a type and a message an agent can act on.
@@ -141,4 +144,5 @@ Collected from the concept specs, which own them.
 - **CI coverage** ([ci.md](ci.md)): a Python 3.13 entry, deferred until a regression shows the need.
 - **Posture** ([bridge.md](bridge.md)): sending it to the servers' clients (a WebSocket `Posture` message, an MCP tool); returning to the previous posture after a cancelled move, pending a robot check of where a mid-move stop leaves it.
 - **Camera feeds** ([camera.md](camera.md)): the camera's transform at capture time rather than at the pull; a `look_at` verb from a pixel; the bottom camera on a sim (naoqi-sim feeds the top one only); compressing frames on the robot for Wi-Fi; which streams a server sends; whether and how the cameras reach MCP agents.
-- **Not yet designed:** perception (faces, people), speech recognition, and how they'd reach agents. None has a spec.
+- **Perception** ([perception.md](perception.md)): which person a face is (whether `faceID` is the person's id, on a Nao); Naoqi's cadence on a Nao; a client's own perception setting identities or replacing Naoqi's modules; learning faces; the servers.
+- **Not yet designed:** speech recognition, and how it would reach agents. It has no spec.

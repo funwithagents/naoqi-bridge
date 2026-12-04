@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 # Sent on NaoqiState; bumped on incompatible protocol changes only (specs/
 # naoqi-websocket-server.md "Protocol version").
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
 # The quality the frames are JPEG-encoded at (specs/camera.md "Consumers").
 JPEG_QUALITY = 80
@@ -182,9 +182,12 @@ class ClientSession:
             "StopBodyAction": lambda d: b.stop_body_action(str(d["bodyActionId"])),
             "RunApp": lambda d: b.run_app(str(d["appId"])),
             "StopApp": lambda d: b.stop_app(str(d["appId"])),
-            "SetBasicAwarenessState": lambda d: b.set_basic_awareness_state(
-                bool(d["enabled"]), str(d["engagementMode"]), str(d["trackingMode"])
+            "StartAwareness": lambda d: b.start_awareness(
+                engagement_mode=str(d.get("engagementMode", "Unengaged")),  # type: ignore[arg-type]
+                tracking_mode=str(d.get("trackingMode", "Head")),  # type: ignore[arg-type]
+                person_id=None if d.get("personId") is None else int(d["personId"]),
             ),
+            "StopAwareness": lambda d: b.stop_awareness(),
             "SetBreathingEnabled": lambda d: b.set_breathing_enabled(
                 bool(d["enabled"]), str(d["chainName"])
             ),

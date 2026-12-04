@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -18,8 +19,15 @@ from .config import AudioChannel, CameraResolution
 from .robot import (
     AUDIO_SAMPLE_RATE,
     AudioCallback,
+    AwarenessCallback,
+    AwarenessKey,
+    AwarenessRead,
     Camera,
     CameraRead,
+    FacesCallback,
+    PeopleCallback,
+    PeopleKey,
+    PersonRead,
     PostureCallback,
     PostureKey,
     RobotConnectionError,
@@ -35,8 +43,10 @@ __all__ = [
     "POSTURE_ANGLES",
     "POSTURE_FAMILIES",
     "REST_POSTURE",
+    "FakeFace",
     "FakeNaoqiRobot",
     "fake_camera_pixels",
+    "fake_person",
 ]
 
 
@@ -263,13 +273,53 @@ class _FakeCamera:
     served_at: float  # time.monotonic() when ``frame`` became current
 
 
+@dataclass(frozen=True)
+class FakeFace:
+    """A face for ``FakeNaoqiRobot.emit_faces``, in ALFaceDetection's terms."""
+
+    face_id: int
+    alpha: float = 0.0
+    beta: float = 0.0
+    size_x: float = 0.1
+    size_y: float = 0.1
+    label: str = ""
+    score: float = 0.0
+
+
+def fake_person(
+    person_id: int,
+    position_robot: tuple[float, float, float] = (1.0, 0.0, 0.5),
+    *,
+    visible: bool = True,
+) -> PersonRead:
+    """A person of the fake's population, ``position_robot`` their head in FRAME_ROBOT."""
+    x, y, z = position_robot
+    return PersonRead(
+        person_id=person_id,
+        visible=visible,
+        distance=(x * x + y * y + z * z) ** 0.5,
+        yaw=0.0,
+        pitch=0.0,
+        position_robot=position_robot,
+        position_world=position_robot,
+        present_since=0.0,
+        not_seen_since=0.0,
+        face_detected=visible,
+        real_height=z + 0.12,
+    )
+
+
 class FakeNaoqiRobot:
     """Offline ``NaoqiRobot``: records commands, serves a fixed package list.
 
     Tests reach it through ``bridge.robot`` to assert on ``commands``, tune
     ``behavior_duration_s`` / ``speech_duration_s`` / ``posture_duration_s`` /
     ``posture_succeeds`` / ``awake`` / ``posture``, and fire sensor events with
-    ``touch`` / ``posture_event`` / ``emit_audio``. A subscribed posture callback hears
+    ``touch`` / ``posture_event`` / ``emit_audio``. For perception it acts as Naoqi:
+    ``emit_faces`` raises ``FaceDetected``, ``people`` is the population
+    ``read_people`` serves, ``people_event`` raises a population event and
+    ``awareness_event`` an awareness one; ``awareness`` is basic awareness's state, which
+    ``start_awareness`` / ``stop_awareness`` change and ``engage_person`` needs running. A subscribed posture callback hears
     every change of ``posture`` made by ``rest()`` or a completed move, as Naoqi's
     posture events. ``get_joints()`` reports the angles of ``posture``,
     which starts at ``REST_POSTURE`` and follows ``rest()`` and completed
@@ -309,6 +359,13 @@ class FakeNaoqiRobot:
         self._audio_thread: threading.Thread | None = None
         self.camera_period_s: float | None | Literal["fps"] = "fps"
         self._cameras: dict[Camera, _FakeCamera] = {}
+        self._faces_callback: FacesCallback | None = None
+        self._people_callback: PeopleCallback | None = None
+        self._awareness_callback: AwarenessCallback | None = None
+        # The population read_people serves, by person id.
+        self.people: dict[int, PersonRead] = {}
+        # Basic awareness, stopped at boot with Naoqi's default modes.
+        self.awareness = AwarenessRead(False, "Unengaged", "Head")
 
     def _record(self, method: str, **args: Any) -> None:
         self.commands.append((method, args))
@@ -431,15 +488,22 @@ class FakeNaoqiRobot:
     def fade_eyes(self, color: str) -> None:
         self._record("fade_eyes", color=color)
 
-    def set_basic_awareness(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
-    ) -> None:
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
         self._record(
-            "set_basic_awareness",
-            enabled=enabled,
+            "start_awareness",
             engagement_mode=engagement_mode,
             tracking_mode=tracking_mode,
         )
+        self.awareness = AwarenessRead(True, engagement_mode, tracking_mode)
+
+    def stop_awareness(self) -> None:
+        self._record("stop_awareness")
+        self.awareness = AwarenessRead(
+            False, self.awareness.engagement_mode, self.awareness.tracking_mode
+        )
+
+    def read_awareness(self) -> AwarenessRead:
+        return self.awareness
 
     def list_packages(self) -> list[dict[str, Any]]:
         return copy.deepcopy(_FAKE_PACKAGES)
@@ -562,6 +626,80 @@ class FakeNaoqiRobot:
             fov=FAKE_CAMERA_FOV,
             transform=FAKE_CAMERA_TRANSFORMS[camera],
         )
+
+    # region Perception (specs/perception.md "The seam")
+
+    def subscribe_faces(self, callback: FacesCallback) -> None:
+        self._record("subscribe_faces")
+        self._faces_callback = callback
+
+    def unsubscribe_faces(self) -> None:
+        self._record("unsubscribe_faces")
+        self._faces_callback = None
+
+    def subscribe_people(self, callback: PeopleCallback) -> None:
+        self._record("subscribe_people")
+        self._people_callback = callback
+
+    def unsubscribe_people(self) -> None:
+        self._record("unsubscribe_people")
+        self._people_callback = None
+
+    def read_people(self) -> list[PersonRead]:
+        return [self.people[i] for i in sorted(self.people)]
+
+    def subscribe_awareness(self, callback: AwarenessCallback) -> None:
+        self._record("subscribe_awareness")
+        self._awareness_callback = callback
+
+    def unsubscribe_awareness(self) -> None:
+        self._record("unsubscribe_awareness")
+        self._awareness_callback = None
+
+    def engage_person(self, person_id: int) -> bool:
+        self._record("engage_person", person_id=person_id)
+        engaged = self.awareness.running and person_id in self.people
+        if engaged and self._awareness_callback is not None:
+            # As Naoqi does, at once here: awareness now follows them.
+            self._awareness_callback("ALBasicAwareness/HumanTracked", person_id)
+        return engaged
+
+    def emit_faces(
+        self,
+        faces: Sequence[FakeFace],
+        *,
+        camera: int = 0,
+        naoqi_ts: tuple[int, int] = (0, 0),
+    ) -> None:
+        """Raise ``FaceDetected`` with ``faces``, in Naoqi's format; no faces is
+        Naoqi's empty value."""
+        if self._faces_callback is None:
+            return
+        if not faces:
+            self._faces_callback([])
+            return
+        infos: list[Any] = [
+            [
+                [0, f.alpha, f.beta, f.size_x, f.size_y],
+                [f.face_id, f.score, f.label, [], [], [], [], [], []],
+            ]
+            for f in faces
+        ]
+        infos.append([])  # Time_Filtered_Reco_Info: nothing new
+        pose = [0.05, 0.0, 0.45, 0.0, 0.0, 0.0]
+        self._faces_callback([list(naoqi_ts), infos, pose, pose, camera])
+
+    def people_event(self, key: PeopleKey, value: Any = None) -> None:
+        """Raise a population event, as Naoqi would; ``people`` is what a read finds."""
+        if self._people_callback is not None:
+            self._people_callback(key, value)
+
+    def awareness_event(self, key: AwarenessKey, value: Any = None) -> None:
+        """Raise a basic awareness event, as Naoqi would."""
+        if self._awareness_callback is not None:
+            self._awareness_callback(key, value)
+
+    # endregion
 
     def touch(self, key: TouchPart, value: float) -> None:
         """Simulate a tactile sensor event, as Naoqi would fire it."""

@@ -19,24 +19,40 @@ from .config import AudioChannel, CameraResolution, NaoqiBridgeConfig
 __all__ = [
     "AUDIO_CHANNEL_CODES",
     "AUDIO_SAMPLE_RATE",
+    "AWARENESS_KEYS",
     "CAMERAS",
     "CAMERA_COLORSPACE_YUV422",
     "CAMERA_INDEXES",
     "CAMERA_NAMES",
     "CAMERA_RESOLUTION_CODES",
     "CAMERA_SUBSCRIBER_NAMES",
+    "ENGAGEMENT_MODES",
+    "FACES_KEY",
     "FRAME_ROBOT",
+    "PEOPLE_KEYS",
+    "PERCEPTION_PERIOD_MS",
+    "PERCEPTION_SUBSCRIBER_NAMES",
     "POSTURE_KEYS",
     "TOUCH_KEYS",
+    "TRACKING_MODES",
     "AudioCallback",
+    "AwarenessCallback",
+    "AwarenessKey",
+    "AwarenessRead",
     "Camera",
     "CameraRead",
+    "EngagementMode",
+    "FacesCallback",
     "NaoqiRobot",
+    "PeopleCallback",
+    "PeopleKey",
+    "PersonRead",
     "PostureCallback",
     "PostureKey",
     "RobotConnectionError",
     "TouchCallback",
     "TouchPart",
+    "TrackingMode",
     "build_robot",
 ]
 
@@ -58,6 +74,54 @@ type PostureKey = Literal["PostureChanged", "PostureFamilyChanged"]
 POSTURE_KEYS: tuple[PostureKey, ...] = ("PostureChanged", "PostureFamilyChanged")
 # Called on Naoqi's threads: (memory key, the new posture or family name).
 type PostureCallback = Callable[[PostureKey, str], None]
+# Perception (specs/perception.md): the extractors the bridge subscribes to, under its own
+# names, at awareness's own rate; and the ALMemory events it follows.
+PERCEPTION_PERIOD_MS = 200
+PERCEPTION_SUBSCRIBER_NAMES: dict[str, str] = {
+    "ALFaceDetection": "NaoqiBridgeFaces",
+    "ALPeoplePerception": "NaoqiBridgePeople",
+}
+FACES_KEY = "FaceDetected"
+# Called on Naoqi's threads: FaceDetected's value as Naoqi raised it.
+type FacesCallback = Callable[[Any], None]
+type PeopleKey = Literal[
+    "PeoplePerception/PopulationUpdated",
+    "PeoplePerception/JustArrived",
+    "PeoplePerception/JustLeft",
+    "PeoplePerception/PopulationReset",
+]
+PEOPLE_KEYS: tuple[PeopleKey, ...] = (
+    "PeoplePerception/PopulationUpdated",
+    "PeoplePerception/JustArrived",
+    "PeoplePerception/JustLeft",
+    "PeoplePerception/PopulationReset",
+)
+# Called on Naoqi's threads: (memory key, its value).
+type PeopleCallback = Callable[[PeopleKey, Any], None]
+type AwarenessKey = Literal[
+    "ALBasicAwareness/HumanTracked", "ALBasicAwareness/HumanLost"
+]
+AWARENESS_KEYS: tuple[AwarenessKey, ...] = (
+    "ALBasicAwareness/HumanTracked",
+    "ALBasicAwareness/HumanLost",
+)
+# Called on Naoqi's threads: (memory key, its value: a person id, -1, or nothing).
+type AwarenessCallback = Callable[[AwarenessKey, Any], None]
+# ALBasicAwareness's modes, by their Naoqi names (specs/perception.md "The person
+# followed"): how long it stays on someone, and how it follows them.
+type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
+ENGAGEMENT_MODES: tuple[EngagementMode, ...] = (
+    "Unengaged",
+    "SemiEngaged",
+    "FullyEngaged",
+)
+type TrackingMode = Literal["Head", "BodyRotation", "WholeBody", "MoveContextually"]
+TRACKING_MODES: tuple[TrackingMode, ...] = (
+    "Head",
+    "BodyRotation",
+    "WholeBody",
+    "MoveContextually",
+)
 # Called on Naoqi's threads: (channels, samples per channel, 16-bit LE PCM buffer).
 type AudioCallback = Callable[[int, int, bytes], None]
 AUDIO_SAMPLE_RATE = 16000
@@ -107,6 +171,33 @@ class CameraRead:
     transform: tuple[float, ...]  # camera -> FRAME_ROBOT, a row-major 4x4
 
 
+@dataclass(frozen=True)
+class PersonRead:
+    """One person of ALPeoplePerception's population, from their
+    ``PeoplePerception/Person/<id>/`` keys (specs/perception.md "The seam")."""
+
+    person_id: int
+    visible: bool
+    distance: float
+    yaw: float
+    pitch: float
+    position_robot: tuple[float, float, float]
+    position_world: tuple[float, float, float]
+    present_since: float
+    not_seen_since: float
+    face_detected: bool
+    real_height: float
+
+
+@dataclass(frozen=True)
+class AwarenessRead:
+    """ALBasicAwareness's state, as it answers it: whether it runs, and its modes."""
+
+    running: bool
+    engagement_mode: str
+    tracking_mode: str
+
+
 class RobotConnectionError(RuntimeError):
     """The robot could not be reached, or the real backend lacks the ``qi`` package."""
 
@@ -129,9 +220,9 @@ class NaoqiRobot(Protocol):
     def unsubscribe_posture(self) -> None: ...
     def set_breathing(self, chain_name: str, enabled: bool) -> None: ...
     def fade_eyes(self, color: str) -> None: ...
-    def set_basic_awareness(
-        self, enabled: bool, engagement_mode: str, tracking_mode: str
-    ) -> None: ...
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None: ...
+    def stop_awareness(self) -> None: ...
+    def read_awareness(self) -> AwarenessRead: ...
     def list_packages(self) -> list[dict[str, Any]]: ...
     def run_behavior(self, name: str) -> None: ...
     def stop_behavior(self, name: str) -> None: ...
@@ -147,6 +238,14 @@ class NaoqiRobot(Protocol):
     ) -> None: ...
     def read_camera(self, camera: Camera) -> CameraRead | None: ...
     def unsubscribe_camera(self, camera: Camera) -> None: ...
+    def subscribe_faces(self, callback: FacesCallback) -> None: ...
+    def unsubscribe_faces(self) -> None: ...
+    def subscribe_people(self, callback: PeopleCallback) -> None: ...
+    def unsubscribe_people(self) -> None: ...
+    def read_people(self) -> list[PersonRead]: ...
+    def subscribe_awareness(self, callback: AwarenessCallback) -> None: ...
+    def unsubscribe_awareness(self) -> None: ...
+    def engage_person(self, person_id: int) -> bool: ...
 
 
 def build_robot(config: NaoqiBridgeConfig) -> NaoqiRobot:

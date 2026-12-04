@@ -53,7 +53,8 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 | `WakeUp` / `Rest` / `StandUp` / `SitDown` | `{}` | — |
 | `ChangeEyesColor` | `{"color"}` | — |
 | `SetBreathingEnabled` | `{"enabled", "chainName"}` | — |
-| `SetBasicAwarenessState` | `{"enabled", "engagementMode", "trackingMode"}` | — |
+| `StartAwareness` | `{"engagementMode"?, "trackingMode"?, "personId"?}`: start Naoqi's basic awareness, or change it while it runs; `personId` has it engage that person ([api.md](../reference/api.md#perception)) | — |
+| `StopAwareness` | `{}` | — |
 | `GetDanceBehaviors` / `GetBodyActionBehaviors` / `GetAppBehaviors` | `{}` | a list of `{"id", "behaviorName", "localizedName": {"en_US", "fr_FR"}, "description"}` |
 | `GetExpressiveReactionTypes` | `{}` | a list of strings |
 | `Dance` / `StopDance` | `{"danceId"}` | — |
@@ -67,7 +68,7 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 
 | `id` | `data` | When |
 |---|---|---|
-| `NaoqiState` | `{"protocolVersion": 2, "connected": true, "fakeRobot": false}` | First message of every session |
+| `NaoqiState` | `{"protocolVersion": 3, "connected": true, "fakeRobot": false}` | First message of every session |
 | `CommandEnded` | `{"commandUuid", "resultType": "Success" \| "Error", "message", "data"}` | When a command ends. `message` is empty on success and the reason on error: the bridge's own message (the motors are off, an unknown dance and the known ones, Naoqi's error), or a note on a malformed command. `data` is the result above, or `null` |
 | `Touch` | `{"part", "touched"}` | A head sensor changed; always on |
 | `Joints` | `{"jointsNames", "jointsAngles"}` | Every `streams.joints.period_s`, radians |
@@ -106,7 +107,7 @@ asyncio.run(main())
 ```
 
 ```
-{'protocolVersion': 2, 'connected': True, 'fakeRobot': True}
+{'protocolVersion': 3, 'connected': True, 'fakeRobot': True}
 {'commandUuid': '1', 'resultType': 'Success', 'message': '', 'data': None}
 ```
 

@@ -18,6 +18,8 @@ from .config import (
     ConfigError,
     JointsStream,
     NaoqiBridgeConfig,
+    PerceptionModuleSettings,
+    PerceptionSettings,
     RobotSettings,
     SimSettings,
     SimSpawn,
@@ -34,11 +36,28 @@ from .errors import (
 )
 from .events import Event
 from .microphone import MicChunk
-from .observable import Observable
-from .robot import Camera, RobotConnectionError, TouchPart
+from .observable import CHANGE_HISTORY, Observable
+from .perception import (
+    AwarenessReport,
+    Face,
+    FaceReport,
+    PeopleReport,
+    PerceptionSource,
+    Person,
+    PersonDeparture,
+)
+from .robot import (
+    Camera,
+    EngagementMode,
+    RobotConnectionError,
+    TouchPart,
+    TrackingMode,
+)
 
 __all__ = [
+    "CHANGE_HISTORY",
     "AudioStream",
+    "AwarenessReport",
     "Backend",
     "BehaviorInfos",
     "BridgeError",
@@ -49,7 +68,10 @@ __all__ = [
     "CameraStreams",
     "CommandFailedError",
     "ConfigError",
+    "EngagementMode",
     "Event",
+    "Face",
+    "FaceReport",
     "JointsState",
     "JointsStream",
     "LocalizedString",
@@ -60,6 +82,12 @@ __all__ = [
     "NotPlayingError",
     "NotRunningError",
     "Observable",
+    "PeopleReport",
+    "PerceptionModuleSettings",
+    "PerceptionSettings",
+    "PerceptionSource",
+    "Person",
+    "PersonDeparture",
     "PostureState",
     "RobotConnectionError",
     "RobotSettings",
@@ -68,6 +96,7 @@ __all__ = [
     "StreamSettings",
     "TouchEvent",
     "TouchPart",
+    "TrackingMode",
     "ViewerError",
     "ViewerSettings",
 ]

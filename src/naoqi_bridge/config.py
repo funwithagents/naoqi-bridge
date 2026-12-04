@@ -43,6 +43,8 @@ __all__ = [
     "JointsStream",
     "JsonConfig",
     "NaoqiBridgeConfig",
+    "PerceptionModuleSettings",
+    "PerceptionSettings",
     "Reader",
     "RobotSettings",
     "SimSettings",
@@ -344,6 +346,37 @@ class StreamSettings(JsonConfig):
         )
 
 
+@dataclass(frozen=True)
+class PerceptionModuleSettings(JsonConfig):
+    """A Naoqi perception module the bridge subscribes to at ``start()``."""
+
+    enabled: bool = False
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(cls, data, path, enabled=as_bool)
+
+
+@dataclass(frozen=True)
+class PerceptionSettings(JsonConfig):
+    """Which of Naoqi's perception modules the bridge subscribes to at ``start()``
+    (specs/perception.md "Config"): off by default, each one makes the robot process
+    its camera. Awareness has no switch."""
+
+    faces: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+    people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            faces=PerceptionModuleSettings.parse,
+            people=PerceptionModuleSettings.parse,
+        )
+
+
 def sim_installed() -> bool:
     """Whether naoqi-sim (the ``[sim]`` extra) can be imported."""
     try:
@@ -461,6 +494,7 @@ class NaoqiBridgeConfig(JsonConfig):
     backend: Backend = "fake"
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
+    perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -497,6 +531,7 @@ class NaoqiBridgeConfig(JsonConfig):
             backend=as_choice(BACKENDS),
             robot=RobotSettings.parse,
             streams=StreamSettings.parse,
+            perception=PerceptionSettings.parse,
             sim=SimSettings.parse,
             viewer=ViewerSettings.parse,
         )
