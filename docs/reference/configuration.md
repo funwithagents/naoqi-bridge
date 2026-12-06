@@ -67,7 +67,19 @@ Naoqi's perception modules process the camera on the robot only while someone su
 | `faces.enabled` | `false` | Run Naoqi's face detection for `bridge.faces` |
 | `people.enabled` | `false` | Run Naoqi's people perception for `bridge.people` |
 
-The person basic awareness follows (`bridge.awareness`) has no switch: it only listens to awareness's events.
+The person basic awareness follows (`bridge.awareness`) has no switch: it only listens to awareness's events. Starting awareness itself is the `awareness` block's job, below.
+
+## `awareness`: basic awareness at start
+
+Naoqi's basic awareness turns the robot toward people and other stimuli. The bridge starts it at `start()` only when asked here, or at any time with `start_awareness(...)` ([api.md](api.md#perception)). Awareness the session started is stopped at `stop()`; awareness that was already running when the bridge connected (Autonomous Life, say) is left running.
+
+| Field | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Start basic awareness at `start()` |
+| `engagement_mode` | `"Unengaged"` | `Unengaged`, `SemiEngaged` or `FullyEngaged`: how long it stays on someone |
+| `tracking_mode` | `"Head"` | `Head`, `BodyRotation`, `WholeBody` or `MoveContextually`: how it follows them |
+
+It moves the robot, so it is a block of its own rather than a `perception` switch. With the motors off it starts all the same and the head doesn't move.
 
 ## `sim`: the simulator
 

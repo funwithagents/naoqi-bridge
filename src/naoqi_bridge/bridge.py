@@ -319,6 +319,8 @@ class NaoqiBridge:
         self._perception = Perception()
         # One awareness verb at a time: each reads the state the previous one left.
         self._awareness_lock = asyncio.Lock()
+        # This session started awareness (it wasn't running before): stop() stops it.
+        self._awareness_owned = False
         self._mic = MicFeed()
         cameras = config.streams.cameras
         self._cameras: dict[Camera, CameraFeed] = {
@@ -415,6 +417,7 @@ class NaoqiBridge:
                 )
             await self._start_posture(robot)
             await self._perception.start(robot, self._config.perception)
+            await self._start_configured_awareness(robot)
             if streams.audio.enabled:
                 await self._mic.start(robot, streams.audio.channel)
             for camera, feed in self._cameras.items():
@@ -478,8 +481,32 @@ class NaoqiBridge:
         if viewer is not None:
             await close_viewer(viewer)
 
+    async def _start_configured_awareness(self, robot: NaoqiRobot) -> None:
+        """Start basic awareness in the config's modes when it asks; a failure is
+        logged and leaves awareness as it was."""
+        settings = self._config.awareness
+        if not settings.enabled:
+            return
+        was_running = self._perception.awareness.value.running
+        try:
+            await asyncio.to_thread(
+                robot.start_awareness, settings.engagement_mode, settings.tracking_mode
+            )
+        except Exception:
+            logger.warning("Starting basic awareness failed", exc_info=True)
+            return
+        self._awareness_owned = not was_running
+        await self._perception.refresh_awareness(None)
+
     async def _teardown(self, robot: NaoqiRobot) -> None:
         await self._close_viewer()
+        if self._awareness_owned:
+            # This session started it: it doesn't outlive the session.
+            self._awareness_owned = False
+            try:
+                await asyncio.to_thread(robot.stop_awareness)
+            except Exception:
+                logger.warning("Stopping basic awareness failed", exc_info=True)
         await self._perception.stop()
         for feed in self._cameras.values():
             await feed.stop()
@@ -851,15 +878,18 @@ class NaoqiBridge:
         verb = "start_awareness"
         async with self._awareness_lock:
             current = self.awareness.value
+            was_running = current.running
             if person_id is None and current.engaged_person_id is not None:
                 await self._act(verb, lambda r: r.stop_awareness())
             await self._act(
                 verb, lambda r: r.start_awareness(engagement_mode, tracking_mode)
             )
+            if not was_running:
+                self._awareness_owned = True
             if person_id is not None:
-                # Naoqi's answer is no verdict: running, it answers False with no
-                # reason logged and engages the person all the same (measured on 2.1
-                # and 2.8 sims). The person followed, from HumanTracked, confirms it.
+                # Naoqi's answer is no verdict: a Nao answers True, the 2.1 and 2.8
+                # sims False with no reason logged, and both engage the person. The
+                # person followed, from HumanTracked, confirms it.
                 accepted = await self._act(verb, lambda r: r.engage_person(person_id))
                 if not accepted:
                     logger.debug("engagePerson(%d) answered False", person_id)
@@ -869,6 +899,7 @@ class NaoqiBridge:
         """Stop basic awareness; ``bridge.awareness`` then follows nobody."""
         async with self._awareness_lock:
             await self._act("stop_awareness", lambda r: r.stop_awareness())
+            self._awareness_owned = False
             await self._perception.refresh_awareness(None)
 
     async def set_face_detection(self, enabled: bool) -> None:

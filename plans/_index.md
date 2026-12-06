@@ -48,6 +48,7 @@ Implementation plans for naoqi-bridge — each plan turns a settled part of a sp
 | [202612041500_engagement-ends-with-the-person.md](202612041500_engagement-ends-with-the-person.md) | Awareness ([perception.md](../specs/perception.md) "Basic awareness"): `engaged_person_id` ends when the person engaged leaves or awareness follows someone else; the Nao's measurements in the open questions | Done |
 | [202612041700_face-distance.md](202612041700_face-distance.md) | Faces ([perception.md](../specs/perception.md) "The faces"): `Face.distance`, estimated from the angular height for a face `FACE_HEIGHT_M` tall | Done |
 | [202612041800_naoqi-sim-departures-pin.md](202612041800_naoqi-sim-departures-pin.md) | naoqi-sim pinned to `b354c86` (people forgotten as on a Nao) and naoqi-viewer to `727e136`; the live departure wait 6 s | Done |
+| [202612061200_awareness-config-and-stop.md](202612061200_awareness-config-and-stop.md) | Awareness ([perception.md](../specs/perception.md), [config.md](../specs/config.md)): the `awareness` block starts it at `start()`; `stop()` stops awareness the session started | Done |
 | [202612080117_python-no-upper-bound.md](202612080117_python-no-upper-bound.md) | `requires-python` without an upper bound (`>=3.12`), as naoqi-sim and naoqi-viewer, re-locked, the fast tier run on 3.14 (implements [project.md](../specs/project.md)) | Done |
 
 ## Status legend

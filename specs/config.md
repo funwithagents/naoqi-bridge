@@ -41,6 +41,7 @@ It covers the **backend**, the **robot connection**, the **sim** a `sim` backend
     "faces": { "enabled": false },
     "people": { "enabled": false }
   },
+  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
   "sim": {
     "spawn": "auto",
     "config": {
@@ -61,6 +62,7 @@ class NaoqiBridgeConfig:
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
+    awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -80,6 +82,12 @@ class StreamSettings:
 class PerceptionSettings:
     faces: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)   # enabled: bool = False — perception.md
     people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)  # enabled: bool = False
+
+@dataclass
+class AwarenessSettings:   # perception.md "Config: the `awareness` block"
+    enabled: bool = False
+    engagement_mode: EngagementMode = "Unengaged"   # "Unengaged" | "SemiEngaged" | "FullyEngaged"
+    tracking_mode: TrackingMode = "Head"            # "Head" | "BodyRotation" | "WholeBody" | "MoveContextually"
 
 @dataclass
 class SimSettings:
@@ -129,7 +137,7 @@ The callbacks (`on_touch`, `on_joints`, `on_audio`) are **removed**. The config 
 | joints | `streams.joints.enabled`, `period_s` | `bridge.joints: Observable[JointsState | None]`, with `JointsState(names, angles, ts)` | `Observable[T]` (`observable.py`, specified in `observable.md`): `value`, `changes()` latest-wins, `wait_for` |
 | audio | `streams.audio.enabled`, `channel` | `bridge.audio_input(preroll_s=0.0)` and `bridge.mic` | [microphone.md](microphone.md): one feed, a ring, any number of subscribers |
 | cameras | `streams.cameras.top` / `.bottom`: `enabled`, `resolution`, `fps` | `bridge.cameras["top"]` / `["bottom"]`: `latest()`, `frames()`, `wait_for` | [camera.md](camera.md): one feed per camera, pulled at `fps`, the newest frame with the camera's pose on an `Observable` |
-| perception | `perception.faces.enabled`, `perception.people.enabled`; awareness: none, always on | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
+| perception | `perception.faces.enabled`, `perception.people.enabled`; `bridge.awareness`: none, always on; awareness itself started by `awareness.enabled` | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
 
 - **Posture has no switch either**, for the same reason: two `ALMemory` subscribers on Naoqi's posture events and a read at `start()` ([bridge.md](bridge.md), "Posture").
 - **Touch has no switch.** It is three `ALMemory` subscribers that fire only when a sensor changes: no task, no bandwidth, nothing to save by leaving it off. `start()` subscribes it on every backend, so `on_touch` emits without configuration, and a handler that never fires means the sensor wasn't pressed, not a forgotten flag. `streams.touch` is an unknown key, so a config from before this rule fails at load, naming it.

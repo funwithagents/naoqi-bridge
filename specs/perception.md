@@ -148,7 +148,8 @@ await bridge.stop_awareness()
   - **Awareness moving on ends it.** Once awareness has followed the person engaged, following someone else (a `HumanTracked` with another id) ends it too, which tells it when people perception is off. A `HumanTracked` before awareness first followed them is a leftover of the earlier choice and keeps it; losing everyone (`HumanLost`, `-1`) keeps it too, as awareness may find them again.
   - Otherwise it stays until the next `start_awareness` or `stop_awareness`. On a Nao this matters: a person moving in front of the robot is lost and comes back under a new id within seconds (measured: engaged as 151, gone 3 s later, back as 166, which `FullyEngaged` awareness then followed).
 - **Running and the modes are read, not followed.** NAOqi signals no change of them, so the bridge reads them (`isAwarenessRunning`, `getEngagementMode`, `getTrackingMode`) at `start()` and after each of its verbs. A change made outside the bridge (Autonomous Life, another client) shows at the bridge's next read.
-- **Always on in a session, no switch**, like posture: listening to two events and three reads cost the robot nothing.
+- **The report is always on in a session, with no switch**, like posture: listening to two events and three reads cost the robot nothing. Awareness itself runs only when asked: by `start_awareness`, or at `start()` by the `awareness` block (below).
+- **A session's awareness ends with it.** When awareness was not running and this session started it (with `start_awareness` or the `awareness` block), `stop()` stops it, so the head doesn't go on following people after the bridge is gone. Awareness that was running before the session (Autonomous Life, another client) is left running, in whatever modes the session left it; `stop_awareness` during the session hands that back to nobody, so `stop()` doesn't stop it again.
 - **Published on a change** of any field but `ts`.
 
 ### Verbs
@@ -193,12 +194,30 @@ class PerceptionSettings(JsonConfig):
 
 - Off by default: subscribing makes the robot process its camera, which the default config never asks for.
 - A block of its own, beside `streams`, because its switches also have verbs and because each one starts processing on the robot, where a stream only reads what NAOqi already produces.
-- Awareness has no switch (above).
+- Awareness, which moves the robot, has a block of its own (below).
+
+### Config: the `awareness` block
+
+```json
+"awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" }
+```
+
+```python
+@dataclass(frozen=True)
+class AwarenessSettings(JsonConfig):
+    enabled: bool = False
+    engagement_mode: EngagementMode = "Unengaged"
+    tracking_mode: TrackingMode = "Head"
+```
+
+- **`enabled`** starts basic awareness at `start()` in the two modes, as `start_awareness(engagement_mode=…, tracking_mode=…)` would; the modes apply only then. Off by default: awareness moves the robot, which the default config never does.
+- **A block of its own, beside `perception`**, not inside it: `perception`'s switches make the robot sense, awareness makes it act (the head, and with `BodyRotation`, `WholeBody` or `MoveContextually`, the body); and NAOqi's awareness subscribes to people perception itself, whatever `perception.people` says.
+- An unknown mode is a `ConfigError` naming the key and the known modes. With the motors off, awareness starts all the same and the head does not move (no motors check, as for the verb).
 
 ### Lifecycle
 
-- **`start()`**, after the posture and before the mic and camera feeds: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture), then each perception module the config enables (a failure is logged and leaves that observable inactive).
-- **`stop()`**, before the feeds: unsubscribes everything; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`), `bridge.awareness` publishes its inactive value.
+- **`start()`**, after the posture and before the mic and camera feeds: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture), then each perception module the config enables (a failure is logged and leaves that observable inactive), then starts awareness when the `awareness` block enables it (a failure is logged and leaves awareness as it was).
+- **`stop()`**, before the feeds: stops awareness when this session started it ("A session's awareness ends with it"), then unsubscribes everything; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`), `bridge.awareness` publishes its inactive value.
 - **The observables belong to the bridge** and outlive its sessions, as `bridge.posture` does.
 - **NAOqi's callbacks** arrive on NAOqi's threads and are marshalled onto the loop; a callback after the switch went off is dropped.
 

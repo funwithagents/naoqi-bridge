@@ -11,6 +11,7 @@ from .bridge import (
 from .camera import CameraFrame
 from .config import (
     AudioStream,
+    AwarenessSettings,
     Backend,
     CameraResolution,
     CameraStream,
@@ -58,6 +59,7 @@ __all__ = [
     "CHANGE_HISTORY",
     "AudioStream",
     "AwarenessReport",
+    "AwarenessSettings",
     "Backend",
     "BehaviorInfos",
     "BridgeError",

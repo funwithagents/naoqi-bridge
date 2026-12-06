@@ -14,7 +14,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from .config import AudioChannel, CameraResolution, NaoqiBridgeConfig
+from .config import (
+    ENGAGEMENT_MODES,
+    TRACKING_MODES,
+    AudioChannel,
+    CameraResolution,
+    EngagementMode,
+    NaoqiBridgeConfig,
+    TrackingMode,
+)
 
 __all__ = [
     "AUDIO_CHANNEL_CODES",
@@ -107,21 +115,6 @@ AWARENESS_KEYS: tuple[AwarenessKey, ...] = (
 )
 # Called on Naoqi's threads: (memory key, its value: a person id, -1, or nothing).
 type AwarenessCallback = Callable[[AwarenessKey, Any], None]
-# ALBasicAwareness's modes, by their Naoqi names (specs/perception.md "The person
-# followed"): how long it stays on someone, and how it follows them.
-type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
-ENGAGEMENT_MODES: tuple[EngagementMode, ...] = (
-    "Unengaged",
-    "SemiEngaged",
-    "FullyEngaged",
-)
-type TrackingMode = Literal["Head", "BodyRotation", "WholeBody", "MoveContextually"]
-TRACKING_MODES: tuple[TrackingMode, ...] = (
-    "Head",
-    "BodyRotation",
-    "WholeBody",
-    "MoveContextually",
-)
 # Called on Naoqi's threads: (channels, samples per channel, 16-bit LE PCM buffer).
 type AudioCallback = Callable[[int, int, bytes], None]
 AUDIO_SAMPLE_RATE = 16000
