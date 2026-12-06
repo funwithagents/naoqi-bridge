@@ -72,8 +72,8 @@ type CameraResolution = Literal["qqvga", "qvga", "vga", "4vga"]
 BACKENDS: tuple[Backend, ...] = ("real", "fake", "sim")
 AUDIO_CHANNELS: tuple[AudioChannel, ...] = ("front", "rear", "left", "right")
 
-# ALBasicAwareness's modes, by their Naoqi names (specs/perception.md "Basic
-# awareness"): how long it stays on someone, and how it follows them.
+# ALBasicAwareness's modes, by their Naoqi names (specs/awareness.md): how long it
+# stays on someone, and how it follows them.
 type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
 ENGAGEMENT_MODES: tuple[EngagementMode, ...] = (
     "Unengaged",
@@ -381,7 +381,7 @@ class PerceptionModuleSettings(JsonConfig):
 @dataclass(frozen=True)
 class AwarenessSettings(JsonConfig):
     """Whether the bridge starts Naoqi's basic awareness at ``start()``, and in which
-    modes (specs/perception.md "Config"): a behaviour that moves the robot, so a block
+    modes (specs/awareness.md "Config"): a behaviour that moves the robot, so a block
     of its own beside ``perception``; a session that started it stops it."""
 
     enabled: bool = False

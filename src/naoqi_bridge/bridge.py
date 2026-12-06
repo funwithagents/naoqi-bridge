@@ -850,7 +850,7 @@ class NaoqiBridge:
         person_id: int | None = None,
     ) -> None:
         """Start Naoqi's basic awareness, which turns the robot toward people and
-        stimuli, or change it while it runs (specs/perception.md "Basic awareness").
+        stimuli, or change it while it runs (specs/awareness.md).
 
         ``person_id`` (a ``Person.person_id``) has it engage that person; left out, it
         chooses whom to follow itself. Naoqi cannot disengage a person, so returning

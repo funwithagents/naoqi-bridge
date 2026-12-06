@@ -135,7 +135,7 @@ class PeopleReport:
 @dataclass(frozen=True)
 class AwarenessReport:
     """Basic awareness: whether it runs, its modes, whom the bridge asked it to engage
-    and whom it follows (specs/perception.md "Basic awareness")."""
+    and whom it follows (specs/awareness.md)."""
 
     running: bool  # as Naoqi answered at the session's start and after each verb
     engagement_mode: str | None  # Naoqi's name; None before a read

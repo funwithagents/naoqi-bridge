@@ -76,7 +76,7 @@ Every message, both directions, is `{"id": <string>, "data": <object>}`.
 | `ExpressiveReaction` / `StopExpressiveReaction` | `{reactionType}` | — |
 | `BodyAction` / `StopBodyAction` | `{bodyActionId}` | — |
 | `RunApp` / `StopApp` | `{appId}` | — |
-| `StartAwareness` | `{engagementMode?, trackingMode?, personId?}`: `Unengaged`, `Head` and no person when left out ([perception.md](perception.md) "Basic awareness") | — |
+| `StartAwareness` | `{engagementMode?, trackingMode?, personId?}`: `Unengaged`, `Head` and no person when left out ([awareness.md](awareness.md)) | — |
 | `StopAwareness` | `{}` | — |
 | `SetBreathingEnabled` | `{enabled, chainName}` | — |
 | `RunBehavior` / `StopBehavior` | `{name}` | — |

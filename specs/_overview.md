@@ -60,7 +60,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Observable | `observable.py` | `Observable[T]`: readable and subscribable latest-wins state (`bridge.joints`) | [observable.md](observable.md) |
 | Mic feed | `microphone.py` | `MicFeed`: one subscription to Naoqi's pushed audio, a 200-chunk ring, any number of `audio_input()` subscribers | [microphone.md](microphone.md) |
 | Camera feeds | `camera.py` | `CameraFeed` per camera (top, bottom): one `ALVideoDevice` subscription in YUV422 pulled at `fps`, the newest `CameraFrame` (BGR, the camera's pose in FRAME_ROBOT) on an `Observable`; `latest()`, `frames()` | [camera.md](camera.md) |
-| Perception | `perception.py` | `Perception`: `bridge.faces`, `bridge.people`, `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the perception verbs | [perception.md](perception.md) |
+| Perception | `perception.py` | `Perception`: `bridge.faces`, `bridge.people`, `bridge.awareness`, fed by Naoqi's `ALFaceDetection`, `ALPeoplePerception` and `ALBasicAwareness`; the perception and awareness verbs | [perception.md](perception.md), [awareness.md](awareness.md) |
 | MCP server | `naoqi_mcp_server.py` | `NaoqiMcpServer`: verbs as MCP tools returning status strings; behaviors return once started; stdout reserved for JSON-RPC | [naoqi-mcp-server.md](naoqi-mcp-server.md) |
 | Viewer | `viewer.py` | A naoqi-viewer mirror window on the robot the bridge drives, opened with the session; the one module that launches naoqi-viewer | [viewer.md](viewer.md) |
 | WebSocket server | `naoqi_websocket_server.py` | `NaoqiWebsocketServer` (bridge + listener, one client at a time) and `ClientSession` (the JSON protocol: commands in, touch / joints / audio / log events out) | [naoqi-websocket-server.md](naoqi-websocket-server.md) |
@@ -79,7 +79,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
-| Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; not yet run on a Nao ([perception.md](perception.md)) |
+| Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; on a Nao (NAOqi 2.1.4.13) in guided sessions with a person, whose measurements the specs record, not by the live tier, whose perception tests need face props ([perception.md](perception.md), [awareness.md](awareness.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
 | Viewer (naoqi-viewer mirror window, `[viewer]` extra) | Built and tested; the live check (`NAOQI_E2E_VIEWER=1`) passes locally on a 2.1 sim, as `real` and as a borrowed `sim`; not in CI, which has no display ([viewer.md](viewer.md)) |
