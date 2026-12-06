@@ -1,5 +1,6 @@
 """naoqi-bridge: drive a Naoqi robot (a real one, a simulated one, or the offline fake) from Python, MCP or WebSocket."""
 
+from .awareness import AwarenessReport
 from .bridge import (
     BehaviorInfos,
     JointsState,
@@ -39,7 +40,6 @@ from .events import Event
 from .microphone import MicChunk
 from .observable import CHANGE_HISTORY, Observable
 from .perception import (
-    AwarenessReport,
     Face,
     FaceReport,
     PeopleReport,

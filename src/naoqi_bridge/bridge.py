@@ -24,6 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self
 
+from .awareness import Awareness, AwarenessReport
 from .camera import CameraFeed
 from .config import Backend, NaoqiBridgeConfig
 from .errors import (
@@ -36,7 +37,7 @@ from .errors import (
 from .events import Event
 from .microphone import MicFeed
 from .observable import Observable
-from .perception import AwarenessReport, FaceReport, PeopleReport, Perception
+from .perception import FaceReport, PeopleReport, Perception
 from .robot import (
     CAMERAS,
     ENGAGEMENT_MODES,
@@ -316,7 +317,8 @@ class NaoqiBridge:
         self._move_run: asyncio.Future[Any] | None = None
         self._posture_read: asyncio.Task[None] | None = None
         self._joints: Observable[JointsState | None] = Observable(None)
-        self._perception = Perception()
+        self._awareness = Awareness()
+        self._perception = Perception(on_people_left=self._awareness.people_left)
         # One awareness verb at a time: each reads the state the previous one left.
         self._awareness_lock = asyncio.Lock()
         # This session started awareness (it wasn't running before): stop() stops it.
@@ -416,6 +418,7 @@ class NaoqiBridge:
                     "Touch subscription failed; on_touch will not emit", exc_info=True
                 )
             await self._start_posture(robot)
+            await self._awareness.start(robot)
             await self._perception.start(robot, self._config.perception)
             await self._start_configured_awareness(robot)
             if streams.audio.enabled:
@@ -487,7 +490,7 @@ class NaoqiBridge:
         settings = self._config.awareness
         if not settings.enabled:
             return
-        was_running = self._perception.awareness.value.running
+        was_running = self._awareness.report.value.running
         try:
             await asyncio.to_thread(
                 robot.start_awareness, settings.engagement_mode, settings.tracking_mode
@@ -496,7 +499,7 @@ class NaoqiBridge:
             logger.warning("Starting basic awareness failed", exc_info=True)
             return
         self._awareness_owned = not was_running
-        await self._perception.refresh_awareness(None)
+        await self._awareness.refresh(None)
 
     async def _teardown(self, robot: NaoqiRobot) -> None:
         await self._close_viewer()
@@ -508,6 +511,7 @@ class NaoqiBridge:
             except Exception:
                 logger.warning("Stopping basic awareness failed", exc_info=True)
         await self._perception.stop()
+        await self._awareness.stop()
         for feed in self._cameras.values():
             await feed.stop()
         await self._mic.stop()
@@ -549,7 +553,7 @@ class NaoqiBridge:
     @property
     def awareness(self) -> Observable[AwarenessReport]:
         """The person basic awareness follows, while a session runs."""
-        return self._perception.awareness
+        return self._awareness.report
 
     @property
     def joints(self) -> Observable[JointsState | None]:
@@ -893,14 +897,14 @@ class NaoqiBridge:
                 accepted = await self._act(verb, lambda r: r.engage_person(person_id))
                 if not accepted:
                     logger.debug("engagePerson(%d) answered False", person_id)
-            await self._perception.refresh_awareness(person_id)
+            await self._awareness.refresh(person_id)
 
     async def stop_awareness(self) -> None:
         """Stop basic awareness; ``bridge.awareness`` then follows nobody."""
         async with self._awareness_lock:
             await self._act("stop_awareness", lambda r: r.stop_awareness())
             self._awareness_owned = False
-            await self._perception.refresh_awareness(None)
+            await self._awareness.refresh(None)
 
     async def set_face_detection(self, enabled: bool) -> None:
         """Run Naoqi's face detection for ``bridge.faces``, or stop it

@@ -1,5 +1,6 @@
 ---
 code:
+  - src/naoqi_bridge/awareness.py
   - src/naoqi_bridge/perception.py
   - src/naoqi_bridge/bridge.py
   - src/naoqi_bridge/config.py
@@ -8,7 +9,7 @@ code:
   - src/naoqi_bridge/fake_robot.py
   - src/naoqi_bridge/naoqi_websocket_server.py
 tests:
-  - tests/test_perception.py
+  - tests/test_awareness.py
   - tests/test_real_robot.py
   - tests/test_config.py
   - tests/test_naoqi_websocket_server.py
@@ -90,9 +91,9 @@ class AwarenessSettings(JsonConfig):
 ### Lifecycle
 
 - **`start()`**, after the posture, before perception's modules: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture) and reads its state; after perception's modules, starts awareness when the `awareness` block enables it (a failure is logged and leaves awareness as it was).
-- **`stop()`**, before perception: stops awareness when this session started it ("A session's awareness ends with it"), then unsubscribes its events; `bridge.awareness` publishes its inactive value.
+- **`stop()`**, before perception: stops awareness when this session started it ("A session's awareness ends with it"); after perception's modules, unsubscribes its events; `bridge.awareness` publishes its inactive value.
 - **The observable belongs to the bridge** and outlives its sessions, as `bridge.posture` does. NAOqi's callbacks arrive on NAOqi's threads and are marshalled onto the loop.
-- **The code** is `perception.py`'s `Perception`, which runs the three observables (faces, people, awareness) and their NAOqi callbacks together; the verbs are on `NaoqiBridge`, under one lock.
+- **The code** is `awareness.py`'s `Awareness`, which owns the observable and awareness's NAOqi callbacks; `perception.py`'s `Perception` tells it who left (`people_left`), so the person engaged leaving ends the engagement; the verbs, and whether the session started awareness, are on `NaoqiBridge`, under one lock.
 
 ### The seam ([robot.md](robot.md))
 
@@ -120,7 +121,7 @@ class NaoqiRobot(Protocol):
 
 ### Testing
 
-**Fast tier** (`tests/test_perception.py` on the fake, `tests/test_real_robot.py` on the stub `qi`, `tests/test_config.py`):
+**Fast tier** (`tests/test_awareness.py` on the fake, `tests/test_real_robot.py` on the stub `qi`, `tests/test_config.py`):
 
 - the followed person from `HumanTracked`, `None` on `-1` and `HumanLost`, `None` when the bridge stops awareness; NAOqi's state read at `start()`; inactive outside a session;
 - `start_awareness` reporting it running in its modes, and changing them in place; with `person_id`, the person engaged and followed, and back to automatic restarting awareness; NAOqi answering `False` recorded as a request all the same, `HumanTracked` confirming it; a person `bridge.people` does not hold, and an unknown mode, refused before anything reaches the robot;

@@ -1,10 +1,10 @@
-"""Perception: the faces in view, the people present, the person awareness follows.
+"""Perception: the faces in view, the people present.
 
-Specified by [specs/perception.md](../../specs/perception.md). ``Perception`` owns the
-three observables the bridge exposes (``bridge.faces``, ``bridge.people``,
-``bridge.awareness``) and turns what Naoqi's ``ALFaceDetection``,
-``ALPeoplePerception`` and ``ALBasicAwareness`` publish into their reports: Naoqi's
-callbacks arrive on Naoqi's threads and are applied on the bridge's loop.
+Specified by [specs/perception.md](../../specs/perception.md). ``Perception`` owns two
+of the observables the bridge exposes (``bridge.faces``, ``bridge.people``) and turns
+what Naoqi's ``ALFaceDetection`` and ``ALPeoplePerception`` publish into their reports:
+Naoqi's callbacks arrive on Naoqi's threads and are applied on the bridge's loop. Basic
+awareness, which follows the people, is ``awareness.py``'s.
 """
 
 from __future__ import annotations
@@ -19,19 +19,13 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from .observable import CHANGE_HISTORY, Observable
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .config import PerceptionSettings
-    from .robot import (
-        AwarenessKey,
-        AwarenessRead,
-        Camera,
-        NaoqiRobot,
-        PeopleKey,
-        PersonRead,
-    )
+    from .robot import Camera, NaoqiRobot, PeopleKey, PersonRead
 
 __all__ = [
     "FACE_HEIGHT_M",
-    "AwarenessReport",
     "Face",
     "FaceReport",
     "PeopleReport",
@@ -132,23 +126,8 @@ class PeopleReport:
     source: PerceptionSource = "naoqi"
 
 
-@dataclass(frozen=True)
-class AwarenessReport:
-    """Basic awareness: whether it runs, its modes, whom the bridge asked it to engage
-    and whom it follows (specs/awareness.md)."""
-
-    running: bool  # as Naoqi answered at the session's start and after each verb
-    engagement_mode: str | None  # Naoqi's name; None before a read
-    tracking_mode: str | None
-    engaged_person_id: int | None  # whom start_awareness asked for; None: automatic
-    tracked_person_id: int | None  # whom awareness follows (HumanTracked); None: nobody
-    ts: float  # time.monotonic() of the last change; 0.0 before any
-    active: bool  # the bridge listens to awareness (inside a session)
-
-
 NO_FACES = FaceReport((), 0.0, 0.0, None, (), active=False)
 NO_PEOPLE = PeopleReport((), (), (), (), 0.0, active=False)
-NO_AWARENESS = AwarenessReport(False, None, None, None, None, 0.0, active=False)
 
 # endregion
 
@@ -215,33 +194,33 @@ def _person(read: PersonRead, identity: str | None) -> Person:
 
 
 class Perception:
-    """The bridge's perception: three observables, fed by Naoqi's modules while a
-    session runs (specs/perception.md)."""
+    """The bridge's perception: two observables, fed by Naoqi's modules while a
+    session runs (specs/perception.md).
 
-    def __init__(self) -> None:
+    ``on_people_left`` hears the ids of people who left or went with a reset (not
+    those dropped when people perception stops), on the loop, after ``people``
+    publishes them."""
+
+    def __init__(
+        self, on_people_left: Callable[[tuple[int, ...]], None] | None = None
+    ) -> None:
         self.faces: Observable[FaceReport] = Observable(
             NO_FACES, history=CHANGE_HISTORY
         )
         self.people: Observable[PeopleReport] = Observable(
             NO_PEOPLE, history=CHANGE_HISTORY
         )
-        self.awareness: Observable[AwarenessReport] = Observable(
-            NO_AWARENESS, history=CHANGE_HISTORY
-        )
         self._robot: NaoqiRobot | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._faces_on = False
         self._people_on = False
-        self._awareness_on = False
+        self._on_people_left = on_people_left
         # The people of the last read, by id; a read in flight, one more wanted after
         # it, and a PopulationReset not yet read.
         self._present: dict[int, Person] = {}
         self._reader: asyncio.Task[None] | None = None
         self._read_again = False
         self._reset_pending = False
-        # Awareness has followed the person engaged since the request: from then on,
-        # following someone else ends the engagement.
-        self._engaged_followed = False
 
     @property
     def faces_on(self) -> bool:
@@ -254,20 +233,10 @@ class Perception:
     # region Lifecycle
 
     async def start(self, robot: NaoqiRobot, settings: PerceptionSettings) -> None:
-        """Follow awareness, then subscribe the modules ``settings`` enables; a failure
-        is logged and leaves that observable inactive."""
+        """Subscribe the modules ``settings`` enables; a failure is logged and leaves
+        that observable inactive."""
         self._robot = robot
         self._loop = asyncio.get_running_loop()
-        try:
-            await asyncio.to_thread(robot.subscribe_awareness, self._on_awareness)
-        except Exception:
-            logger.warning(
-                "Awareness subscription failed; awareness stays inactive", exc_info=True
-            )
-        else:
-            self._awareness_on = True
-            self.awareness.set(replace(NO_AWARENESS, ts=time.monotonic(), active=True))
-            await self.refresh_awareness(None)
         for enabled, switch, what in (
             (settings.faces.enabled, self.set_faces, "Face detection"),
             (settings.people.enabled, self.set_people, "People perception"),
@@ -292,13 +261,6 @@ class Perception:
                 await switch(False)
             except Exception:
                 logger.exception("Unsubscribing the %s failed", what)
-        if self._awareness_on:
-            self._awareness_on = False
-            try:
-                await asyncio.to_thread(robot.unsubscribe_awareness)
-            except Exception:
-                logger.exception("Unsubscribing awareness failed")
-        self.awareness.set(replace(NO_AWARENESS, ts=time.monotonic()))
         self._robot = None
         self._loop = None
 
@@ -436,85 +398,8 @@ class Perception:
             self.people.set(report)
         else:
             self.people.update(report)
-        engaged = self.awareness.value.engaged_person_id
-        if engaged is not None and any(d.person_id == engaged for d in left):
-            self._end_engagement()
-
-    # endregion
-
-    # region Awareness
-
-    async def refresh_awareness(self, engaged: int | None) -> None:
-        """Read awareness's state from Naoqi and publish it with ``engaged``, whom the
-        bridge asked for; a read that fails is logged and keeps the last state. Stopped,
-        it follows nobody, which Naoqi may not report."""
-        robot = self._connected()
-        try:
-            read: AwarenessRead | None = await asyncio.to_thread(robot.read_awareness)
-        except Exception:
-            logger.warning("Reading basic awareness's state failed", exc_info=True)
-            read = None
-        if not self._awareness_on:
-            return
-        current = self.awareness.value
-        running = read.running if read is not None else current.running
-        engaged = engaged if running else None
-        self._engaged_followed = (
-            engaged is not None and current.tracked_person_id == engaged
-        )
-        report = AwarenessReport(
-            running=running,
-            engagement_mode=read.engagement_mode if read else current.engagement_mode,
-            tracking_mode=read.tracking_mode if read else current.tracking_mode,
-            engaged_person_id=engaged,
-            tracked_person_id=current.tracked_person_id if running else None,
-            ts=time.monotonic(),
-            active=True,
-        )
-        if replace(report, ts=current.ts) != current:
-            self.awareness.set(report)
-
-    def _on_awareness(self, key: AwarenessKey, value: Any) -> None:
-        """Naoqi's awareness callback, on Naoqi's thread."""
-        self._marshal(self._apply_awareness, key, value)
-
-    def _apply_awareness(self, key: AwarenessKey, value: Any) -> None:
-        if not self._awareness_on:
-            return
-        tracked: int | None = None
-        if key == "ALBasicAwareness/HumanTracked":
-            try:
-                tracked = int(value)
-            except (TypeError, ValueError):
-                return
-            if tracked < 0:
-                tracked = None
-        current = self.awareness.value
-        engaged = current.engaged_person_id
-        if engaged is not None and tracked is not None:
-            if tracked == engaged:
-                self._engaged_followed = True
-            elif self._engaged_followed:  # awareness moved on to someone else
-                engaged = None
-                self._engaged_followed = False
-        if tracked != current.tracked_person_id or engaged != current.engaged_person_id:
-            self.awareness.set(
-                replace(
-                    current,
-                    tracked_person_id=tracked,
-                    engaged_person_id=engaged,
-                    ts=time.monotonic(),
-                )
-            )
-
-    def _end_engagement(self) -> None:
-        """The person engaged is gone: awareness no longer holds them."""
-        self._engaged_followed = False
-        current = self.awareness.value
-        if self._awareness_on and current.engaged_person_id is not None:
-            self.awareness.set(
-                replace(current, engaged_person_id=None, ts=time.monotonic())
-            )
+        if left and self._on_people_left is not None:
+            self._on_people_left(tuple(d.person_id for d in left))
 
     # endregion
 
