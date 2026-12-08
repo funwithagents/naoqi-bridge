@@ -8,8 +8,10 @@ No robot needed. Async runs via ``asyncio.run``.
 import asyncio
 import itertools
 import logging
+import statistics
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 
 import numpy as np
@@ -280,6 +282,41 @@ def test_the_pull_never_exceeds_the_configured_rate():
             return feed.published_count - start
 
     assert 3 <= asyncio.run(run()) <= 6  # about 5 in half a second at 10 fps
+
+
+def test_a_read_slower_than_the_period_is_followed_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A link slower than the rate (a Pepper's Wi-Fi): reads of 1.5 periods run back to
+    back, 1.5 periods apart, not every other tick (2 periods), and never closer than one."""
+    config = NaoqiBridgeConfig(
+        streams=StreamSettings(
+            cameras=CameraStreams(
+                top=CameraStream(enabled=True, resolution="qqvga", fps=10)
+            )
+        )
+    )
+    starts: list[float] = []
+
+    async def run() -> None:
+        async with NaoqiBridge(config) as bridge:
+            robot = fake(bridge)
+            robot.camera_period_s = 0.001
+            read = robot.read_camera
+
+            def slow_read(camera: str) -> CameraRead | None:
+                starts.append(time.monotonic())
+                time.sleep(0.15)
+                return read(camera)  # type: ignore[arg-type]
+
+            monkeypatch.setattr(robot, "read_camera", slow_read)
+            await asyncio.sleep(1.0)
+
+    asyncio.run(run())
+    gaps = [b - a for a, b in itertools.pairwise(starts[1:])]
+    assert len(gaps) >= 4
+    assert min(gaps) >= 0.1
+    assert statistics.median(gaps) < 0.18
 
 
 def test_a_frame_carries_its_pixels_pose_and_field_of_view():
