@@ -4,7 +4,7 @@ Your first application on the bridge, then the config that takes the same code t
 
 ## Install
 
-Python 3.12 or 3.13, in a project of your own (`uv init my-nao-app && cd my-nao-app` creates one). The package is not on PyPI; add it from its git URL, with the extras you need:
+Python 3.12 or later, in a project of your own (`uv init my-nao-app && cd my-nao-app` creates one). The package is not on PyPI; add it from its git URL, with the extras you need:
 
 ```
 uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"            # a robot, and the offline fake

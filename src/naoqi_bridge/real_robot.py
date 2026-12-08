@@ -95,7 +95,7 @@ class RealNaoqiRobot:
         except ImportError as e:
             raise RobotConnectionError(
                 "the real backend needs the `qi` package, which naoqi-bridge installs on "
-                "macOS arm64, Linux x86_64 and Windows x64 with CPython 3.12 / 3.13 "
+                "macOS arm64, Linux x86_64 and Windows x64 with CPython 3.12 or later "
                 "(run `uv sync`); there is no qi wheel for other platforms, which run "
                 "the fake backend only"
             ) from e

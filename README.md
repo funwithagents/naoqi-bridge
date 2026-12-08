@@ -15,7 +15,7 @@ A Python library that sits between a robot running [Naoqi](https://www.aldebaran
 
 ## Install
 
-Python 3.12 or 3.13. The package is not on PyPI yet; add it from its git URL, or from a local checkout:
+Python 3.12 or later. The package is not on PyPI yet; add it from its git URL, or from a local checkout:
 
 ```
 uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"

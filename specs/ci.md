@@ -106,4 +106,4 @@ On PR #6 (Oct 13, 2026), the first runs:
 
 ## Open questions
 
-1. **A Python matrix.** `requires-python` admits 3.13 too, and `qi` ships a cp313 wheel; a second fast-tier entry on 3.13 would cover it. Deferred until a 3.13-only regression shows the need.
+1. **A Python matrix.** `requires-python` has no upper bound, and `qi` ships wheels up to cp315; a second fast-tier entry on a later Python (3.13, 3.14) would cover it. Deferred until a regression on a later Python shows the need.

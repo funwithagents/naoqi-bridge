@@ -5,7 +5,7 @@ description = "High-level async API, MCP server and WebSocket server bridging AI
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.12,<3.14"  # capped by the libqi wheels (cp312, cp313)
+requires-python = ">=3.12"  # no upper bound: the wheels decide what installs (specs/project.md)
 dependencies = [
     "mcp>=1.9,<2",
     "websockets>=17.2",

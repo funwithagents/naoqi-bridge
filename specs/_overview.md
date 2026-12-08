@@ -107,12 +107,12 @@ One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `si
 
 ## Packaging and platforms
 
-- Python 3.12–3.13, packaged with uv, `src/` layout; runtime dependencies `mcp<2`, `websockets`, `numpy`, `Pillow` and, where a wheel exists, `qi>=3.1.8,<4` ([project.md](project.md)).
+- Python 3.12 or later, packaged with uv, `src/` layout; runtime dependencies `mcp<2`, `websockets`, `numpy`, `Pillow` and, where a wheel exists, `qi>=3.1.8,<4` ([project.md](project.md)).
 - `qi` comes from the package index of the [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) fork on GitHub Pages, `https://funwithagents.github.io/libqi-python/simple/`; PyPI only has the older 3.1.5. uv reads it from `pyproject.toml`; pip needs `--extra-index-url` with that URL.
 
   | Platform | `qi` | Backends |
   | --- | --- | --- |
-  | macOS arm64, Linux x86_64, Windows x64 (CPython 3.12 / 3.13) | installed by `uv sync` | `real` and `fake` |
+  | macOS arm64, Linux x86_64, Windows x64 (CPython 3.12 or later) | installed by `uv sync` | `real` and `fake` |
   | macOS x86_64, Linux aarch64, Windows arm64 | absent | `fake` only |
 
 - `naoqi_bridge` imports everywhere, since `qi` is imported only when `RealNaoqiRobot` connects. That connection makes one attempt bounded by `connect_timeout_s`, which a cancelled `start()` gives up in flight ([robot.md](robot.md)).
@@ -138,7 +138,7 @@ Collected from the concept specs, which own them.
 - **WebSocket protocol** ([naoqi-websocket-server.md](naoqi-websocket-server.md)): no machine-readable schema, no authentication.
 - **Publishing on PyPI** ([project.md](project.md)): naoqi-bridge installs from its repository; a published wheel would resolve `qi` through the libqi index. Undecided.
 - **Live-tier capabilities** ([testing_support.md](testing_support.md)): `touch_inject`, `inertial` and the robot model join the vocabulary with the first test that needs them (`inertial` could also replace the 2.8 sim's Sit-through-Crouch rule); consumer-defined profiles and a `fake` target for consumers' smoke runs are deferred.
-- **CI coverage** ([ci.md](ci.md)): a Python 3.13 entry, deferred until a regression shows the need.
+- **CI coverage** ([ci.md](ci.md)): a later Python (3.13, 3.14) entry, deferred until a regression shows the need.
 - **Posture** ([bridge.md](bridge.md)): sending it to the servers' clients (a WebSocket `Posture` message, an MCP tool); returning to the previous posture after a cancelled move, pending a robot check of where a mid-move stop leaves it.
 - **Camera feeds** ([camera.md](camera.md)): the camera's transform at capture time rather than at the pull; a `look_at` verb from a pixel; the bottom camera on a sim (naoqi-sim feeds the top one only); compressing frames on the robot for Wi-Fi; which streams a server sends; whether and how the cameras reach MCP agents.
 - **Not yet designed:** perception (faces, people), speech recognition, and how they'd reach agents. None has a spec.
