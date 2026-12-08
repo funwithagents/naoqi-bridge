@@ -16,7 +16,7 @@ Structure and tooling for the naoqi-bridge project itself: Python version, depen
 
 ## Decided
 
-- **Python version:** 3.12 or 3.13 (`requires-python = ">=3.12,<3.14"`), capped by the `qi` wheels, which exist for CPython 3.12 and 3.13 only.
+- **Python version:** 3.12 or later (`requires-python = ">=3.12"`, as naoqi-sim and naoqi-viewer), with no upper bound. 3.12 is the floor (ruff and pyright target it). An upper bound would only keep naoqi-bridge's own checkout off a Python nobody has run yet: uv ignores a dependency's upper bound, so it never protected a depending project, and the dependencies already decide what installs, each through its wheels. `qi` publishes wheels only, no sdist, so a Python without a `qi` wheel fails at `uv sync` for want of one, never by building libqi from source. The libqi wheels go from cp310 to cp315, so no bound comes from `qi` either. CI runs only `.python-version`'s 3.12 ([ci.md](ci.md), open question 1).
 - **Package layout:** `src/` layout — `src/naoqi_bridge/...` — not flat, to avoid accidentally importing an uninstalled package from the repo root.
 - **Dependency/venv management:** `uv`. Dev tooling lives in the `dev` dependency group (`uv sync --dev`), not in runtime `dependencies`.
 - **Runtime dependencies:** `mcp` pinned to `<2` (the server uses the v1 `FastMCP` API, removed in mcp 2.x), `websockets`, and for the camera feeds ([camera.md](camera.md)) `numpy` (the frame's `image` view) and `Pillow` (the WebSocket server's JPEG encoding). Both have wheels on every platform, the fake-only ones included, and are modest (installed: numpy 22 MB, Pillow 13 MB), so they are base dependencies, not an extra; the bridge imports them lazily, where a frame's array or a JPEG is asked for.
@@ -26,7 +26,7 @@ Structure and tooling for the naoqi-bridge project itself: Python version, depen
 
   | Platform | `qi` | Backends |
   |---|---|---|
-  | macOS 11+ arm64, Linux x86_64 (glibc 2.28+), Windows x64 (CPython 3.12 / 3.13) | installed by `uv sync` | `real` and `fake` |
+  | macOS 11+ arm64, Linux x86_64 (glibc 2.28+), Windows x64 (CPython 3.12 or later) | installed by `uv sync` | `real` and `fake` |
   | macOS x86_64, Linux aarch64, Windows arm64 | not installed (no wheel) | `fake` only |
 
   `[tool.uv] environments` lists all five platforms (Windows on any machine), so the lock resolves and `uv sync` works on each; the marker leaves `qi` out where there is no wheel. naoqi-bridge installs even where `qi` doesn't, since the fake backend runs everywhere. `RealNaoqiRobot` still imports `qi` lazily on connect, so `naoqi_bridge` imports everywhere. Where `qi` is absent, the `real` backend raises `RobotConnectionError` explaining that this platform runs the fake only ([robot.md](robot.md)). Declaring `qi` also means `uv sync` keeps it; a hand-installed wheel would be removed by the next sync.

@@ -14,7 +14,7 @@ The same code runs on all three; `backend` in the config is the whole switch ([c
 
 ## Platforms
 
-`qi`, the Naoqi client library, is a compiled wheel from the [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) fork's package index. It exists for CPython 3.12 and 3.13 on:
+`qi`, the Naoqi client library, is a compiled wheel from the [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) fork's package index. It exists for CPython 3.12 and later on:
 
 | Platform | `qi` | Backends |
 |---|---|---|
