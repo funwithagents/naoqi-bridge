@@ -91,7 +91,28 @@ STOP_RETRY_S = 0.5
 # simulated Nao), so the bridge waits up to 4 s.
 STOP_ATTEMPTS = 8
 
-REACTION_TYPES = ("Happy", "Proud", "Laugh", "Sad", "HeadTouched")
+# Each type but HeadTouched is the `animations` package's standing emotions tagged with
+# its name in lower case; the library and its tags are the same on a NAO (2.1, 2.8)
+# and a Pepper (2.5), so every type is on every robot (specs/bridge.md).
+REACTION_TYPES = (
+    "Happy",
+    "Proud",
+    "Laugh",
+    "Sad",
+    "Surprised",
+    "Angry",
+    "Excited",
+    "Bored",
+    "Embarrassed",
+    "Disappointed",
+    "Hey",
+    "Victory",
+    "Exhausted",
+    "Hurt",
+    "Sorry",
+    "Curious",
+    "HeadTouched",
+)
 # Aldebaran's packages that are neither apps nor dances; animationMode is Choregraphe's
 # puppet mode, which ends at once without it (a Pepper's manifest says no user
 # launches it; a NAO's 2.1 manifests don't say).

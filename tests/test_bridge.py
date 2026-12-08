@@ -22,6 +22,7 @@ from naoqi_bridge import (
     RobotInfo,
 )
 from naoqi_bridge.bridge import (
+    REACTION_TYPES,
     JointsState,
     NaoqiBridge,
     PostureState,
@@ -134,7 +135,12 @@ def test_catalog_classifies_the_package_list():
     assert happy == {
         "animations/Stand/Emotions/Positive/Happy_1",
         "animations/Stand/Emotions/Positive/Happy_2",
+        "animations/Stand/Emotions/Positive/Excited_1",  # tagged happy too
     }  # the Sit/ emotion is left out
+    # Every type is reachable, each by its tag.
+    assert all(catalog.reactions[t] for t in REACTION_TYPES)
+    surprised = [b.behavior_name for b in catalog.reactions["Surprised"]]
+    assert surprised == ["animations/Stand/Emotions/Negative/Surprise_1"]
     assert [b.behavior_name for b in catalog.reactions["HeadTouched"]] == [
         "dialog_touch/animations/head_touched"
     ]
@@ -318,7 +324,9 @@ def test_getters_serve_the_robot_catalog_once_started():
 
     before, after, reaction_types = asyncio.run(run())
     assert (before, after) == (0, 4)
-    assert reaction_types == ["Happy", "Proud", "Laugh", "Sad", "HeadTouched"]
+    assert reaction_types == list(REACTION_TYPES)
+    assert reaction_types[:4] == ["Happy", "Proud", "Laugh", "Sad"]
+    assert reaction_types[-1] == "HeadTouched"
 
 
 # --- Verbs --------------------------------------------------------------------
@@ -528,7 +536,7 @@ def test_unknown_catalog_ids_raise_value_error_naming_the_known_ones():
                 bridge.dance("macarena"),
                 bridge.run_app("nope"),
                 bridge.body_action("Wave"),
-                bridge.expressive_reaction("Angry"),
+                bridge.expressive_reaction("Grumpy"),
                 bridge.stop_dance("macarena"),
             ):
                 with pytest.raises(ValueError) as raised:
@@ -541,7 +549,7 @@ def test_unknown_catalog_ids_raise_value_error_naming_the_known_ones():
     assert "follow-me" in app
     assert "UpLArm" in body_action
     assert reaction == (
-        "unknown reaction type 'Angry' (known: Happy, Proud, Laugh, Sad, HeadTouched)"
+        f"unknown reaction type 'Grumpy' (known: {', '.join(REACTION_TYPES)})"
     )
     assert stop == dance
 

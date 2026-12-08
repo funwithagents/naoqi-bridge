@@ -88,7 +88,7 @@ At `start()` the bridge reads the robot's installed packages and classifies them
 | Getter | Returns | What qualifies |
 |---|---|---|
 | `get_dance_behaviors()` | `list[BehaviorInfos]` | a behavior tagged `dance`, or whose description (or, for one a user may launch, its package's) names a dance |
-| `get_expressive_reaction_types()` | `list[str]`: `Happy`, `Proud`, `Laugh`, `Sad`, `HeadTouched` | the `animations` package's standing emotions, by tag; `HeadTouched` from the `dialog_touch` package |
+| `get_expressive_reaction_types()` | `list[str]`: `Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Angry`, `Excited`, `Bored`, `Embarrassed`, `Disappointed`, `Hey`, `Victory`, `Exhausted`, `Hurt`, `Sorry`, `Curious`, `HeadTouched` | the `animations` package's standing emotions, by tag; `HeadTouched` from the `dialog_touch` package |
 | `get_body_action_behaviors()` | `list[BehaviorInfos]`: `UpLArm`, `OpenBothHands`, `LookUp`, … | the `dialog_move_arms`, `dialog_move_hands` and `dialog_move_head` packages |
 | `get_app_behaviors()` | `list[BehaviorInfos]` | a behavior a user may launch (its manifest's `userRequestable`, else the package's root behavior: a Pepper's `seeandlisten/main`), not a background (`solitary`) activity, of a package that isn't a system or dialog package, nor a dance |
 

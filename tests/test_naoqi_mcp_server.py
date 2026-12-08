@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from mcp.types import TextContent
 
+from naoqi_bridge.bridge import REACTION_TYPES
 from naoqi_bridge.fake_robot import FakeNaoqiRobot
 from naoqi_bridge.naoqi_mcp_server import NaoqiMcpServer
 
@@ -135,7 +136,7 @@ def test_list_tools_return_json_the_model_can_feed_back():
     assert len(dances) == 4
     assert set(dances[0]) == {"id", "behavior_name", "localized_name", "description"}
     assert set(dances[0]["localized_name"]) == {"en_US", "fr_FR"}
-    assert reactions == ["Happy", "Proud", "Laugh", "Sad", "HeadTouched"]
+    assert reactions == list(REACTION_TYPES)
     assert len(actions) == 6
 
 

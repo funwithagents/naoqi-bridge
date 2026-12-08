@@ -70,7 +70,7 @@ uv run python first_app.py
 It prints:
 
 ```
-['Happy', 'Proud', 'Laugh', 'Sad', 'HeadTouched']
+['Happy', 'Proud', 'Laugh', 'Sad', 'Surprised', 'Angry', 'Excited', 'Bored', 'Embarrassed', 'Disappointed', 'Hey', 'Victory', 'Exhausted', 'Hurt', 'Sorry', 'Curious', 'HeadTouched']
 Crouch
 26 joints, HeadYaw at 0.00 rad
 2720 bytes of microphone audio at 16000 Hz
