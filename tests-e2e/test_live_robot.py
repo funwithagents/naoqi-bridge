@@ -5,8 +5,10 @@ connects, reads which robot it is and the catalog, and blinks the eyes.
 """
 
 import asyncio
+import logging
 
 import pytest
+from support import naoqi
 
 from naoqi_bridge import NaoqiBridge, NotSupportedError, RobotInfo
 from naoqi_bridge.testing import LiveTarget, live_config
@@ -48,3 +50,30 @@ def test_the_robot_says_which_it_is_and_a_posture_it_lacks_is_refused(
         assert "Sit" in info.postures and refused is None
     else:  # a Pepper
         assert refused is not None and "a Pepper has no Sit posture" in refused
+
+
+def test_objects_from_the_robot_are_read(caplog: pytest.LogCaptureFixture):
+    """An object NAOqi returns (an ALMemory subscriber) is read and its signal delivers,
+    on every target: the client accepts the metaobject cache a Pepper's NAOqi 2.5 sends
+    objects with whatever the client declines (specs/robot.md "Objects from the
+    robot"), and the bridge follows ALMemory through subscribers, never the fallback."""
+    caplog.set_level(logging.WARNING, logger="naoqi_bridge.real_robot")
+
+    async def run() -> list[object]:
+        async with NaoqiBridge(live_config()) as bridge:
+            memory = naoqi(bridge, "ALMemory")
+            subscriber = memory.subscriber("NaoqiBridgeLive/Object")  # type: ignore[attr-defined]
+            received: list[object] = []
+            link = subscriber.signal.connect(received.append)
+            try:
+                memory.raiseEvent("NaoqiBridgeLive/Object", 42)  # type: ignore[attr-defined]
+                for _ in range(40):
+                    if received:
+                        break
+                    await asyncio.sleep(0.05)
+            finally:
+                subscriber.signal.disconnect(link)
+            return received
+
+    assert asyncio.run(run()) == [42]
+    assert not [r for r in caplog.records if "subscriber objects" in r.getMessage()]
