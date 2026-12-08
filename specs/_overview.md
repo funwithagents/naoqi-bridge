@@ -22,7 +22,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Perception from Naoqi's own modules: the faces in view, the people present, the person awareness follows | A client's own perception feeding the same observables (open questions below) |
 | An MCP server and a WebSocket server over the bridge | Authentication, multi-client arbitration (the WebSocket server takes one client at a time) |
 | `real` (Naoqi over `qi`), `sim` (naoqi-sim, started or borrowed) and `fake` (offline) backends | Simulating Naoqi itself: naoqi-sim does, the bridge only starts, borrows and stops it |
-| A Nao v5 on Naoqi 2.1.4.13, the verified robot; simulated robots on Naoqi 2.1 and 2.8 (a Nao) and 2.5 (a Pepper), in CI. Which robot it drives is read from the robot (`bridge.robot_info`), never configured | A Pepper's wheels and tablet; Nao v6 and real Peppers are expected to need adjustments inside `RealNaoqiRobot` only ([robot.md](robot.md)) |
+| A Nao v5 on Naoqi 2.1.4.13 and a Pepper 1.8a on Naoqi 2.5.10.7, the verified robots; simulated robots on Naoqi 2.1 and 2.8 (a Nao) and 2.5 (a Pepper), in CI. Which robot it drives is read from the robot (`bridge.robot_info`), never configured | A Pepper's wheels and tablet; a Nao v6 is expected to need adjustments inside `RealNaoqiRobot` only ([robot.md](robot.md)) |
 
 ## Architecture
 
@@ -77,7 +77,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | --- | --- |
 | Config and server configs, `--config` CLIs, example files | Built and tested ([config.md](config.md)) |
 | Robot seam, `real` and `fake` backends | Built and tested; `real` verified live on Naoqi 2.1.4.13 / Nao v5 only ([robot.md](robot.md)) |
-| A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `start()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`; no real Pepper yet ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
+| A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `start()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`. A real Pepper 1.8a passes the live tier (Dec 8, 2026) since its session listens for the robot's calls and falls back to ALMemory events, and the catalog reads a Pepper's dances, apps and hand and head actions ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
