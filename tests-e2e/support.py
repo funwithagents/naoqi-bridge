@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
 
@@ -41,8 +42,40 @@ def first_body_action(bridge: NaoqiBridge) -> str:
     return bridge.get_body_action_behaviors()[0].id
 
 
-def first_app(bridge: NaoqiBridge) -> str:
-    return bridge.get_app_behaviors()[0].id
+@dataclass(frozen=True)
+class LastingApp:
+    id: str
+    # How long NAOqi's own stopBehavior took on it: an app's stop runs its own code
+    # (a 2.1 sim's presentation takes 4.8 s, follow-me 0.9 s), which no bridge shortens.
+    naoqi_stop_s: float
+
+
+async def lasting_app(bridge: NaoqiBridge, hold_s: float = 1.5) -> LastingApp:
+    """The first app that is still playing ``hold_s`` s after it starts, stopped again
+    before it's returned, with how long NAOqi took to stop it. An app ends by itself
+    when its situation is missing (a sim's follow-me may wait for a hand, then quit), so
+    the first one listed may not last long enough to be stopped; with none that does,
+    the test skips, naming the apps tried."""
+    manager = naoqi(bridge, "ALBehaviorManager")
+    tried: list[str] = []
+    for app in bridge.get_app_behaviors():
+        name = app.behavior_name
+        tried.append(app.id)
+        await asyncio.to_thread(manager.startBehavior, name)  # pyright: ignore[reportAttributeAccessIssue]
+        try:
+            await wait_until(lambda n=name: behavior_running(bridge, n), timeout=5.0)
+        except TimeoutError:
+            continue
+        await asyncio.sleep(hold_s)
+        lasted = behavior_running(bridge, name)
+        started = time.monotonic()
+        await asyncio.to_thread(manager.stopBehavior, name)  # pyright: ignore[reportAttributeAccessIssue]
+        await wait_until(lambda n=name: not behavior_running(bridge, n))
+        if lasted:
+            return LastingApp(app.id, time.monotonic() - started)
+    pytest.skip(
+        f"no app keeps playing {hold_s:g} s on this target (tried {', '.join(tried)})"
+    )
 
 
 def dance_behavior(bridge: NaoqiBridge, dance_id: str) -> str:
