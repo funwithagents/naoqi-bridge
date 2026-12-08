@@ -287,12 +287,13 @@ def test_the_pull_never_exceeds_the_configured_rate():
 def test_a_read_slower_than_the_period_is_followed_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A link slower than the rate (a Pepper's Wi-Fi): reads of 1.5 periods run back to
-    back, 1.5 periods apart, not every other tick (2 periods), and never closer than one."""
+    """A link slower than the rate (a Pepper's Wi-Fi): reads just over a period run back
+    to back, not every other tick (2 periods apart), and never closer than one period.
+    A 0.2 s period keeps the two apart on a slow runner, whose overhead is ~50 ms."""
     config = NaoqiBridgeConfig(
         streams=StreamSettings(
             cameras=CameraStreams(
-                top=CameraStream(enabled=True, resolution="qqvga", fps=10)
+                top=CameraStream(enabled=True, resolution="qqvga", fps=5)
             )
         )
     )
@@ -306,17 +307,17 @@ def test_a_read_slower_than_the_period_is_followed_at_once(
 
             def slow_read(camera: str) -> CameraRead | None:
                 starts.append(time.monotonic())
-                time.sleep(0.15)
+                time.sleep(0.21)
                 return read(camera)  # type: ignore[arg-type]
 
             monkeypatch.setattr(robot, "read_camera", slow_read)
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(2.0)
 
     asyncio.run(run())
     gaps = [b - a for a, b in itertools.pairwise(starts[1:])]
     assert len(gaps) >= 4
-    assert min(gaps) >= 0.1
-    assert statistics.median(gaps) < 0.18
+    assert min(gaps) >= 0.2
+    assert statistics.median(gaps) < 0.33  # skipping a tick would make it 0.4
 
 
 def test_a_frame_carries_its_pixels_pose_and_field_of_view():
