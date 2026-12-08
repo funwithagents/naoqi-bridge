@@ -25,21 +25,21 @@ The sim also needs Docker (Docker Desktop on macOS and Windows). The viewer and 
 
 ## The matrix
 
-What each target offers the bridge. The sim columns are a headless sim with naoqi-sim's `fake` audio input and a rendered top camera, which is what the bridge's live tier runs on; a sim you start yourself holds what its config gives it ([../guides/simulator.md](../guides/simulator.md)). The robot columns are a stock Nao with Aldebaran's packages installed.
+What each target offers the bridge. The sim columns are a headless sim with naoqi-sim's `fake` audio input and a rendered top camera, which is what the bridge's live tier runs on; a sim you start yourself holds what its config gives it ([../guides/simulator.md](../guides/simulator.md)). The robot columns are a stock Nao or Pepper with Aldebaran's packages installed.
 
-| | `fake` | sim, NAOqi 2.1 | sim, NAOqi 2.5 (a Pepper) | sim, NAOqi 2.8 | Nao v5, NAOqi 2.1.4.13 | Nao v6, NAOqi 2.8 |
-|---|---|---|---|---|---|---|
-| Speech, language, eyes, breathing, basic awareness | recorded | as on a robot; speech through naoqi-sim's engine | same | same | ✅ | expected |
-| Motors, stand, sit, rest | recorded; a posture move takes 2 s | ✅ | ✅ stand and rest; **no Sit**: `sit_down` raises `NotSupportedError`. `wake_up` stands it up (16 s), a reached Stand reads `StandInit` | ✅; **Sit goes through Crouch**, 15 to 25 s, because the 2.8 desktop suite has no inertial sensor | ✅; `rest` from Sit stays seated | expected |
-| Dances, apps, body actions | a fixed catalog | ❌ the sim has the `animations` package only | ❌ | ❌ | ✅ the robot's packages (9 dances, 8 apps, 6 body actions on the tested robot) | the robot's packages |
-| Expressive reactions | `Happy`, `Proud`, `Laugh`, `Sad`, `HeadTouched` | from `animations`: no `HeadTouched` | same | same | ✅ | expected |
-| Touch | simulated in tests (`bridge.robot.touch(...)`) | ❌ not built in naoqi-sim yet | ❌ | ❌ | ✅ | expected |
-| Posture | the posture it is in | ✅ Naoqi's; Crouch is in the `Standing` family | ✅; its postures are all `Standing` | ✅; Crouch is in `Crouching` | ✅ | expected |
-| Joints | all 26, at the angles of its posture | ✅ NAOqi's own body model | ✅ 20: 17 joints and 3 wheels | ✅ | ✅ | expected |
-| Microphone | silence, 1360-sample chunks | ✅ naoqi-sim's `fake` source, or your microphone (`audio_input.source: "mic"`) | ✅ | ✅ | ✅ 1365-sample chunks (85 ms) on every channel | expected |
-| Cameras | a test pattern, both cameras | the top camera, rendered from the sim's scene (or your webcam) | the top camera, rendered; 1.17 m up when it stands, looking at the floor at rest | the top camera, rendered (or your webcam) | ✅ both, with the Nao v5 field of view | expected |
-| Viewer | ❌ nothing to mirror (skipped with a warning) | ✅ | a Pepper, drawn by naoqi-viewer; the bridge's viewer test needs a display and hasn't run on it | ✅ | ✅ | expected |
-| Validated | CI, the fast tier on Linux, macOS and Windows | CI, the live tier | CI, the live tier | CI, the live tier | every live test, run by the author on 2026-10-16 ([analysis](../../analysis/202610161840_not-yet-tested-on-a-robot.md)) | **untested**: the author has no Nao v6. The code paths are the 2.1 ones plus what the 2.8 sim needed; a report of what works and what doesn't is the most useful thing you can send |
+| | `fake` | sim, NAOqi 2.1 | sim, NAOqi 2.5 (a Pepper) | sim, NAOqi 2.8 | Nao v5, NAOqi 2.1.4.13 | Pepper 1.8a, NAOqi 2.5.10.7 | Nao v6, NAOqi 2.8 |
+|---|---|---|---|---|---|---|---|
+| Speech, language, eyes, breathing, basic awareness | recorded | as on a robot; speech through naoqi-sim's engine | same | same | ✅ | ✅ | expected |
+| Motors, stand, sit, rest | recorded; a posture move takes 2 s | ✅ | ✅ stand and rest; **no Sit**: `sit_down` raises `NotSupportedError`. `wake_up` stands it up (16 s), a reached Stand reads `StandInit` | ✅; **Sit goes through Crouch**, 15 to 25 s, because the 2.8 desktop suite has no inertial sensor | ✅; `rest` from Sit stays seated | ✅ stand and rest; **no Sit**, as on the sim | expected |
+| Dances, apps, body actions | a fixed catalog | ❌ the sim has the `animations` package only | ❌ | ❌ | ✅ the robot's packages (9 dances, 8 apps, 6 body actions on the tested robot) | ✅ the robot's packages (27 dances, 10 apps, 20 body actions on the tested robot) | the robot's packages |
+| Expressive reactions | all 17 types | from `animations`: all but `HeadTouched` | same | same | ✅ | ✅ | expected |
+| Touch | simulated in tests (`bridge.robot.touch(...)`) | ❌ not built in naoqi-sim yet | ❌ | ❌ | ✅ | ✅ (not pressed by a test: the interactive test wasn't run) | expected |
+| Posture | the posture it is in | ✅ Naoqi's; Crouch is in the `Standing` family | ✅; its postures are all `Standing` | ✅; Crouch is in `Crouching` | ✅ | ✅ | expected |
+| Joints | all 26, at the angles of its posture | ✅ NAOqi's own body model | ✅ 20: 17 joints and 3 wheels | ✅ | ✅ | ✅ 20, as on the sim | expected |
+| Microphone | silence, 1360-sample chunks | ✅ naoqi-sim's `fake` source, or your microphone (`audio_input.source: "mic"`) | ✅ | ✅ | ✅ 1365-sample chunks (85 ms) on every channel | ✅ 1365-sample chunks | expected |
+| Cameras | a test pattern, both cameras | the top camera, rendered from the sim's scene (or your webcam) | the top camera, rendered; 1.17 m up when it stands, looking at the floor at rest | the top camera, rendered (or your webcam) | ✅ both, with the Nao v5 field of view | ✅ the top camera, 6 to 9 fps at QVGA over Wi-Fi | expected |
+| Viewer | ❌ nothing to mirror (skipped with a warning) | ✅ | a Pepper, drawn by naoqi-viewer; the bridge's viewer test needs a display and hasn't run on it | ✅ | ✅ | not run | expected |
+| Validated | CI, the fast tier on Linux, macOS and Windows | CI, the live tier | CI, the live tier | CI, the live tier | every live test, run by the author on 2026-10-16 ([analysis](../../analysis/202610161840_not-yet-tested-on-a-robot.md)) | the live tier with motion, run by the author on 2026-12-08: 29 passed, 11 skipped (no Sit, no face props or injected audio, no display, no one at the robot) | **untested**: the author has no Nao v6. The code paths are the 2.1 ones plus what the 2.8 sim needed; a report of what works and what doesn't is the most useful thing you can send |
 
 Read a ❌ as "the live tests that need it skip": a test gates on the capability it needs, never on the target ([../guides/testing.md](../guides/testing.md)).
 
@@ -59,4 +59,4 @@ The bridge runs the same code on NAOqi 2.1, 2.5 and 2.8, with two version-specif
 
 ## A Pepper
 
-The bridge runs a Pepper with the same code: it reads which robot it drives at `start()` (`bridge.robot_info`), and the one thing it does with that is to refuse a posture the robot lacks, by name (`sit_down` raises `NotSupportedError`). What else differs is the robot's own, and shows through: `wake_up` stands it up, a reached Stand reads `StandInit`, the joints include its three wheels, its camera is at a person's height. The live tier passes on naoqi-sim's Pepper (NAOqi 2.5.10.7) in CI. A real Pepper hasn't been tried, and its wheels (`moveTo`) and tablet have no verb: a report from a Pepper owner is welcome.
+The bridge runs a Pepper with the same code: it reads which robot it drives at `start()` (`bridge.robot_info`), and the one thing it does with that is to refuse a posture the robot lacks, by name (`sit_down` raises `NotSupportedError`). What else differs is the robot's own, and shows through: `wake_up` stands it up, a reached Stand reads `StandInit`, the joints include its three wheels, its camera is at a person's height. The live tier passes on naoqi-sim's Pepper (NAOqi 2.5.10.7) in CI, and on a real Pepper 1.8a on the same NAOqi. Its catalog holds its dances (27 on a stock Pepper), its apps, its hand and head actions besides the arm ones, and the same reactions as a NAO. Over Wi-Fi a QVGA camera gives 6 to 9 frames a second. Its wheels (`moveTo`), its tablet and its Daps (handshakes, high-fives) have no verb.
