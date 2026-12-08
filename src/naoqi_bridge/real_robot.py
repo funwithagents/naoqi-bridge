@@ -16,7 +16,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
-from .config import AudioChannel, CameraResolution
+from .config import AudioChannel, CameraResolution, DepthCameraResolution
 from .robot import (
     AUDIO_CHANNEL_CODES,
     AUDIO_SAMPLE_RATE,
@@ -27,6 +27,10 @@ from .robot import (
     CAMERA_NAMES,
     CAMERA_RESOLUTION_CODES,
     CAMERA_SUBSCRIBER_NAMES,
+    DEPTH_CAMERA_INDEX,
+    DEPTH_CAMERA_NAME,
+    DEPTH_CAMERA_SUBSCRIBER_NAME,
+    DEPTH_COLORSPACE,
     FACES_KEY,
     FRAME_ROBOT,
     PEOPLE_KEYS,
@@ -40,6 +44,7 @@ from .robot import (
     AwarenessRead,
     Camera,
     CameraRead,
+    DepthCameraRead,
     FacesCallback,
     PeopleCallback,
     PersonRead,
@@ -173,6 +178,7 @@ class RealNaoqiRobot:
         self._audio_service_id: Any = None
         # The ALVideoDevice handle of each subscribed camera.
         self._camera_handles: dict[Camera, str] = {}
+        self._depth_camera_handle: str | None = None
         # ALMemory subscriptions, per perception service (and "awareness"), and the
         # extractors the bridge subscribed to (specs/perception.md "The seam").
         self._perception_links: dict[str, list[_Watch]] = {}
@@ -237,6 +243,11 @@ class RealNaoqiRobot:
                     self.unsubscribe_camera(camera)
                 except Exception:
                     logger.exception("Unsubscribing the %s camera failed", camera)
+            if self._depth_camera_handle is not None:
+                try:
+                    self.unsubscribe_depth_camera()
+                except Exception:
+                    logger.exception("Unsubscribing the depth camera failed")
             for service in list(self._extractors):
                 try:
                     self._unsubscribe_extractor(service)
@@ -262,6 +273,7 @@ class RealNaoqiRobot:
         self._memory_events_name = ""
         self._audio_service_id = None
         self._camera_handles.clear()
+        self._depth_camera_handle = None
         self._perception_links.clear()
         self._extractors.clear()
 
@@ -470,54 +482,131 @@ class RealNaoqiRobot:
         self._connected_session().unregisterService(self._audio_service_id)
         self._audio_service_id = None
 
-    def subscribe_camera(
-        self, camera: Camera, resolution: CameraResolution, fps: int
-    ) -> None:
+    def _subscribe_video(
+        self,
+        name: str,
+        index: int,
+        resolution: CameraResolution,
+        colorspace: int,
+        fps: int,
+    ) -> str:
+        """Subscribe ``name`` to camera ``index``, after giving back the handles a bridge
+        that died without unsubscribing left behind: Naoqi keeps them until a reboot and
+        allows seven per name. An unknown one answers False."""
         video = self._service("ALVideoDevice")
-        name = CAMERA_SUBSCRIBER_NAMES[camera]
-        # Handles a bridge that died without unsubscribing left behind: Naoqi keeps
-        # them until a reboot and allows seven per name. An unknown one answers False.
         for n in range(CAMERA_HANDLES_PER_NAME):
             video.unsubscribe(f"{name}_{n}")
         handle = video.subscribeCamera(
-            name,
-            CAMERA_INDEXES[camera],
-            CAMERA_RESOLUTION_CODES[resolution],
-            CAMERA_COLORSPACE_YUV422,
-            fps,
+            name, index, CAMERA_RESOLUTION_CODES[resolution], colorspace, fps
         )
         if not handle:
             raise RuntimeError(f"ALVideoDevice refused to subscribe {name}")
-        self._camera_handles[camera] = str(handle)
+        return str(handle)
 
-    def read_camera(self, camera: Camera) -> CameraRead | None:
+    def _pull_image(
+        self, handle: str, frame_name: str
+    ) -> tuple[list[Any], tuple[float, ...]] | None:
+        """The newest image of ``handle`` and the camera's pose in FRAME_ROBOT, read
+        right after it; ``None`` when Naoqi returned no image."""
         video = self._service("ALVideoDevice")
-        handle = self._camera_handles.get(camera)
-        if handle is None:
-            raise RuntimeError(f"the {camera} camera is not subscribed")
         image = video.getImageRemote(handle)
         transform = self._service("ALMotion").getTransform(
-            CAMERA_NAMES[camera], FRAME_ROBOT, True
+            frame_name, FRAME_ROBOT, True
         )
         video.releaseImage(handle)
         if not image:
             return None
+        return list(image), tuple(float(x) for x in transform)
+
+    def subscribe_camera(
+        self, camera: Camera, resolution: CameraResolution, fps: int
+    ) -> None:
+        self._camera_handles[camera] = self._subscribe_video(
+            CAMERA_SUBSCRIBER_NAMES[camera],
+            CAMERA_INDEXES[camera],
+            resolution,
+            CAMERA_COLORSPACE_YUV422,
+            fps,
+        )
+
+    def read_camera(self, camera: Camera) -> CameraRead | None:
+        self._connected_session()  # not connected is said first
+        handle = self._camera_handles.get(camera)
+        if handle is None:
+            raise RuntimeError(f"the {camera} camera is not subscribed")
+        pulled = self._pull_image(handle, CAMERA_NAMES[camera])
+        if pulled is None:
+            return None
+        image, transform = pulled
         width, height = int(image[0]), int(image[1])
-        ts_s, ts_us, buffer = image[4], image[5], image[6]
-        left, top, right, bottom = (float(a) for a in image[8:12])
         return CameraRead(
             width=width,
             height=height,
-            data=yuv422_to_bgr(bytes(buffer), width, height),
-            naoqi_ts=ts_s + ts_us / 1e6,
-            fov=(left - right, top - bottom),
-            transform=tuple(float(x) for x in transform),
+            data=yuv422_to_bgr(bytes(image[6]), width, height),
+            naoqi_ts=_image_ts(image),
+            fov=_image_fov(image),
+            transform=transform,
         )
 
     def unsubscribe_camera(self, camera: Camera) -> None:
         handle = self._camera_handles.pop(camera, None)
         if handle is not None:
             self._service("ALVideoDevice").unsubscribe(handle)
+
+    # region The depth camera (specs/depth_camera.md "The seam")
+
+    def has_depth_camera(self) -> bool:
+        return bool(self._service("ALVideoDevice").hasDepthCamera())
+
+    def subscribe_depth_camera(
+        self, resolution: DepthCameraResolution, fps: int
+    ) -> None:
+        self._depth_camera_handle = self._subscribe_video(
+            DEPTH_CAMERA_SUBSCRIBER_NAME,
+            DEPTH_CAMERA_INDEX,
+            resolution,
+            DEPTH_COLORSPACE,
+            fps,
+        )
+
+    def read_depth_camera(self) -> DepthCameraRead | None:
+        self._connected_session()  # not connected is said first
+        handle = self._depth_camera_handle
+        if handle is None:
+            raise RuntimeError("the depth camera is not subscribed")
+        pulled = self._pull_image(handle, DEPTH_CAMERA_NAME)
+        if pulled is None:
+            return None
+        image, transform = pulled
+        width, height, colorspace = int(image[0]), int(image[1]), int(image[3])
+        data = bytes(image[6])
+        # Naoqi substitutes silently (another colorspace, a smaller size): only the
+        # image says what it is.
+        if colorspace != DEPTH_COLORSPACE:
+            raise ValueError(
+                f"the depth camera served colorspace {colorspace}, "
+                f"not depth ({DEPTH_COLORSPACE})"
+            )
+        if len(data) != width * height * 2:
+            raise ValueError(
+                f"a {width}x{height} depth image has {width * height * 2} bytes, "
+                f"got {len(data)}"
+            )
+        return DepthCameraRead(
+            width=width,
+            height=height,
+            data=data,
+            naoqi_ts=_image_ts(image),
+            fov=_image_fov(image),
+            transform=transform,
+        )
+
+    def unsubscribe_depth_camera(self) -> None:
+        handle, self._depth_camera_handle = self._depth_camera_handle, None
+        if handle is not None:
+            self._service("ALVideoDevice").unsubscribe(handle)
+
+    # endregion
 
     # region Perception (specs/perception.md "The seam")
 
@@ -639,6 +728,17 @@ def _person(person_id: int, row: dict[str, Any]) -> PersonRead | None:
         )
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _image_ts(image: list[Any]) -> float:
+    """An ALVideoDevice image's capture time: its seconds and microseconds."""
+    return image[4] + image[5] / 1e6
+
+
+def _image_fov(image: list[Any]) -> tuple[float, float]:
+    """An ALVideoDevice image's field of view: (left - right, top - bottom) angles."""
+    left, top, right, bottom = (float(a) for a in image[8:12])
+    return (left - right, top - bottom)
 
 
 def yuv422_to_bgr(data: bytes, width: int, height: int) -> bytes:

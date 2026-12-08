@@ -35,7 +35,8 @@ It covers the **backend**, the **robot connection**, the **sim** a `sim` backend
     "cameras": {
       "top": { "enabled": false, "resolution": "qvga", "fps": 10 },
       "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
-    }
+    },
+    "depth_camera": { "enabled": false, "resolution": "qqvga", "fps": 10 }
   },
   "perception": {
     "faces": { "enabled": false },
@@ -77,6 +78,7 @@ class StreamSettings:
     joints: JointsStream = field(default_factory=JointsStream)  # enabled: bool = False, period_s: float = 0.2
     audio: AudioStream = field(default_factory=AudioStream)     # enabled: bool = False, channel: "front" | "rear" | "left" | "right" = "front"
     cameras: CameraStreams = field(default_factory=CameraStreams)  # top / bottom: CameraStream(enabled=False, resolution="qvga", fps=10) — camera.md
+    depth_camera: DepthCameraStream = field(default_factory=DepthCameraStream)  # enabled=False, resolution: "qqvga" | "qvga" = "qqvga", fps=10 — depth_camera.md
 
 @dataclass
 class PerceptionSettings:
@@ -120,7 +122,7 @@ Specified in [viewer.md](viewer.md) ("Config: the `viewer` block"). In short: `e
 - Every config class has the same three constructors: `from_dict(data)`, `from_json(text)` (parses, then calls `from_dict`), and `from_json_file(path)` (reads, then calls `from_json`; an invalid-JSON error names the path). All three share one validation path.
 - Errors raise `ConfigError(ValueError)`, with a message that names the offending key path (e.g. `streams.joints.period_s`). A block's own checks raise `ConfigError(message, key=<field>)`, and each enclosing loader prefixes `key` with its own path; the message is never parsed to find the key.
 - **Unknown keys are errors**, so a typo fails when the config loads.
-- **Type and range checks:** `backend` ∈ `{"real", "fake", "sim"}`; `sim.spawn` ∈ `{"never", "auto", "always"}`; `robot.port` is a positive integer; `connect_timeout_s` and `period_s` are positive, finite numbers; `channel` is one of the four values; a camera's `resolution` is one of `qqvga` / `qvga` / `vga` / `4vga` and its `fps` an integer from 1 to 30 ([camera.md](camera.md)).
+- **Type and range checks:** `backend` ∈ `{"real", "fake", "sim"}`; `sim.spawn` ∈ `{"never", "auto", "always"}`; `robot.port` is a positive integer; `connect_timeout_s` and `period_s` are positive, finite numbers; `channel` is one of the four values; a camera's `resolution` is one of `qqvga` / `qvga` / `vga` / `4vga` and its `fps` an integer from 1 to 30 ([camera.md](camera.md)); the depth camera's `resolution` is `qqvga` or `qvga` only, since the sensor serves 80×60 for more, and its `fps` is checked the same way ([depth_camera.md](depth_camera.md)).
 - **`robot.connect_tries` is gone.** The connection makes one attempt since libqi 3.1.8 ([robot.md](robot.md)), so a config that still sets it fails as an unknown key.
 - **`real` needs `robot.ip`.** An empty IP is a `ConfigError` when the config loads.
 - **On `fake`, `robot` is validated but not applied.** A config written for the robot runs offline by changing `backend` alone.
@@ -137,11 +139,12 @@ The callbacks (`on_touch`, `on_joints`, `on_audio`) are **removed**. The config 
 | joints | `streams.joints.enabled`, `period_s` | `bridge.joints: Observable[JointsState | None]`, with `JointsState(names, angles, ts)` | `Observable[T]` (`observable.py`, specified in `observable.md`): `value`, `changes()` latest-wins, `wait_for` |
 | audio | `streams.audio.enabled`, `channel` | `bridge.audio_input(preroll_s=0.0)` and `bridge.mic` | [microphone.md](microphone.md): one feed, a ring, any number of subscribers |
 | cameras | `streams.cameras.top` / `.bottom`: `enabled`, `resolution`, `fps` | `bridge.cameras["top"]` / `["bottom"]`: `latest()`, `frames()`, `wait_for` | [camera.md](camera.md): one feed per camera, pulled at `fps`, the newest frame with the camera's pose on an `Observable` |
+| depth camera | `streams.depth_camera`: `enabled`, `resolution`, `fps` | `bridge.depth_camera`: `latest()`, `frames()`, `wait_for` | [depth_camera.md](depth_camera.md): the colour feeds' pull, `DepthFrame`s in millimetres; a robot without one fails `start()` with `NotSupportedError` |
 | perception | `perception.faces.enabled`, `perception.people.enabled`; `bridge.awareness`: none, always on; awareness itself started by `awareness.enabled` ([awareness.md](awareness.md)) | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
 
 - **Posture has no switch either**, for the same reason: two `ALMemory` subscribers on Naoqi's posture events and a read at `start()` ([bridge.md](bridge.md), "Posture").
 - **Touch has no switch.** It is three `ALMemory` subscribers that fire only when a sensor changes: no task, no bandwidth, nothing to save by leaving it off. `start()` subscribes it on every backend, so `on_touch` emits without configuration, and a handler that never fires means the sensor wasn't pressed, not a forgotten flag. `streams.touch` is an unknown key, so a config from before this rule fails at load, naming it.
-- **Using a disabled stream's API raises `BridgeError`** at the call: joints, audio, cameras.
+- **Using a disabled stream's API raises `BridgeError`** at the call: joints, audio, cameras, the depth camera.
 - **Perception is a block of its own, `perception`**, not part of `streams`: its switches also have verbs (`set_face_detection`, `set_people_perception`), and each one starts processing on the robot rather than reading what Naoqi already produces. Its observables never raise: switched off, they report `active=False` ([perception.md](perception.md) "Config").
 - Because nothing is a callback any more, a server's config can't contradict its code. The MCP server just leaves streams disabled.
 

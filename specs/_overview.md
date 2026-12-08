@@ -18,7 +18,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | --- | --- |
 | Intent-level verbs over Naoqi: speech, motors and postures, eyes, breathing, basic awareness, installed behaviors | Exposing Naoqi's full API; a raw service escape hatch beyond `bridge.robot` |
 | A catalog of what's installed (dances, expressive reactions, body actions, apps), classified from the robot's package list | Installing or managing packages on the robot |
-| Robot streams: touch events, joint angles, microphone audio, camera frames with the camera's pose | Speech recognition, gaze from a pixel (open questions below) |
+| Robot streams: touch events, joint angles, microphone audio, camera frames with the camera's pose, a Pepper 1.8a's depth frames | Speech recognition, gaze from a pixel (open questions below) |
 | Perception from Naoqi's own modules: the faces in view, the people present, the person awareness follows | A client's own perception feeding the same observables (open questions below) |
 | An MCP server and a WebSocket server over the bridge | Authentication, multi-client arbitration (the WebSocket server takes one client at a time) |
 | `real` (Naoqi over `qi`), `sim` (naoqi-sim, started or borrowed) and `fake` (offline) backends | Simulating Naoqi itself: naoqi-sim does, the bridge only starts, borrows and stops it |
@@ -35,7 +35,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
   └───────┬────────┘             └─────────┬────────────┘                     │
           └──────────────────┬─────────────┴──────────────────────────────────┘
                      ┌───────▼────────┐   built from NaoqiBridgeConfig
-                     │  NaoqiBridge   │   verbs · catalog · on_touch · posture · joints · mic · cameras · perception
+                     │  NaoqiBridge   │   verbs · catalog · on_touch · posture · joints · mic · cameras · depth_camera · perception
                      └──┬─────────┬───┘
      sim backend:       │         │ NaoqiRobot Protocol (blocking calls, run off the loop)
      start or borrow ┌──▼──────┐  └───────┬──────────────────┬──────────────────┐
@@ -60,6 +60,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Observable | `observable.py` | `Observable[T]`: readable and subscribable latest-wins state (`bridge.joints`) | [observable.md](observable.md) |
 | Mic feed | `microphone.py` | `MicFeed`: one subscription to Naoqi's pushed audio, a 200-chunk ring, any number of `audio_input()` subscribers | [microphone.md](microphone.md) |
 | Camera feeds | `camera.py` | `CameraFeed` per camera (top, bottom): one `ALVideoDevice` subscription in YUV422 pulled at `fps`, the newest `CameraFrame` (BGR, the camera's pose in FRAME_ROBOT) on an `Observable`; `latest()`, `frames()` | [camera.md](camera.md) |
+| Depth camera | `camera.py` | `DepthCameraFeed`: a Pepper 1.8a's depth sensor through the same pulled feed, `DepthFrame`s of `uint16` millimetres with the sensor's pose; refused at `start()` on a robot without one | [depth_camera.md](depth_camera.md) |
 | Perception | `perception.py` | `Perception`: `bridge.faces`, `bridge.people`, fed by Naoqi's `ALFaceDetection` and `ALPeoplePerception`; the perception verbs | [perception.md](perception.md) |
 | Awareness | `awareness.py` | `Awareness`: `bridge.awareness`, fed by Naoqi's `ALBasicAwareness`, the engagement ending when the person engaged leaves or awareness moves on; the awareness verbs | [awareness.md](awareness.md) |
 | MCP server | `naoqi_mcp_server.py` | `NaoqiMcpServer`: verbs as MCP tools returning status strings; behaviors return once started; stdout reserved for JSON-RPC | [naoqi-mcp-server.md](naoqi-mcp-server.md) |
@@ -81,6 +82,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
+| Depth camera (`bridge.depth_camera`, the `DepthFrame` message) | Built and tested on the fake and a stub `qi`; measured on a real Pepper 1.8a (Dec 8, 2026); its live test needs a Pepper 1.8a, as no sim feeds depth ([depth_camera.md](depth_camera.md)) |
 | Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; on a Nao (NAOqi 2.1.4.13) in guided sessions with a person, whose measurements the specs record, not by the live tier, whose perception tests need face props ([perception.md](perception.md), [awareness.md](awareness.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
@@ -108,7 +110,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 
 ## Configuration
 
-One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `sim`), `robot` (`ip`, `port`, `connect_timeout_s`), `streams` (`joints`, `audio`, `cameras.top` / `cameras.bottom`, all off by default; touch and posture have no switch and are always on) and `sim` (`spawn`: `auto` by default, `never` or `always`; `config`: a naoqi-sim config as it is) and `viewer` (`enabled`; `config`: a naoqi-viewer config, minus what the bridge sets). Unknown keys, bad types and a `real` backend without an IP fail at load with a `ConfigError` naming the key path. Each server wraps it as `{"bridge": …, "server": …}`, and its CLI takes `--config FILE` only (exit 2 on a bad config, 1 on an unreachable robot or an unavailable sim). Ready-made files live in `examples/configs/`. Details: [config.md](config.md).
+One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `sim`), `robot` (`ip`, `port`, `connect_timeout_s`), `streams` (`joints`, `audio`, `cameras.top` / `cameras.bottom`, `depth_camera`, all off by default; touch and posture have no switch and are always on) and `sim` (`spawn`: `auto` by default, `never` or `always`; `config`: a naoqi-sim config as it is) and `viewer` (`enabled`; `config`: a naoqi-viewer config, minus what the bridge sets). Unknown keys, bad types and a `real` backend without an IP fail at load with a `ConfigError` naming the key path. Each server wraps it as `{"bridge": …, "server": …}`, and its CLI takes `--config FILE` only (exit 2 on a bad config, 1 on an unreachable robot or an unavailable sim). Ready-made files live in `examples/configs/`. Details: [config.md](config.md).
 
 ## Packaging and platforms
 
@@ -146,5 +148,6 @@ Collected from the concept specs, which own them.
 - **CI coverage** ([ci.md](ci.md)): a later Python (3.13, 3.14) entry, deferred until a regression shows the need.
 - **Posture** ([bridge.md](bridge.md)): sending it to the servers' clients (a WebSocket `Posture` message, an MCP tool); returning to the previous posture after a cancelled move, pending a robot check of where a mid-move stop leaves it.
 - **Camera feeds** ([camera.md](camera.md)): the camera's transform at capture time rather than at the pull; a `look_at` verb from a pixel; the bottom camera on a sim (naoqi-sim feeds the top one only); compressing frames on the robot for Wi-Fi; which streams a server sends; whether and how the cameras reach MCP agents.
+- **Depth camera** ([depth_camera.md](depth_camera.md)): its first consumer, and whether it needs point clouds or depth registered onto the colour image; the other depth formats; the sensor's minimum range and Autonomous Life's use of it, unmeasured; a Pepper 1.8's stereo pair; naoqi-sim rendering depth.
 - **Perception** ([perception.md](perception.md)): which person a face is (whether `faceID` is the person's id, on a Nao); Naoqi's cadence on a Nao; a client's own perception setting identities or replacing Naoqi's modules; learning faces; the servers.
 - **Not yet designed:** speech recognition, and how it would reach agents. It has no spec.

@@ -11,7 +11,7 @@ from .bridge import (
     RobotModel,
     TouchEvent,
 )
-from .camera import CameraFrame
+from .camera import CameraFrame, DepthFrame
 from .config import (
     AudioStream,
     AwarenessSettings,
@@ -20,6 +20,8 @@ from .config import (
     CameraStream,
     CameraStreams,
     ConfigError,
+    DepthCameraResolution,
+    DepthCameraStream,
     JointsStream,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
@@ -73,6 +75,9 @@ __all__ = [
     "CameraStreams",
     "CommandFailedError",
     "ConfigError",
+    "DepthCameraResolution",
+    "DepthCameraStream",
+    "DepthFrame",
     "EngagementMode",
     "Event",
     "Face",
