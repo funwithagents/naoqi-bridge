@@ -278,7 +278,7 @@ class NaoqiMcpServer:
         )
 
     async def sit_down(self) -> str:
-        """Make Nao sit down.
+        """Make Nao sit down. A Pepper has no Sit posture: it answers why, unmoved.
 
         Returns:
             str: Status message indicating success or failure

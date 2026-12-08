@@ -33,6 +33,7 @@ from naoqi_bridge.config import (
 from naoqi_bridge.fake_robot import (
     FAKE_CAMERA_TRANSFORMS,
     JOINT_NAMES,
+    NAO_V5,
     POSTURE_ANGLES,
     FakeNaoqiRobot,
 )
@@ -45,7 +46,17 @@ from naoqi_bridge.naoqi_websocket_server import (
 
 LOOPBACK = WebsocketServerSettings(host="127.0.0.1", port=0)
 # The version is part of the contract: bumping it should take a test change too.
-NAOQI_STATE = {"protocolVersion": 3, "connected": True, "fakeRobot": True}
+NAOQI_STATE = {
+    "protocolVersion": 3,
+    "connected": True,
+    "fakeRobot": True,
+    "robot": {  # the fake is a NAO V5
+        "model": "nao",
+        "bodyType": "Nao",
+        "bodyVersion": "5.0.0",
+        "postures": list(NAO_V5.postures),
+    },
+}
 TOUCH_ONLY = NaoqiWebsocketServerConfig(  # no stream switched on: touch is always on
     bridge=NaoqiBridgeConfig(),
     server=LOOPBACK,

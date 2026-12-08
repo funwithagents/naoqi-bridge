@@ -31,6 +31,7 @@ from .robot import (
     PERCEPTION_PERIOD_MS,
     PERCEPTION_SUBSCRIBER_NAMES,
     POSTURE_KEYS,
+    ROBOT_KEYS,
     TOUCH_KEYS,
     AudioCallback,
     AwarenessCallback,
@@ -42,6 +43,7 @@ from .robot import (
     PersonRead,
     PostureCallback,
     RobotConnectionError,
+    RobotRead,
     TouchCallback,
 )
 
@@ -181,6 +183,25 @@ class RealNaoqiRobot:
         if service is None:
             service = self._services[name] = session.service(name)
         return service
+
+    def read_robot(self) -> RobotRead:
+        # NAOqi answers a key it doesn't hold with None in its slot (a desktop naoqi-bin
+        # publishes none of them); a failed read leaves the robot unknown.
+        try:
+            values = list(self._service("ALMemory").getListData(list(ROBOT_KEYS)))
+        except RuntimeError:
+            logger.warning("Reading which robot this is failed", exc_info=True)
+            values = []
+        body_type, body_version = (
+            _robot_value(values[n] if n < len(values) else None)
+            for n in range(len(ROBOT_KEYS))
+        )
+        postures = self._service("ALRobotPosture").getPostureList()
+        return RobotRead(
+            body_type=body_type,
+            body_version=body_version,
+            postures=tuple(str(p) for p in postures or ()),
+        )
 
     def set_language(self, language: str) -> None:
         self._service("ALTextToSpeech").setLanguage(language)
@@ -439,6 +460,12 @@ PERSON_KEYS: tuple[str, ...] = (
     "IsFaceDetected",
     "RealHeight",
 )
+
+
+def _robot_value(value: Any) -> str | None:
+    """A RobotConfig value as a stripped string; None for a missing or empty one."""
+    text = str(value).strip() if value is not None else ""
+    return text or None
 
 
 def _xyz(value: Any) -> tuple[float, float, float]:

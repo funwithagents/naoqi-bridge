@@ -10,6 +10,7 @@ __all__ = [
     "MotorsOffError",
     "NotPlayingError",
     "NotRunningError",
+    "NotSupportedError",
     "ViewerError",
 ]
 
@@ -29,6 +30,11 @@ class NotPlayingError(BridgeError):
 
 class MotorsOffError(BridgeError):
     """A verb that moves the body while the robot's motors are off (call ``wake_up()``)."""
+
+
+class NotSupportedError(BridgeError):
+    """A verb the robot can't do by its make: ``sit_down()`` on a Pepper, which has no
+    Sit posture (specs/bridge.md "The robot")."""
 
 
 class CommandFailedError(BridgeError):

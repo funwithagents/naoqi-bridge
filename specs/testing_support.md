@@ -45,7 +45,7 @@ One target per run, chosen by the environment. Every variable is read once, at `
 | Variable | Values | Meaning |
 |---|---|---|
 | `NAOQI_E2E_TARGET` | `sim` (when unset), `real` | The backend the tests' bridges use. Set by name, a target that can't run fails the run instead of skipping it (below) |
-| `NAOQI_E2E_SIM_VERSION` | `2.1` (when unset), `2.8` | `sim`: the NAOqi version of the session's sim |
+| `NAOQI_E2E_SIM_VERSION` | `2.1` (when unset), `2.5`, `2.8` | `sim`: the NAOqi version of the session's sim, and so its robot: a NAO V5 on 2.1, a Pepper on 2.5, a NAO V6 on 2.8 |
 | `NAOQI_E2E_SIM_VIEWER` | a flag (`1`, `true`, `yes`) | `sim`: the sim's window instead of a headless sim, to watch the run |
 | `NAOQI_E2E_IP`, `NAOQI_E2E_PORT` | an address, a port (9559 when unset) | `real`: the robot |
 | `NAOQI_E2E_ALLOW_MOTION` | a flag (`1`, `true`, `yes`) | `real`: the floor is clear and someone is watching. Declares `room_to_move` (below) |
@@ -66,17 +66,18 @@ A capability is a name in a closed vocabulary. It comes from one of two sources,
 
 **Probed:**
 
-| Capability | Meaning | Probe | sim 2.1 | sim 2.8 | Nao (stock) |
-|---|---|---|---|---|---|
-| `sim` | The target is naoqi-sim | The `NaoqiSim` service exists ([naoqi-sim's status service](https://github.com/funwithagents/naoqi-sim/blob/main/specs/container/status-service.md)) | ✅ | ✅ | ❌ |
-| `audio_in` | Naoqi pushes microphone audio | On naoqi-sim, `NaoqiSim/Audio/Source` in ALMemory isn't `none`; elsewhere, the `ALAudioDevice` service exists | ✅ (`fake` source) | ✅ | ✅ |
-| `audio_inject` | A test can play a sound into the microphone | The session owns the sim (`LiveTarget.sim` isn't `None`) and its audio input is `fake` | ✅ | ✅ | ❌ |
-| `touch_sensors` | Head touch sensors a person can press | Not naoqi-sim: its sensors aren't physical. Pressing them programmatically will be a capability of its own (Open questions) | ❌ | ❌ | ✅ |
-| `dances` | The catalog holds at least one dance | `get_dance_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | the robot's packages |
-| `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ✅ (`dialog_move_arms`) |
-| `apps` | The catalog holds at least one app | `get_app_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | the robot's packages |
-| `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, the `ALVideoDevice` service exists | ✅ (`render` source) | ✅ | ✅ |
-| `face_props` | A test can put a face in front of the robot, which Naoqi's perception detects | The session owns the sim (`LiveTarget.sim` isn't `None`, so its world takes `sim.props.spawn("face", …)`) and `NaoqiSim/Perception/Source` in ALMemory is `engine` (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` detect on its perception engine). Gates the perception live tests ([perception.md](perception.md)) | ✅ | ✅ | ❌ |
+| Capability | Meaning | Probe | sim 2.1 | sim 2.5 (Pepper) | sim 2.8 | Nao (stock) |
+|---|---|---|---|---|---|---|
+| `sim` | The target is naoqi-sim | The `NaoqiSim` service exists ([naoqi-sim's status service](https://github.com/funwithagents/naoqi-sim/blob/main/specs/container/status-service.md)) | ✅ | ✅ | ✅ | ❌ |
+| `audio_in` | Naoqi pushes microphone audio | On naoqi-sim, `NaoqiSim/Audio/Source` in ALMemory isn't `none`; elsewhere, the `ALAudioDevice` service exists | ✅ (`fake` source) | ✅ | ✅ | ✅ |
+| `audio_inject` | A test can play a sound into the microphone | The session owns the sim (`LiveTarget.sim` isn't `None`) and its audio input is `fake` | ✅ | ✅ | ✅ | ❌ |
+| `touch_sensors` | Head touch sensors a person can press | Not naoqi-sim: its sensors aren't physical. Pressing them programmatically will be a capability of its own (Open questions) | ❌ | ❌ | ❌ | ✅ |
+| `dances` | The catalog holds at least one dance | `get_dance_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
+| `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | ✅ (`dialog_move_arms`) |
+| `apps` | The catalog holds at least one app | `get_app_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
+| `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, the `ALVideoDevice` service exists | ✅ (`render` source) | ✅ | ✅ | ✅ |
+| `sit` | The robot has a Sit posture: `sit_down` can run | `"Sit"` in the posture list the probe's bridge read at `start()` (`bridge.robot_info.postures`, [bridge.md](bridge.md) "The robot"). A Pepper has none. Gates the tests that sit | ✅ | ❌ | ✅ | ✅ |
+| `face_props` | A test can put a face in front of the robot, which Naoqi's perception detects | The session owns the sim (`LiveTarget.sim` isn't `None`, so its world takes `sim.props.spawn("face", …)`) and `NaoqiSim/Perception/Source` in ALMemory is `engine` (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` detect on its perception engine). Gates the perception live tests ([perception.md](perception.md)) | ✅ | ✅ | ✅ | ❌ |
 
 The sim columns are the headless sim the harness starts ([testing.md](testing.md)). A sim someone else started holds what its own config gives it.
 
@@ -90,6 +91,8 @@ The sim columns are the headless sim the harness starts ([testing.md](testing.md
 
 ### Facts, not gates
 
+`LiveTarget.robot` is the robot's model, `"nao"` or `"pepper"` (`bridge.robot_info.model` on the probe's bridge), `None` when the robot doesn't say. A test reads it for geometry that differs by robot, never to skip: where a face prop must stand to be in the camera's view, how high the camera is, which posture name a Pepper's Stand reads as ([bridge.md](bridge.md) "The robot"). What a robot can't do is a capability (`sit`).
+
 `LiveTarget.naoqi_version` is the target's full NAOqi version: `NaoqiSim/NaoqiVersion` on naoqi-sim, `ALSystem.systemVersion()` on a robot, `None` when it can't be read. It is reported in the summary and available to a test that checks the version itself, but **there is no version marker**. When a behavior differs between versions, the cause is something a version only stands in for: the 2.8 desktop suite has no inertial sensor, but a 2.8 robot does. A test that depends on such a difference gates on a capability that names the cause.
 
 ### Profiles
@@ -98,13 +101,13 @@ A profile is a named set of capabilities a kind of target is expected to offer, 
 
 | Profile | Expected capabilities | For |
 |---|---|---|
-| `sim` | `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move` | The sim the harness starts, on both versions, headless or with its window. **The default on the `sim` target**: the harness picks that sim's config, so a capability missing there is a fault, locally as in CI |
-| `nao` | `audio_in`, `camera`, `touch_sensors`, `body_actions` | A stock Nao: `NAOQI_E2E_PROFILE=nao` on the `real` target |
+| `sim` | `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move` | The sim the harness starts, on every version (a Pepper on 2.5 too), headless or with its window. **The default on the `sim` target**: the harness picks that sim's config, so a capability missing there is a fault, locally as in CI |
+| `nao` | `audio_in`, `camera`, `sit`, `touch_sensors`, `body_actions` | A stock Nao: `NAOQI_E2E_PROFILE=nao` on the `real` target |
 | `none` | nothing | Turns the default off, e.g. to run against a sim with a config of its own |
 
 - **A profile lists probed capabilities and, for `sim`, the one the target itself grants**: never a declared one a person has to vouch for. `room_to_move` on a robot, `person_present` and `display` stay explicit choices of whoever runs the tests, so no profile makes a robot move.
 - **A profile is the floor, not the whole set.** A target that offers more (a robot with dances) runs more tests; the summary shows the full set.
-- **A version difference gets its own profile only when the capabilities differ**: today 2.1 and 2.8 sims share `sim`. The first capability that splits them (`inertial`, Open questions) would make `sim-2.1` and `sim-2.8`.
+- **A version difference gets its own profile only when the capabilities differ in a way a profile should pin**: today the three sims share `sim`. `sit` splits the Pepper from the NAOs, but `sim` is the floor every sim meets, and a NAO sim that lost its Sit would fail the sit tests themselves. `inertial` (Open questions) would make `sim-2.1` and `sim-2.8`.
 - **Consumers** name a profile or list their own needs in `NAOQI_E2E_REQUIRED_CAPS`; a consumer-defined profile is an open question.
 
 ### The probe
@@ -124,6 +127,7 @@ class LiveTarget:
     probed: frozenset[str]
     declared: frozenset[str]    # from the flags and NAOQI_E2E_DECLARED_CAPS, plus room_to_move on sim
     sim: NaoqiSim | None        # the session's sim, for naoqi-sim's own API (fake_audio); None on real
+    robot: RobotModel | None    # "nao", "pepper": a fact, not a gate ("Facts, not gates")
 
     @property
     def caps(self) -> frozenset[str]: ...   # probed | declared
@@ -163,12 +167,12 @@ def test_stop_dance_ends_a_dance_and_its_verb_returns(): ...
 
 ### The terminal summary
 
-The plugin adds a `live target` section to the run's summary: the kind, the NAOqi version, the probed and the declared capabilities, the profile and the expected ones. With `-rs`, each skip reason names the capability it lacked.
+The plugin adds a `live target` section to the run's summary: the kind, the NAOqi version, the robot, the probed and the declared capabilities, the profile and the expected ones. With `-rs`, each skip reason names the capability it lacked.
 
 ### Testing
 
 - **Fast tier** (`tests/test_testing.py`):
-  - The probes against a stub `qi` session (a service list and ALMemory values) shaped as a 2.1 sim, a 2.8 sim and a robot, with one that raises.
+  - The probes against a stub `qi` session (a service list and ALMemory values) shaped as a 2.1 sim, a 2.8 sim, a 2.5 sim with a Pepper and a robot, with one that raises; a robot that names no postures.
   - The environment rules: unknown names (capabilities and profiles), declaring a probed name, `room_to_move` on `sim`, each flag declaring its capability, the default profile per target.
   - Through `pytester`, with `live_target` overridden by a fixed `LiveTarget`: the marker's skips and their messages, a typo as a `UsageError` at collection, a capability missing from the profile or the required ones as a setup error, and `live_session(motion=True)` failing without `room_to_move`.
 - **Live tier**: the bridge's own `tests-e2e/`, which runs on the harness, its sim held to the `sim` profile in CI ([ci.md](ci.md)).
@@ -178,6 +182,5 @@ The plugin adds a `live target` section to the run's summary: the kind, the NAOq
 1. **Capabilities waiting for a test.** Each joins the vocabulary with the first test that gates on it:
    - `touch_inject`: naoqi-sim's touch input, once it exists, probed as `NaoqiSim/Touch/Source`. The touch test can then press the head itself on a sim.
    - `inertial`: the inertial sensor's ALMemory keys read. The same probe could then replace the bridge's "Sit through Crouch on a 2.8 sim" rule, which would be a [robot.md](robot.md) change.
-   - The robot model (Nao v5, v6, Pepper), as a fact.
 2. **Consumer-defined profiles.** A consumer whose robots share a setup may want to name it (a pytest hook or an ini option adding profiles). Deferred until one asks for it.
 3. **A `fake` target** would let a consumer's live tests run as a smoke test with no Naoqi. The probes read Naoqi over `qi`, so the fake would need capabilities of its own. Deferred until a consumer asks for it.

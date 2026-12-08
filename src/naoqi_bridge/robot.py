@@ -41,6 +41,7 @@ __all__ = [
     "PERCEPTION_PERIOD_MS",
     "PERCEPTION_SUBSCRIBER_NAMES",
     "POSTURE_KEYS",
+    "ROBOT_KEYS",
     "TOUCH_KEYS",
     "TRACKING_MODES",
     "AudioCallback",
@@ -58,6 +59,7 @@ __all__ = [
     "PostureCallback",
     "PostureKey",
     "RobotConnectionError",
+    "RobotRead",
     "TouchCallback",
     "TouchPart",
     "TrackingMode",
@@ -164,6 +166,20 @@ class CameraRead:
     transform: tuple[float, ...]  # camera -> FRAME_ROBOT, a row-major 4x4
 
 
+# Which robot it is, as NAOqi publishes it in ALMemory: its body's type ("Nao", or
+# "Juliette" for a Pepper) and version ("5.0.0", "6.0.0", a Pepper's "1.1.0").
+ROBOT_KEYS: tuple[str, str] = ("RobotConfig/Body/Type", "RobotConfig/Body/Version")
+
+
+@dataclass(frozen=True)
+class RobotRead:
+    """Which robot the bridge drives, in Naoqi's terms (specs/robot.md "The robot")."""
+
+    body_type: str | None  # RobotConfig/Body/Type: "Nao", "Juliette" (a Pepper)
+    body_version: str | None  # RobotConfig/Body/Version: "5.0.0", "1.1.0"
+    postures: tuple[str, ...]  # ALRobotPosture.getPostureList(): what goToPosture takes
+
+
 @dataclass(frozen=True)
 class PersonRead:
     """One person of ALPeoplePerception's population, from their
@@ -200,6 +216,7 @@ class NaoqiRobot(Protocol):
 
     def connect(self, cancel: threading.Event | None = None) -> None: ...
     def close(self) -> None: ...
+    def read_robot(self) -> RobotRead: ...
     def set_language(self, language: str) -> None: ...
     def say(self, text: str) -> None: ...
     def stop_speech(self) -> None: ...

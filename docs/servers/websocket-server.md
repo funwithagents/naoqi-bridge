@@ -35,7 +35,7 @@ On the fake with every stream on, the server sends silent audio, camera frames o
 
 The server serves exactly one client. A new connection ends the previous session before its own starts. Each session has a ritual:
 
-- **On connect**: the eyes turn cyan, the motors wake up, breathing starts on `Body`; the server sends `NaoqiState` and starts the client's streams.
+- **On connect**: the eyes turn cyan, the motors wake up, breathing starts on `Body`; the server sends `NaoqiState` and starts the client's streams. On a Pepper, waking up also stands it up, so `NaoqiState` comes some seconds later (16 s on the simulator).
 - **On disconnect**: the streams stop, the eyes turn white, breathing stops, the robot rests.
 
 A step that fails is logged (and mirrored to the client as a `Log`) and the session goes on.
@@ -68,7 +68,7 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 
 | `id` | `data` | When |
 |---|---|---|
-| `NaoqiState` | `{"protocolVersion": 3, "connected": true, "fakeRobot": false}` | First message of every session |
+| `NaoqiState` | `{"protocolVersion": 3, "connected": true, "fakeRobot": false, "robot": {"model": "pepper", "bodyType": "Juliette", "bodyVersion": "1.1.0", "postures": ["Crouch", "Stand", "StandInit", "StandZero"]}}` | First message of every session. `robot` says which robot this is: `model` is `"nao"`, `"pepper"` or `null`; a client can leave out what the robot can't do (`SitDown` on a Pepper, whose postures have no `Sit`) |
 | `CommandEnded` | `{"commandUuid", "resultType": "Success" \| "Error", "message", "data"}` | When a command ends. `message` is empty on success and the reason on error: the bridge's own message (the motors are off, an unknown dance and the known ones, Naoqi's error), or a note on a malformed command. `data` is the result above, or `null` |
 | `Touch` | `{"part", "touched"}` | A head sensor changed; always on |
 | `Joints` | `{"jointsNames", "jointsAngles"}` | Every `streams.joints.period_s`, radians |
@@ -93,7 +93,7 @@ import websockets
 
 async def main() -> None:
     async with websockets.connect("ws://127.0.0.1:8002") as ws:
-        print(json.loads(await ws.recv()))  # NaoqiState: the protocol version, fakeRobot
+        print(json.loads(await ws.recv()))  # NaoqiState: the protocol version, fakeRobot, robot
         command = {"commandUuid": "1", "commandId": "Say", "commandData": {"text": "Hello"}}
         await ws.send(json.dumps({"id": "Command", "data": command}))
         async for raw in ws:  # Touch, Joints, Audio and Frame messages interleave
@@ -107,7 +107,7 @@ asyncio.run(main())
 ```
 
 ```
-{'protocolVersion': 3, 'connected': True, 'fakeRobot': True}
+{'protocolVersion': 3, 'connected': True, 'fakeRobot': True, 'robot': {'model': 'nao', 'bodyType': 'Nao', 'bodyVersion': '5.0.0', 'postures': ['Crouch', 'LyingBack', 'LyingBelly', 'Sit', 'SitRelax', 'Stand', 'StandInit', 'StandZero']}}
 {'commandUuid': '1', 'resultType': 'Success', 'message': '', 'data': None}
 ```
 

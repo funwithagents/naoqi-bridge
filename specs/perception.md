@@ -203,7 +203,7 @@ class NaoqiRobot(Protocol):
 - The verbs: `NotRunningError` on a stopped bridge; the config's switches applied at `start()`, the verbs' changes not carried into the next session.
 - The real robot: the extractor subscribed after clearing its name, the events subscribed and unsubscribed, the population read in one `getListData` and parsed, a person gone between the calls skipped.
 
-**Live tier** (`tests-e2e/test_live_perception.py`), gated on `face_props` ([testing_support.md](testing_support.md)): a sim the session started, whose world takes props and whose NAOqi detects faces (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` on its perception engine). A face prop spawned in front of the top camera:
+**Live tier** (`tests-e2e/test_live_perception.py`), gated on `face_props` ([testing_support.md](testing_support.md)): a sim the session started, whose world takes props and whose NAOqi detects faces (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` on its perception engine). The robot is awake (`room_to_move`, which a sim always grants): a Pepper at rest looks at the floor. A face prop spawned 1 m in front of the top camera, at a height in its view that depends on the robot (0.45 m for a NAO, 1.4 m for an awake Pepper, whose camera is 1.17 m up and looks 19° up; `LiveTarget.robot`, [testing_support.md](testing_support.md)):
 
 - appears on `bridge.faces` within a few seconds, at angles near the ones its position gives, and leaves the faces once despawned;
 - arrives on `bridge.people` once, at a `position_robot` within 0.3 m of where it was spawned, and leaves as `"left"` once despawned (after NAOqi's timeouts).

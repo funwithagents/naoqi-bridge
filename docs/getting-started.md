@@ -92,8 +92,8 @@ Swap the dict for a config file and the same program drives a Naoqi. `NaoqiBridg
 | You have | `backend` | The config also needs | The bridge |
 |---|---|---|---|
 | nothing | `"fake"` (the default) | nothing | runs offline, as above |
-| Docker and the `[sim]` extra | `"sim"` | a `sim` block: `{"spawn": "auto", "config": {"naoqi": {"version": "2.1"}}}` (or `"2.8"`) | starts [naoqi-sim](guides/simulator.md), NAOqi itself in a container, speaks through your loudspeaker, shows the robot in a window, and stops it on exit; or borrows one already running |
-| a Nao on the network | `"real"` | a `robot` block: `{"ip": "192.168.1.42"}` (press the chest button to hear the address) | connects over `qi` within `connect_timeout_s` (5 s by default), or fails with `RobotConnectionError` |
+| Docker and the `[sim]` extra | `"sim"` | a `sim` block: `{"spawn": "auto", "config": {"naoqi": {"version": "2.1"}}}` (or `"2.8"`, a Nao v6; `"2.5"`, a Pepper) | starts [naoqi-sim](guides/simulator.md), NAOqi itself in a container, speaks through your loudspeaker, shows the robot in a window, and stops it on exit; or borrows one already running |
+| a Nao or a Pepper on the network | `"real"` | a `robot` block: `{"ip": "192.168.1.42"}` (press the chest button to hear the address) | connects over `qi` within `connect_timeout_s` (5 s by default), or fails with `RobotConnectionError` |
 
 ```json
 {
@@ -187,6 +187,6 @@ A dance can last minutes: a runtime that issues one tool call at a time starts i
 
 - [reference/api.md](reference/api.md): every verb, value, error and contract.
 - [reference/configuration.md](reference/configuration.md): every config field.
-- [guides/simulator.md](guides/simulator.md): the simulator, on NAOqi 2.1 or 2.8.
+- [guides/simulator.md](guides/simulator.md): the simulator, a Nao on NAOqi 2.1 or 2.8, a Pepper on 2.5.
 - [guides/viewer.md](guides/viewer.md): a window on the robot the bridge drives.
 - [guides/testing.md](guides/testing.md): unit tests on the fake, live tests with the shipped harness.

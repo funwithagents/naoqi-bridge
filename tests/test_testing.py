@@ -11,8 +11,9 @@ from typing import Any
 
 import pytest
 
-from naoqi_bridge import NaoqiBridgeConfig
-from naoqi_bridge.fake_robot import FakeNaoqiRobot
+from naoqi_bridge import NaoqiBridgeConfig, RobotInfo
+from naoqi_bridge.fake_robot import NAO_V5, PEPPER, FakeNaoqiRobot
+from naoqi_bridge.robot import RobotRead
 from naoqi_bridge.testing import (
     LiveTarget,
     live_bridge_dict,
@@ -72,8 +73,15 @@ class StubNaoqi:
 
 
 class StubCatalog:
-    def __init__(self, dances: int = 0, body_actions: int = 0, apps: int = 0) -> None:
+    def __init__(
+        self,
+        dances: int = 0,
+        body_actions: int = 0,
+        apps: int = 0,
+        robot: RobotRead = NAO_V5,
+    ) -> None:
         self._counts = (dances, body_actions, apps)
+        self.robot_info = RobotInfo.from_read(robot)
 
     def get_dance_behaviors(self) -> list[Any]:
         return [object()] * self._counts[0]
@@ -104,16 +112,41 @@ def sim_memory(
 
 
 @pytest.mark.parametrize("version", ["2.1.4.13", "2.8.7.4"])
-def test_the_sessions_sim_meets_the_sim_profile(version: str):
+def test_the_sessions_nao_sim_meets_the_sim_profile(version: str):
     probe = probe_capabilities(
         StubNaoqi(SIM_SERVICES, sim_memory(version)),
         StubCatalog(),  # the animations package only: no dance, body action or app
         owns_fake_audio=True,
     )
-    assert probe.caps == {"sim", "audio_in", "audio_inject", "camera", "face_props"}
+    assert probe.caps == {
+        "sim", "audio_in", "audio_inject", "camera", "face_props", "sit",
+    }  # fmt: skip
     assert probe.naoqi_version == version
+    assert probe.robot == "nao"
     target = LiveTarget("sim", version, probe.caps, frozenset({"room_to_move"}))
     assert PROFILES["sim"] <= target.caps
+
+
+def test_a_pepper_sim_meets_the_sim_profile_and_cannot_sit():
+    probe = probe_capabilities(
+        StubNaoqi(SIM_SERVICES, sim_memory("2.5.10.7")),
+        StubCatalog(robot=PEPPER),
+        owns_fake_audio=True,
+    )
+    assert probe.caps == {"sim", "audio_in", "audio_inject", "camera", "face_props"}
+    assert probe.robot == "pepper"
+    target = LiveTarget("sim", "2.5.10.7", probe.caps, frozenset({"room_to_move"}))
+    assert PROFILES["sim"] <= target.caps
+
+
+def test_a_robot_that_names_no_postures_is_not_known_to_sit():
+    probe = probe_capabilities(
+        StubNaoqi(ROBOT_SERVICES),
+        StubCatalog(robot=RobotRead(None, None, ())),
+        owns_fake_audio=False,
+    )
+    assert "sit" not in probe.caps
+    assert probe.robot is None
 
 
 def test_face_props_need_the_sessions_sim_and_its_perception_engine():
@@ -139,7 +172,7 @@ def test_a_borrowed_sim_without_devices_offers_neither_audio_nor_camera():
         StubCatalog(),
         owns_fake_audio=False,
     )
-    assert probe.caps == {"sim"}
+    assert probe.caps == {"sim", "sit"}
 
 
 def test_a_stock_robot_meets_the_nao_profile():
@@ -148,7 +181,9 @@ def test_a_stock_robot_meets_the_nao_profile():
         StubCatalog(body_actions=6, apps=2),
         owns_fake_audio=True,  # meaningless off a sim: there's no sim microphone
     )
-    assert probe.caps == {"audio_in", "camera", "touch_sensors", "body_actions", "apps"}
+    assert probe.caps == {
+        "audio_in", "camera", "sit", "touch_sensors", "body_actions", "apps",
+    }  # fmt: skip
     assert probe.naoqi_version == "2.1.4.13"
     assert PROFILES["nao"] <= probe.caps
 
@@ -169,7 +204,7 @@ def test_a_probe_that_raises_is_an_absent_capability(caplog: pytest.LogCaptureFi
     probe = probe_capabilities(
         StubNaoqi(None), StubCatalog(dances=2), owns_fake_audio=False
     )
-    assert probe.caps == {"dances"}
+    assert probe.caps == {"dances", "sit"}
     assert probe.naoqi_version is None
     assert any("the service list" in m for m in caplog.messages)
 
@@ -180,7 +215,7 @@ def test_an_unreadable_sim_key_drops_that_capability_only():
     probe = probe_capabilities(
         StubNaoqi(SIM_SERVICES, memory), StubCatalog(), owns_fake_audio=True
     )
-    assert probe.caps == {"sim", "audio_in", "audio_inject", "face_props"}
+    assert probe.caps == {"sim", "audio_in", "audio_inject", "face_props", "sit"}
 
 
 # endregion
@@ -246,7 +281,7 @@ def test_declared_caps_and_a_profile_with_required_ones():
     ("env", "message"),
     [
         ({"NAOQI_E2E_TARGET": "pepper"}, "choose from sim, real"),
-        ({"NAOQI_E2E_SIM_VERSION": "2.5"}, "choose from 2.1, 2.8"),
+        ({"NAOQI_E2E_SIM_VERSION": "2.6"}, "choose from 2.1, 2.5, 2.8"),
         ({"NAOQI_E2E_PORT": "nine"}, "not a port number"),
         ({"NAOQI_E2E_PROFILE": "pepper"}, "choose from sim, nao, none"),
         ({"NAOQI_E2E_DECLARED_CAPS": "dances"}, "dances is probed from the target"),

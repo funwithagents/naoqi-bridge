@@ -1,6 +1,6 @@
 # naoqi-bridge — Overview
 
-naoqi-bridge connects AI agents and applications to Aldebaran's Nao robot, and in principle to any robot running Naoqi. One async Python object, `NaoqiBridge`, hides the Naoqi `qi` session and its services behind intent-level verbs (speak, stand up, dance, react, run an installed app) and streams the robot's touch, posture, joint, microphone and camera data back out. Two thin adapters expose that one object without duplicating its logic: an MCP server for LLM agents and a JSON WebSocket server for custom applications. Under the bridge, a robot seam has two implementations, a Naoqi over `qi` and an offline fake, behind three backends: a real Nao, a simulated one the bridge can start itself (naoqi-sim, in Docker), and the fake, so the whole stack runs and is tested with no hardware, and the fast tests with no `qi` wheel.
+naoqi-bridge connects AI agents and applications to Aldebaran's robots running Naoqi: a Nao, and a Pepper. One async Python object, `NaoqiBridge`, hides the Naoqi `qi` session and its services behind intent-level verbs (speak, stand up, dance, react, run an installed app) and streams the robot's touch, posture, joint, microphone and camera data back out. Two thin adapters expose that one object without duplicating its logic: an MCP server for LLM agents and a JSON WebSocket server for custom applications. Under the bridge, a robot seam has two implementations, a Naoqi over `qi` and an offline fake, behind three backends: a real Nao, a simulated one the bridge can start itself (naoqi-sim, in Docker), and the fake, so the whole stack runs and is tested with no hardware, and the fast tests with no `qi` wheel.
 
 This overview is the map of the project: what it is for, how the parts fit, the rules that cut across them, and where each part stands. Each concept has its own spec (see [_index.md](_index.md)), which is the authority on its details; the sections here summarize and link. It is reference material without a status.
 
@@ -22,7 +22,7 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Perception from Naoqi's own modules: the faces in view, the people present, the person awareness follows | A client's own perception feeding the same observables (open questions below) |
 | An MCP server and a WebSocket server over the bridge | Authentication, multi-client arbitration (the WebSocket server takes one client at a time) |
 | `real` (Naoqi over `qi`), `sim` (naoqi-sim, started or borrowed) and `fake` (offline) backends | Simulating Naoqi itself: naoqi-sim does, the bridge only starts, borrows and stops it |
-| Naoqi 2.1.4.13 on Nao v5, the only verified target | Nao v6, Pepper and newer Naoqi: expected to need adjustments inside `RealNaoqiRobot` only ([robot.md](robot.md)) |
+| A Nao v5 on Naoqi 2.1.4.13, the verified robot; simulated robots on Naoqi 2.1 and 2.8 (a Nao) and 2.5 (a Pepper), in CI. Which robot it drives is read from the robot (`bridge.robot_info`), never configured | A Pepper's wheels and tablet; Nao v6 and real Peppers are expected to need adjustments inside `RealNaoqiRobot` only ([robot.md](robot.md)) |
 
 ## Architecture
 
@@ -50,12 +50,12 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Part | Module | Role | Spec |
 | --- | --- | --- | --- |
 | Config | `config.py` | `NaoqiBridgeConfig` (backend, robot, streams, sim), the `from_dict` / `from_json` / `from_json_file` loaders, `ConfigError` naming the key | [config.md](config.md) |
-| Robot seam | `robot.py` | The `NaoqiRobot` Protocol (the exact Naoqi slice the bridge consumes), shared constants and types, `RobotConnectionError`, `build_robot(config)` | [robot.md](robot.md) |
+| Robot seam | `robot.py` | The `NaoqiRobot` Protocol (the exact Naoqi slice the bridge consumes, which robot it is included), shared constants and types, `RobotConnectionError`, `build_robot(config)` | [robot.md](robot.md) |
 | Real backend | `real_robot.py` | `RealNaoqiRobot`: each Protocol method as Naoqi service calls over a `qi` session, imported lazily; bounded connection attempts | [robot.md](robot.md) |
 | Sim | `sim.py` | The `sim` backend's lease: start a naoqi-sim and own it, or borrow the one running, as `sim.spawn` says; the one module that imports `naoqi_sim` | [sim.md](sim.md) |
 | Sim robot | `sim_robot.py` | `SimNaoqiRobot`: `RealNaoqiRobot` at naoqi-sim's address; Sit through Crouch on NAOqi 2.8 | [robot.md](robot.md), [sim.md](sim.md) |
 | Fake backend | `fake_robot.py` | `FakeNaoqiRobot`: records commands, serves a fixed package list, behaviors that take time, motors that start off, sensor events and paced audio | [robot.md](robot.md) |
-| Bridge | `bridge.py`, `errors.py` | `NaoqiBridge`: lifecycle, verbs that raise why they failed, behavior catalog, running-item tracking, stream APIs | [bridge.md](bridge.md) |
+| Bridge | `bridge.py`, `errors.py` | `NaoqiBridge`: lifecycle, which robot it drives (`robot_info`), verbs that raise why they failed, behavior catalog, running-item tracking, stream APIs | [bridge.md](bridge.md) |
 | Event | `events.py` | `Event[T]`: synchronous pub/sub, for occurrences (`bridge.on_touch`) | [events.md](events.md) |
 | Observable | `observable.py` | `Observable[T]`: readable and subscribable latest-wins state (`bridge.joints`) | [observable.md](observable.md) |
 | Mic feed | `microphone.py` | `MicFeed`: one subscription to Naoqi's pushed audio, a 200-chunk ring, any number of `audio_input()` subscribers | [microphone.md](microphone.md) |
@@ -77,6 +77,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | --- | --- |
 | Config and server configs, `--config` CLIs, example files | Built and tested ([config.md](config.md)) |
 | Robot seam, `real` and `fake` backends | Built and tested; `real` verified live on Naoqi 2.1.4.13 / Nao v5 only ([robot.md](robot.md)) |
+| A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `start()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`; no real Pepper yet ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
@@ -85,8 +86,8 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
 | Viewer (naoqi-viewer mirror window, `[viewer]` extra) | Built and tested; the live check (`NAOQI_E2E_VIEWER=1`) passes locally on a 2.1 sim, as `real` and as a borrowed `sim`; not in CI, which has no display ([viewer.md](viewer.md)) |
 | Project tooling, two test tiers, CI | In place ([project.md](project.md), [testing.md](testing.md), [ci.md](ci.md)) |
-| Live tier | Verbs, streams, cancellation and both servers, each test gated on the capabilities it needs ([testing_support.md](testing_support.md)); passes on 2.1 and 2.8 sims, in CI (and locally before the capabilities) (`e2e-sim`); every test has run on a Nao v5 (NAOqi 2.1.4.13), and what a robot still has to confirm is tracked in [analysis](../analysis/202610161840_not-yet-tested-on-a-robot.md) |
-| `sim` backend, live tier on a sim, `e2e-sim` CI job | Built and tested; the live tier passes on 2.1 and 2.8 sims, locally and in CI ([sim.md](sim.md), [ci.md](ci.md)) |
+| Live tier | Verbs, streams, cancellation and both servers, each test gated on the capabilities it needs ([testing_support.md](testing_support.md)); passes on 2.1, 2.5 (a Pepper) and 2.8 sims, in CI (and locally before the capabilities) (`e2e-sim`); every test has run on a Nao v5 (NAOqi 2.1.4.13), and what a robot still has to confirm is tracked in [analysis](../analysis/202610161840_not-yet-tested-on-a-robot.md) |
+| `sim` backend, live tier on a sim, `e2e-sim` CI job | Built and tested; the live tier passes on 2.1, 2.5 and 2.8 sims, locally and in CI ([sim.md](sim.md), [ci.md](ci.md)) |
 
 ## How a call flows
 
@@ -134,7 +135,7 @@ One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `si
 Collected from the concept specs, which own them.
 
 - **The sim** ([sim.md](sim.md)): touch on a sim waits for naoqi-sim's touch input; dances, apps and body actions for packages a sim can install; several sims per machine for naoqi-sim's configurable ports.
-- **Newer robots** ([robot.md](robot.md)): only Naoqi 2.1.4.13 / Nao v5 is verified. Nao v6 (Naoqi 2.8) or Pepper may need different service calls inside `RealNaoqiRobot`; the Protocol shouldn't change.
+- **Newer robots** ([robot.md](robot.md)): only Naoqi 2.1.4.13 / Nao v5 is verified on a robot; a Pepper and a Nao v6 run on sims. A real Nao v6 or Pepper may need different service calls inside `RealNaoqiRobot`; the Protocol shouldn't change. A Pepper's wheels and tablet have no verb; the fake is a NAO's body whatever it says it is.
 - **Cancellation** ([bridge.md](bridge.md)): whether the newest `say` should interrupt the one in flight (Naoqi queues it).
 - **Microphone** ([microphone.md](microphone.md)): Naoqi's real chunk size at 16 kHz mono is unmeasured (the fake's 1360 samples is a placeholder); 48 kHz four-channel capture and a gap signal in the stream are deferred.
 - **The viewer** ([viewer.md](viewer.md)): mirroring the fake (needs a naoqi-viewer pose source fed by the bridge), reopening a closed window, a second window on a borrowed sim that shows its own.

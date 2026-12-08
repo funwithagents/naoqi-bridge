@@ -14,9 +14,10 @@ From `naoqi_bridge`:
 | `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
 | `Backend`, `SimSpawn`, `CameraResolution`, `Camera`, `TouchPart` | The literal types of the config's words and the streams' keys |
 | `BehaviorInfos`, `LocalizedString` | A catalog entry and its names |
+| `RobotInfo`, `RobotModel` | Which robot the bridge drives ([Lifecycle](#lifecycle)) |
 | `TouchEvent`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame` | The stream values |
 | `Event`, `Observable` | The types of `on_touch`, and of `posture` and `joints` |
-| `BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
+| `BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
 
 From `naoqi_bridge.fake_robot`: `FakeNaoqiRobot`, to narrow `bridge.robot` in a test. From `naoqi_bridge.testing`: the live-test harness ([../guides/testing.md](../guides/testing.md)).
 
@@ -43,7 +44,7 @@ await bridge.start()
 await bridge.stop()
 ```
 
-**`start()`** brings everything up in order: on `sim`, the sim is started or borrowed first; then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), the posture is read and its changes subscribed, touch is subscribed, the streams the config enables are opened, the catalog is loaded, and last the viewer, when enabled. If a step fails, what already started is torn down and the error propagates: `RobotConnectionError` for a robot that can't be reached or a sim that can't be started or borrowed, `ViewerError` for a viewer that can't launch. `start()` on a running bridge raises `BridgeError`.
+**`start()`** brings everything up in order: on `sim`, the sim is started or borrowed first; then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), which robot it is is read, the posture is read and its changes subscribed, touch is subscribed, the streams the config enables are opened, the catalog is loaded, and last the viewer, when enabled. If a step fails, what already started is torn down and the error propagates: `RobotConnectionError` for a robot that can't be reached or a sim that can't be started or borrowed, `ViewerError` for a viewer that can't launch. `start()` on a running bridge raises `BridgeError`.
 
 **`stop()`** tears down in reverse: the viewer, the joints task (`joints` and `posture` publish `None`), the camera and microphone feeds (every `frames()` and `audio_input()` iterator ends), the touch and posture subscriptions, the robot, the running-item tracking, and last the sim when the bridge started it (the seconds of a `docker compose down`). It runs every step even when one fails, is a no-op on a stopped bridge, and `start()` may follow it.
 
@@ -51,6 +52,7 @@ await bridge.stop()
 - **One event loop owns a session.** Touch handlers run on it, the observables publish on it, the verbs are awaited on it.
 - **A cancelled `start()` leaks nothing**: a connection in flight is given up within 50 ms, what was started is torn down, the cancel propagates. **A cancelled `stop()` completes**: the teardown is owned once begun.
 - **`bridge.running`** says whether the session is up. The verbs, `bridge.robot`, `audio_input()` and a camera feed's `frames()` raise `NotRunningError` otherwise; `posture`, `joints`, `mic` and `cameras` read at any time (`None` outside a session).
+- **`bridge.robot_info`** says which robot the session drives, read from the robot at `start()`: `model` (`"nao"`, `"pepper"`, or `None` for one the bridge doesn't know), Naoqi's `body_type` (`"Nao"`, `"Juliette"` for a Pepper) and `body_version`, and the `postures` it can go to. The bridge runs the same code on both; use it to offer what the robot can do (a Pepper doesn't sit). `NotRunningError` outside a session. A robot that can't say leaves every field unknown, and the session starts anyway.
 - **Your tasks are yours.** A task draining `audio_input()` or following `frames()` finishes on its own when the session stops; one following `posture.changes()` or `joints.changes()` does not, because the observables belong to the bridge object and outlive its sessions: cancel and await it yourself.
 
 ## Verbs
@@ -77,7 +79,7 @@ Every verb is `async`, returns `None` when it succeeded, and raises to say why i
 
 **Speech.** `say` returns once the sentence has been spoken, gestures included. Two `say` calls queue on Naoqi: the second waits for the first. `stop_say`, or cancelling either, silences both.
 
-**Postures.** `stand_up` and `sit_down` ask Naoqi for the posture at speed 0.8 with three tries, and return when the robot is in it. On a 2.8 sim, `sit_down` goes through Crouch and takes 15 to 25 s ([backends.md](backends.md)). `rest` relaxes where Naoqi chooses: a crouch from Stand; from Sit, a Nao stays seated.
+**Postures.** `stand_up` and `sit_down` ask Naoqi for the posture at speed 0.8 with three tries, and return when the robot is in it. A posture the robot doesn't have is refused before anything moves: `sit_down` on a Pepper raises `NotSupportedError("sit_down: a Pepper has no Sit posture; it has Crouch, Stand, StandInit, StandZero")`. On a 2.8 sim, `sit_down` goes through Crouch and takes 15 to 25 s ([backends.md](backends.md)). `rest` relaxes where Naoqi chooses: a crouch from Stand; from Sit, a Nao stays seated; a Pepper crouches, its head down. On a Pepper, `wake_up` also stands it up (into `StandInit`), and a reached Stand reads `StandInit` in `posture`.
 
 ## The behavior catalog
 
@@ -212,6 +214,7 @@ async with NaoqiBridge(config) as bridge:
 | `NotRunningError(BridgeError)` | A verb, `robot`, `audio_input()` or `frames()` on a bridge that isn't running |
 | `MotorsOffError(BridgeError)` | A verb that moves the body while the motors are off: call `wake_up()` first |
 | `NotPlayingError(BridgeError)` | A catalog stop verb for an item that isn't playing |
+| `NotSupportedError(BridgeError)` | A verb the robot can't do by its make: `sit_down` on a Pepper, which has no Sit posture. Nothing was sent |
 | `CommandFailedError(BridgeError)` | The robot failed the command: Naoqi's exception, chained as `__cause__`; or a posture not reached |
 | `ViewerError(BridgeError)` | `start()` couldn't launch the viewer: no display, no meshes, a timeout (naoqi-viewer's message chained) |
 | `ValueError` | A catalog id or reaction type the catalog doesn't hold, or a reaction type with no behavior installed; the message lists the known ones |

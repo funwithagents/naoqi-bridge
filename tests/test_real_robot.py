@@ -160,6 +160,38 @@ def test_real_backend_reads_the_posture_and_its_family(stub_qi: type[StubSession
     assert robot.get_posture() == ("Sit", "Sitting")
 
 
+def test_real_backend_reads_which_robot_it_is(stub_qi: type[StubSession]):
+    # As naoqi-sim's Pepper publishes itself (specs/robot.md "The robot").
+    stub_qi.returns[("ALMemory", "getListData")] = ["Juliette", " 1.1.0 "]
+    stub_qi.returns[("ALRobotPosture", "getPostureList")] = [
+        "Crouch", "Stand", "StandInit", "StandZero",
+    ]  # fmt: skip
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    read = robot.read_robot()
+    assert (read.body_type, read.body_version) == ("Juliette", "1.1.0")
+    assert read.postures == ("Crouch", "Stand", "StandInit", "StandZero")
+    assert ("ALMemory", "getListData", (
+        ["RobotConfig/Body/Type", "RobotConfig/Body/Version"],
+    )) in stub_qi.calls  # fmt: skip
+
+
+def test_a_robot_that_publishes_no_identity_reads_as_unknown(
+    stub_qi: type[StubSession],
+):
+    # A desktop naoqi-bin answers None for keys it doesn't hold.
+    stub_qi.returns[("ALMemory", "getListData")] = [None, ""]
+    stub_qi.returns[("ALRobotPosture", "getPostureList")] = ["Stand"]
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    read = robot.read_robot()
+    assert (read.body_type, read.body_version, read.postures) == (
+        None,
+        None,
+        ("Stand",),
+    )
+
+
 def test_real_backend_follows_naoqis_posture_events_until_unsubscribed(
     stub_qi: type[StubSession],
 ):

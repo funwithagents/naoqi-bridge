@@ -53,10 +53,10 @@ explicit = true  # only the packages pinned to it below come from it
 [tool.uv.sources]
 qi = { index = "libqi" }
 # naoqi-sim is not on PyPI: its repository, pinned to a commit moved on purpose (specs/project.md).
-naoqi-sim = { git = "https://github.com/funwithagents/naoqi-sim", rev = "b354c861f751227170150e9dbae99ec8d0add94f" }
+naoqi-sim = { git = "https://github.com/funwithagents/naoqi-sim", rev = "93ed2cdfd7db3e176926b89641b22017d2d1c9f3" }
 # naoqi-viewer is not on PyPI either. naoqi-sim[viewer] installs it too, and an environment
 # holds one: this is the commit naoqi-sim pins, and the two move together (specs/project.md).
-naoqi-viewer = { git = "https://github.com/funwithagents/naoqi-viewer", rev = "727e136df8cf7b0d50df45ab588dc79d35196062" }
+naoqi-viewer = { git = "https://github.com/funwithagents/naoqi-viewer", rev = "a150aef4140ac9f0c27999cc377fbc05dfec365f" }
 
 [tool.ruff]
 target-version = "py312"  # keep in sync with requires-python

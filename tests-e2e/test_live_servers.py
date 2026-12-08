@@ -81,14 +81,18 @@ def test_the_websocket_server_streams_the_robot_to_its_client():
             async with websockets.connect(f"ws://{host}:{port}") as client:
                 seen: dict[str, list[dict[str, Any]]] = {}
 
-                async def until(message_id: str, count: int = 1) -> list[Any]:
-                    async with asyncio.timeout(15.0):
+                async def until(
+                    message_id: str, count: int = 1, timeout_s: float = 15.0
+                ) -> list[Any]:
+                    async with asyncio.timeout(timeout_s):
                         while len(seen.get(message_id, [])) < count:
                             message = json.loads(await client.recv())
                             seen.setdefault(message["id"], []).append(message["data"])
                     return seen[message_id]
 
-                state = (await until("NaoqiState"))[0]
+                # After the connect ritual, whose wake_up stands a Pepper up: 16 s on
+                # the 2.5 sim.
+                state = (await until("NaoqiState", timeout_s=40.0))[0]
                 await until("Joints", 2)
                 await until("Audio", 2)
                 for uuid, command_id, data in [

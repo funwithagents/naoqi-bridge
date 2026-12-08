@@ -129,8 +129,13 @@ def test_a_sound_played_into_the_sims_microphone_reaches_audio_input(
     assert abs(peak - 440) < 20
 
 
+# The top camera's height above the ground (m), by robot: a NAO's sitting or standing;
+# a Pepper's at rest (0.94, its head down) or standing (1.17), measured on the 2.5 sim.
+CAMERA_HEIGHTS = {"nao": (0.3, 0.6), "pepper": (0.85, 1.3)}
+
+
 @pytest.mark.requires("camera")
-def test_the_top_camera_streams_frames_with_its_pose():
+def test_the_top_camera_streams_frames_with_its_pose(live_target: LiveTarget):
     config = live_config(
         StreamSettings(
             cameras=CameraStreams(
@@ -158,7 +163,8 @@ def test_the_top_camera_streams_frames_with_its_pose():
     transform = frame.camera_transform
     assert len(transform) == 16
     assert transform[12:] == pytest.approx((0.0, 0.0, 0.0, 1.0))
-    assert 0.3 < transform[11] < 0.6  # the camera's height: sitting or standing
+    low, high = CAMERA_HEIGHTS[live_target.robot or "nao"]
+    assert low < transform[11] < high  # the camera's height, at rest or standing
     assert all(0.5 < angle < 1.5 for angle in frame.fov)
     assert frames >= 5
 

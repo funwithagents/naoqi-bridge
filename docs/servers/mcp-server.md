@@ -66,7 +66,7 @@ Models tend to answer in text instead of calling `say` when asked to *be* the ro
 | `set_tts_language(language)` | Set the text-to-speech language (`English`, `French`) |
 | `say(text)` | Speak; returns once spoken |
 | `wake_up()`, `rest()` | Motors on, for anything that moves; motors off, at the end of an interaction |
-| `stand_up()`, `sit_down()` | Postures |
+| `stand_up()`, `sit_down()` | Postures; on a Pepper, `sit_down` answers that it has no Sit posture |
 | `get_dance_list()` | The installed dances, as JSON (`id`, `behavior_name`, `localized_name`, `description`); call before `dance` |
 | `dance(dance_id)`, `stop_dance(dance_id)` | Start a dance; stop it |
 | `get_expressive_reaction_types()` | `["Happy", "Proud", "Laugh", "Sad", "HeadTouched"]`, as installed |

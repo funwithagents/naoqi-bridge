@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .awareness import Awareness, AwarenessReport
 from .camera import CameraFeed
@@ -33,6 +33,7 @@ from .errors import (
     MotorsOffError,
     NotPlayingError,
     NotRunningError,
+    NotSupportedError,
 )
 from .events import Event
 from .microphone import MicFeed
@@ -48,6 +49,7 @@ from .robot import (
     EngagementMode,
     NaoqiRobot,
     PostureKey,
+    RobotRead,
     TouchPart,
     TrackingMode,
     build_robot,
@@ -67,6 +69,8 @@ __all__ = [
     "NaoqiBehavior",
     "NaoqiBridge",
     "PostureState",
+    "RobotInfo",
+    "RobotModel",
     "TouchEvent",
     "TouchPart",
     "build_catalog",
@@ -98,6 +102,36 @@ _BODY_ACTION_WORDS = {
     "Up": "Raise ",
     "Stretch": "Stretch ",
 }
+
+
+type RobotModel = Literal["nao", "pepper"]
+# Aldebaran's body types, as RobotConfig/Body/Type names them: "Juliette" is a Pepper.
+ROBOT_MODELS: Mapping[str, RobotModel] = MappingProxyType(
+    {"Nao": "nao", "Juliette": "pepper"}
+)
+_MODEL_NAMES: Mapping[RobotModel, str] = MappingProxyType(
+    {"nao": "a NAO", "pepper": "a Pepper"}
+)
+
+
+@dataclass(frozen=True)
+class RobotInfo:
+    """Which robot the bridge drives, read at ``start()`` (specs/bridge.md "The
+    robot"): its model when Naoqi names one the bridge knows, Naoqi's own body type
+    and version, and the postures it can go to. Unread fields are ``None`` / empty."""
+
+    model: RobotModel | None
+    body_type: str | None
+    body_version: str | None
+    postures: tuple[str, ...]
+
+    @classmethod
+    def from_read(cls, read: RobotRead) -> RobotInfo:
+        model = ROBOT_MODELS.get(read.body_type or "")
+        return cls(model, read.body_type, read.body_version, read.postures)
+
+
+UNKNOWN_ROBOT = RobotInfo(None, None, None, ())
 
 
 @dataclass(frozen=True)
@@ -299,6 +333,7 @@ class NaoqiBridge:
         self._config = config
 
         self._robot: NaoqiRobot | None = None
+        self._robot_info = UNKNOWN_ROBOT
         # The sim the bridge started or borrows, on the sim backend.
         self._sim: SimLease | None = None
         # The viewer window mirroring the robot, when the config opens one.
@@ -369,6 +404,14 @@ class NaoqiBridge:
             raise NotRunningError("the bridge is not running; call start() first")
         return self._robot
 
+    @property
+    def robot_info(self) -> RobotInfo:
+        """Which robot this is (a NAO, a Pepper), read at ``start()``; only while
+        running. A robot that couldn't be read has every field unknown."""
+        if self._robot is None:
+            raise NotRunningError("the bridge is not running; call start() first")
+        return self._robot_info
+
     async def start(self) -> None:
         if self._robot is not None:
             raise BridgeError("the bridge is already running")
@@ -411,6 +454,7 @@ class NaoqiBridge:
         await asyncio.to_thread(robot.connect, cancel_connect)
         self._loop = asyncio.get_running_loop()
         try:
+            self._robot_info = await self._read_robot(robot)
             try:
                 await asyncio.to_thread(robot.subscribe_touch, self._forward_touch)
             except Exception:
@@ -434,6 +478,22 @@ class NaoqiBridge:
         except BaseException:
             await self._teardown(robot)
             raise
+
+    @staticmethod
+    async def _read_robot(robot: NaoqiRobot) -> RobotInfo:
+        """Which robot this is; unknown, with a warning, when Naoqi can't say."""
+        try:
+            info = RobotInfo.from_read(await asyncio.to_thread(robot.read_robot))
+        except Exception:
+            logger.warning("Reading which robot this is failed", exc_info=True)
+            return UNKNOWN_ROBOT
+        logger.info(
+            "The robot: %s (body %s %s)",
+            info.model or "unknown model",
+            info.body_type,
+            info.body_version,
+        )
+        return info
 
     async def _abort_bring_up(
         self,
@@ -464,6 +524,7 @@ class NaoqiBridge:
             self._joints_task = None
             self._joints.set(None)
         await self._teardown(robot)
+        self._robot_info = UNKNOWN_ROBOT
         self._running.clear()
         self._running_behaviors.clear()
         sim, self._sim = self._sim, None
@@ -820,7 +881,19 @@ class NaoqiBridge:
         await self._act("rest", lambda r: r.rest(), started=self._posture_move(None))
         await self._posture_settled()
 
+    def _require_posture(self, verb: str, posture: str) -> None:
+        """``NotSupportedError`` when the robot names its postures and ``posture`` isn't
+        one: a Pepper has no Sit. A robot that names none is asked anyway."""
+        info = self.robot_info
+        if info.postures and posture not in info.postures:
+            robot = _MODEL_NAMES[info.model] if info.model else "this robot"
+            raise NotSupportedError(
+                f"{verb}: {robot} has no {posture} posture; "
+                f"it has {', '.join(info.postures)}"
+            )
+
     async def _go_to_posture(self, verb: str, posture: str) -> None:
+        self._require_posture(verb, posture)
         await self._require_awake(verb)
         reached = await self._span(
             verb,
@@ -839,7 +912,8 @@ class NaoqiBridge:
         await self._go_to_posture("stand_up", "Stand")
 
     async def sit_down(self) -> None:
-        """Go to the Sit posture; cancelling it stops the move."""
+        """Go to the Sit posture; cancelling it stops the move. ``NotSupportedError``
+        on a robot without one (a Pepper)."""
         await self._go_to_posture("sit_down", "Sit")
 
     async def change_eyes_color(self, color: str) -> None:

@@ -18,6 +18,8 @@ from naoqi_bridge import (
     MotorsOffError,
     NotPlayingError,
     NotRunningError,
+    NotSupportedError,
+    RobotInfo,
 )
 from naoqi_bridge.bridge import (
     JointsState,
@@ -32,8 +34,14 @@ from naoqi_bridge.config import (
     NaoqiBridgeConfig,
     StreamSettings,
 )
-from naoqi_bridge.fake_robot import JOINT_NAMES, POSTURE_ANGLES, FakeNaoqiRobot
-from naoqi_bridge.robot import RobotConnectionError
+from naoqi_bridge.fake_robot import (
+    JOINT_NAMES,
+    NAO_V5,
+    PEPPER,
+    POSTURE_ANGLES,
+    FakeNaoqiRobot,
+)
+from naoqi_bridge.robot import RobotConnectionError, RobotRead
 
 ALL_STREAMS = NaoqiBridgeConfig(
     streams=StreamSettings(
@@ -208,6 +216,88 @@ def test_a_posture_not_reached_raises_command_failed():
 
     with pytest.raises(CommandFailedError, match="sit_down failed: .*Sit posture"):
         asyncio.run(run())
+
+
+# --- The robot ------------------------------------------------------------------
+
+
+def test_the_robot_is_read_at_start_and_forgotten_at_stop():
+    async def run() -> tuple[RobotInfo, NaoqiBridge]:
+        async with NaoqiBridge("fake") as bridge:
+            info = bridge.robot_info
+        return info, bridge
+
+    info, bridge = asyncio.run(run())
+    assert info == RobotInfo("nao", "Nao", "5.0.0", NAO_V5.postures)
+    with pytest.raises(NotRunningError):
+        _ = bridge.robot_info
+
+
+def test_a_pepper_is_told_from_its_body_type(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeNaoqiRobot, "ROBOT", PEPPER)
+
+    async def run() -> RobotInfo:
+        async with NaoqiBridge("fake") as bridge:
+            return bridge.robot_info
+
+    assert asyncio.run(run()).model == "pepper"
+
+
+def test_a_pepper_refuses_to_sit_without_moving_and_still_stands(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(FakeNaoqiRobot, "ROBOT", PEPPER)
+
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            # Refused before the motors are asked: waking it wouldn't help.
+            with pytest.raises(
+                NotSupportedError,
+                match="sit_down: a Pepper has no Sit posture; "
+                "it has Crouch, Stand, StandInit, StandZero",
+            ):
+                await bridge.sit_down()
+            await bridge.wake_up()
+            await bridge.stand_up()
+            return [method for method, _ in fake(bridge).commands]
+
+    commands = asyncio.run(run())
+    assert "is_awake" not in commands[: commands.index("wake_up")]
+    assert commands.count("go_to_posture") == 1  # the stand, never the sit
+
+
+def test_a_robot_that_names_no_postures_is_asked_anyway(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # A robot whose identity couldn't be read: Naoqi's own answer decides.
+    monkeypatch.setattr(FakeNaoqiRobot, "ROBOT", RobotRead(None, None, ()))
+
+    async def run() -> RobotInfo:
+        async with NaoqiBridge("fake") as bridge:
+            await bridge.wake_up()
+            with pytest.raises(CommandFailedError, match="did not reach the Sit"):
+                await bridge.sit_down()  # the fake, like Naoqi, answers False
+            return bridge.robot_info
+
+    assert asyncio.run(run()) == RobotInfo(None, None, None, ())
+
+
+def test_a_robot_that_cannot_say_which_it_is_still_starts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    def broken(self: FakeNaoqiRobot) -> RobotRead:
+        raise RuntimeError("ALMemory unreachable")
+
+    monkeypatch.setattr(FakeNaoqiRobot, "read_robot", broken)
+
+    async def run() -> RobotInfo:
+        async with NaoqiBridge("fake") as bridge:
+            await bridge.wake_up()
+            await bridge.sit_down()  # unknown postures: asked, and the fake sits
+            return bridge.robot_info
+
+    assert asyncio.run(run()).model is None
+    assert any("which robot" in m for m in caplog.messages)
 
 
 def test_a_robot_error_is_raised_with_its_reason_and_chained(

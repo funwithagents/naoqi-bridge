@@ -88,7 +88,7 @@ Applies on `backend: "sim"` only; checked and ignored elsewhere ([../guides/simu
 | Field | Default | What it does |
 |---|---|---|
 | `spawn` | `"auto"` | `auto`: borrow the sim already running on this machine, else start one and stop it with the bridge. `never`: borrow only; none running is an error. `always`: start one; one already running is an error |
-| `config` | naoqi-sim's defaults, on NAOqi 2.1 | A [naoqi-sim](https://github.com/funwithagents/naoqi-sim) config, as its own config file holds it: `naoqi.version` (`"2.1"` or `"2.8"`), `viewer` (the sim's window, `headless`), `audio_output` (the loudspeaker, `silent`, a recording), `audio_input` (your microphone, or a `fake` source tests play into), `video_input` (the cameras' sources), `speech`. Its keys and rules are naoqi-sim's; an error there is a `ConfigError` under `sim.config.` |
+| `config` | naoqi-sim's defaults, on NAOqi 2.1 | A [naoqi-sim](https://github.com/funwithagents/naoqi-sim) config, as its own config file holds it: `naoqi.version` (`"2.1"` a Nao v5, `"2.5"` a Pepper, `"2.8"` a Nao v6), `viewer` (the sim's window, `headless`), `audio_output` (the loudspeaker, `silent`, a recording), `audio_input` (your microphone, or a `fake` source tests play into), `video_input` (the cameras' sources), `speech`. Its keys and rules are naoqi-sim's; an error there is a `ConfigError` under `sim.config.` |
 
 A borrowed sim must be the version `config.naoqi.version` asks for, or `start()` fails naming both. The device settings of `config` apply to a sim the bridge starts; a borrowed one runs as whoever started it set it up.
 

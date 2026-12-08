@@ -57,7 +57,7 @@ For naoqi-bridge the live service is a Naoqi: a **simulated Nao** by default, or
 
 The live tier runs on the bridge's shipped harness, `naoqi_bridge.testing` ([testing_support.md](testing_support.md)): `tests-e2e/conftest.py` imports its plugin, so the tier exercises the exact code a consumer gets. The harness owns the mechanics: the environment variables, the session's sim, the capability probe, the `requires` marker, `live_config` / `live_session`. This spec owns how the bridge's own tier uses them.
 
-- **One target per run**, `NAOQI_E2E_TARGET`: `sim` when unset, a headless naoqi-sim the session starts and owns, of the version `NAOQI_E2E_SIM_VERSION` names (2.1 when unset); or `real`, the Nao at `NAOQI_E2E_IP`. The images are never built by the tier: `uv run naoqi-sim fetch-and-build-images` once per machine.
+- **One target per run**, `NAOQI_E2E_TARGET`: `sim` when unset, a headless naoqi-sim the session starts and owns, of the version `NAOQI_E2E_SIM_VERSION` names (2.1 when unset; 2.5 is a Pepper); or `real`, the Nao at `NAOQI_E2E_IP`. The images are never built by the tier: `uv run naoqi-sim fetch-and-build-images` once per machine.
 - **A sim that can't run** (no `[sim]` extra, no Docker, images missing, a naoqi-sim already running) skips every test when `NAOQI_E2E_TARGET` is unset, so a contributor without Docker is never broken, and fails the run when it's set, as CI does ([ci.md](ci.md)).
 - **Each test runs its own bridge** under `asyncio.run`, since a bridge's streams belong to the loop that started it, with the streams it asks for (`live_config(...)`), borrowing the session's sim (`spawn: "never"`). A test that drives the sim itself (plays into its microphone) takes `live_target.sim`. A test about the robot itself (whether a behavior is still running) may ask Naoqi directly through `bridge.robot`.
 - **The tier runs serially** (pytest's default here): one sim per machine, one robot.
@@ -88,7 +88,7 @@ A live test says what it needs with `@pytest.mark.requires(...)`, never which ta
 A test that moves the robot is marked `room_to_move`, and `live_session(..., motion=True)` fails one that isn't. `test_a_body_verb_at_rest_says_to_wake_the_robot_first` still skips at run time when it finds the motors on: that is the robot's state, not a capability.
 
 **Running it.**
-- `uv run pytest tests-e2e -rs` runs everything a headless 2.1 sim allows, holding it to the `sim` profile ([testing_support.md](testing_support.md) "Profiles"). `NAOQI_E2E_SIM_VERSION=2.8` runs the same on 2.8, and `NAOQI_E2E_SIM_VIEWER=1` runs it with the sim's window.
+- `uv run pytest tests-e2e -rs` runs everything a headless 2.1 sim allows, holding it to the `sim` profile ([testing_support.md](testing_support.md) "Profiles"). `NAOQI_E2E_SIM_VERSION=2.8` runs the same on 2.8, `NAOQI_E2E_SIM_VERSION=2.5` on a Pepper (its sit tests skipped: no `sit`), and `NAOQI_E2E_SIM_VIEWER=1` runs it with the sim's window.
 - On a robot, `NAOQI_E2E_TARGET=real NAOQI_E2E_IP=… NAOQI_E2E_PROFILE=nao uv run pytest tests-e2e -rs` runs what doesn't move the limbs. The `nao` profile fails the run when the robot lacks what a stock Nao has, such as a catalog that came back without the `dialog_move_arms` actions.
 - Add `NAOQI_E2E_ALLOW_MOTION=1` once the robot has room to move and someone is watching, and `NAOQI_E2E_INTERACTIVE=1`, with `-s` to see the prompts, when someone is at the robot.
 - `NAOQI_E2E_VIEWER=1` runs the viewer test on either target, locally.

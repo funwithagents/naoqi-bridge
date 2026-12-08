@@ -31,7 +31,7 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 |---|---|
 | `check` | `uv sync --locked`, then `ruff check .`, `ruff format --check .`, `pyright` — the static gate |
 | `fast-tier` | a matrix over the three runners above, `fail-fast: false`; the same environment; `pytest -rs` — the fast tier, `tests/` only (`testpaths`) |
-| `e2e-sim` | a matrix over the NAOqi versions (`2.1`, `2.8`) on `ubuntu-24.04`, `fail-fast: false`: restore or build the version's sim images, then `pytest tests-e2e -rs` against a headless sim of that version (below) |
+| `e2e-sim` | a matrix over the NAOqi versions (`2.1`, `2.5`, `2.8`) on `ubuntu-24.04`, `fail-fast: false`: restore or build the version's sim images, then `pytest tests-e2e -rs` against a headless sim of that version (below) |
 
 The jobs and the matrix entries run side by side, each on its own runner, and none waits on another: a run takes as long as its slowest job. One platform failing leaves the others running, so a run shows every platform's verdict. Each job sets up its own environment; with uv's cache that costs seconds.
 
@@ -43,13 +43,13 @@ The jobs and the matrix entries run side by side, each on its own runner, and no
 
 ### The `e2e-sim` job
 
-One entry per NAOqi version, each on its own runner, since one sim runs per machine. The bridge is verified on 2.1; the 2.8 entry is where `RealNaoqiRobot`'s 2.8 gaps show, and it is held to the same bar. In order:
+One entry per NAOqi version, each on its own runner, since one sim runs per machine. The bridge is verified on 2.1; the 2.8 entry is where `RealNaoqiRobot`'s 2.8 gaps show, and the 2.5 entry, a Pepper, where a Pepper's do; both are held to the same bar. In order:
 
-1. **Disk.** The 2.8 image is about 6 GB and its `docker save` archive as much again: the entry first deletes the runner's preinstalled toolchains the project never uses (Android SDK, .NET, GHC, CodeQL), about 25 GB. Both entries do it, so they stay alike.
+1. **Disk.** The 2.8 image is about 6 GB and its `docker save` archive as much again: the entry first deletes the runner's preinstalled toolchains the project never uses (Android SDK, .NET, GHC, CodeQL), about 25 GB. Every entry does it, so they stay alike.
 2. **Sync**: `uv sync --locked`, which installs the `[sim]` extra through the dev group ([project.md](project.md)).
 3. **The image data folder** is `$RUNNER_TEMP/image-data` (`NAOQI_SIM_IMAGE_DATA` for the whole job), so the cache below finds naoqi-sim's record of verified images at a known path.
 4. **The cache key**, computed from the installed naoqi-sim: `naoqi-<version>-<naoqi-sim version>-<recipes digest>-<hash of naoqi-sim's suite pins>` (`naoqi_sim.docker_images.naoqi_sim_version()`, `recipes_digest()`, and a SHA-256 of `naoqi_sim/suite.py`). The first two are what naoqi-sim compares to the image labels, so the key changes exactly when a start would find the images outdated: moving the naoqi-sim pin to a commit that changed its container recipes rebuilds, one that didn't reuses the cache.
-5. **Restore** (`actions/cache/restore`): one archive per version, the `docker save` of the version's NAOqi image and the engines' images (`tts`, `perception`, `asr`), with `images.json`, naoqi-sim's record of the verified image IDs. On a hit, `docker load`, then the archive is deleted to free its space; the IDs survive the save and load, so naoqi-sim accepts the images as verified.
+5. **Restore** (`actions/cache/restore`): one archive per version, the `docker save` of every image a start of the version needs (naoqi-sim's `IMAGES[<version>].tags`: its NAOqi image, the engines' `tts`, `perception`, `asr`, and on 2.5 a Pepper's `tablet`), with `images.json`, naoqi-sim's record of the verified image IDs. On a hit, `docker load`, then the archive is deleted to free its space; the IDs survive the save and load, so naoqi-sim accepts the images as verified.
 6. **On a miss**: `uv run naoqi-sim fetch-and-build-images --naoqi <version>`, which downloads Aldebaran's public suite, builds the images and checks they boot, as on a user's machine; then `docker save` and **save** (`actions/cache/save`) right away, before the tests, so a failing live tier doesn't rebuild next run. The image data (the downloads) are deleted, never cached.
 7. **System packages**: `libegl1` and `libgl1-mesa-dri`, Mesa's display-less GL, which the headless viewer renders the sim's camera through.
 8. **The live tier**: `uv run pytest tests-e2e -rs` with `NAOQI_E2E_TARGET=sim` (a sim that can't run fails, never skips), `NAOQI_E2E_SIM_VERSION` set to the entry's version, the `sim` profile applying by default (below), warnings and errors logged live (`-o log_cli=true --log-cli-level=WARNING`).
@@ -61,7 +61,7 @@ One entry per NAOqi version, each on its own runner, since one sim runs per mach
 
 Each `e2e-sim` entry runs on the `sim` target, so the harness holds it to the `sim` profile (`sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move`: [testing_support.md](testing_support.md) "Profiles") with no variable to set. A sim that comes up without one of them, an audio input or a render camera that didn't start, fails the run, every test erroring at setup with the missing name, instead of turning green with the tests that needed it skipped. CI declares nothing; `room_to_move` comes with the `sim` target.
 
-What a sim lacks then skips by design, named by the skip reason (`-rs`), and is the same on both entries:
+What a sim lacks then skips by design, named by the skip reason (`-rs`), and is the same on every entry but for `sit`:
 
 | Missing | Skipped | Why |
 |---|---|---|
@@ -70,6 +70,7 @@ What a sim lacks then skips by design, named by the skip reason (`-rs`), and is 
 | `apps` | The app tests | Same reason |
 | `touch_sensors`, `person_present` | A head touch reaches `on_touch` | naoqi-sim has no touch input yet, and nobody stands at a runner |
 | `display` | The viewer test | The runners have no display (`NAOQI_E2E_VIEWER` unset) |
+| `sit` (2.5 only) | Sitting down and standing up again, cancelling a stand-up from Sit | A Pepper has no Sit posture ([bridge.md](bridge.md) "The robot") |
 
 A capability the sim gains (naoqi-sim's touch input, a test package with a dance) needs no workflow change: the tests that need it start running, and the harness's `live target` summary shows it. Add it to the `sim` profile once it should never go missing.
 
