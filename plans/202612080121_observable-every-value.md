@@ -2,7 +2,7 @@
 
 **Status:** Done
 
-Implements the updated [observable.md](../specs/observable.md): the owner sets how many published values a subscriber may fall behind by (`history`, default 1); a subscriber reads the newest (`changes()`) or every value in order (`changes(every=True)`), a lapped one losing the oldest with one logged gap; `wait_for` checks every published value; `set_threadsafe(loop, value)` publishes from another thread; `CHANGE_HISTORY = 64` for the perception observables. The existing observables (posture, joints, the camera feeds) keep a history of 1 and behave as before. It deliberately leaves out the perception observables themselves ([202612031856_perception-observables.md](202612031856_perception-observables.md)).
+Implements the updated [observable.md](../specs/observable.md): the owner sets how many published values a subscriber may fall behind by (`history`, default 1); a subscriber reads the newest (`changes()`) or every value in order (`changes(every=True)`), a lapped one losing the oldest with one logged gap; `wait_for` checks every published value; `set_threadsafe(loop, value)` publishes from another thread; `CHANGE_HISTORY = 64` for the perception observables. The existing observables (posture, joints, the camera feeds) keep a history of 1 and behave as before. It deliberately leaves out the perception observables themselves ([202612080122_perception-from-naoqi.md](202612080122_perception-from-naoqi.md)).
 
 ## Scope
 
