@@ -172,9 +172,9 @@ def test_the_top_camera_streams_frames_with_its_pose(live_target: LiveTarget):
 @pytest.mark.requires("camera")
 def test_the_top_cameras_colours_are_naoqis_own():
     """The feed's BGR, which the bridge converts from YUV422, against the BGR Naoqi
-    converts itself for a subscription of its own: within a level on the same capture (a
-    sim serves both subscriptions the same one) on average, within a few levels per channel when
-    the two captures differ (a robot's), which a swapped channel or a wrong range misses."""
+    converts itself for a subscription of its own: on the same capture each channel's
+    mean within a level of Naoqi's, on different captures within a few levels, which a
+    swapped channel or a wrong range misses."""
     config = live_config(
         StreamSettings(
             cameras=CameraStreams(
@@ -208,16 +208,21 @@ def test_the_top_cameras_colours_are_naoqis_own():
     channel_gap = np.abs(ours.mean(axis=(0, 1)) - theirs.mean(axis=(0, 1)))
     if frame.naoqi_ts == ts:
         error = np.abs(ours - theirs)
+        bias = np.abs((ours - theirs).mean(axis=(0, 1)))
         MEASUREMENTS.append(
             (
                 "top camera YUV422 vs Naoqi's BGR",
-                f"mean {error.mean():.2f}, p99 {np.percentile(error, 99):.0f} levels",
+                (
+                    f"mean {error.mean():.2f}, p99 {np.percentile(error, 99):.0f} "
+                    f"levels, channel bias {bias.round(2).tolist()}"
+                ),
             )
         )
-        # Within a level on average. Not pixel for pixel: Naoqi scales the QVGA image
-        # differently by colorspace, which moves sharp edges by tens of levels; a wrong
-        # range or a swapped channel moves the mean by several.
-        assert error.mean() < 1.0
+        # Each channel's mean within a level. Not pixel for pixel: Naoqi scales the QVGA
+        # image differently by colorspace, which moves edges by tens of levels (on a
+        # sim's rendered image the mean error stays under a level, on a Pepper's camera
+        # it is 2); a wrong range or a swapped channel moves a channel by several.
+        assert bias.max() < 1.0
     else:
         MEASUREMENTS.append(
             (
