@@ -45,7 +45,7 @@ from naoqi_bridge.naoqi_websocket_server import (
 
 LOOPBACK = WebsocketServerSettings(host="127.0.0.1", port=0)
 # The version is part of the contract: bumping it should take a test change too.
-NAOQI_STATE = {"protocolVersion": 2, "connected": True, "fakeRobot": True}
+NAOQI_STATE = {"protocolVersion": 3, "connected": True, "fakeRobot": True}
 TOUCH_ONLY = NaoqiWebsocketServerConfig(  # no stream switched on: touch is always on
     bridge=NaoqiBridgeConfig(),
     server=LOOPBACK,
@@ -155,10 +155,11 @@ def test_a_client_session_readies_then_rests_the_robot():
         "wake_up",
         "set_breathing",
     ]
-    assert robot_calls[-6:] == [
+    assert robot_calls[-7:] == [
         "fade_eyes",
         "set_breathing",
         "rest",
+        "unsubscribe_awareness",
         "unsubscribe_touch",
         "unsubscribe_posture",
         "close",
@@ -205,8 +206,9 @@ def test_a_failed_ritual_step_is_a_warning_and_the_session_goes_on(
         "logLevel": "WARNING",
     } in socket.of("Log")
     assert robot_calls.count("set_breathing") == 1
-    assert robot_calls[-4:] == [
+    assert robot_calls[-5:] == [
         "rest",
+        "unsubscribe_awareness",
         "unsubscribe_touch",
         "unsubscribe_posture",
         "close",

@@ -1,5 +1,6 @@
 """naoqi-bridge: drive a Naoqi robot (a real one, a simulated one, or the offline fake) from Python, MCP or WebSocket."""
 
+from .awareness import AwarenessReport
 from .bridge import (
     BehaviorInfos,
     JointsState,
@@ -11,6 +12,7 @@ from .bridge import (
 from .camera import CameraFrame
 from .config import (
     AudioStream,
+    AwarenessSettings,
     Backend,
     CameraResolution,
     CameraStream,
@@ -18,6 +20,8 @@ from .config import (
     ConfigError,
     JointsStream,
     NaoqiBridgeConfig,
+    PerceptionModuleSettings,
+    PerceptionSettings,
     RobotSettings,
     SimSettings,
     SimSpawn,
@@ -34,11 +38,28 @@ from .errors import (
 )
 from .events import Event
 from .microphone import MicChunk
-from .observable import Observable
-from .robot import Camera, RobotConnectionError, TouchPart
+from .observable import CHANGE_HISTORY, Observable
+from .perception import (
+    Face,
+    FaceReport,
+    PeopleReport,
+    PerceptionSource,
+    Person,
+    PersonDeparture,
+)
+from .robot import (
+    Camera,
+    EngagementMode,
+    RobotConnectionError,
+    TouchPart,
+    TrackingMode,
+)
 
 __all__ = [
+    "CHANGE_HISTORY",
     "AudioStream",
+    "AwarenessReport",
+    "AwarenessSettings",
     "Backend",
     "BehaviorInfos",
     "BridgeError",
@@ -49,7 +70,10 @@ __all__ = [
     "CameraStreams",
     "CommandFailedError",
     "ConfigError",
+    "EngagementMode",
     "Event",
+    "Face",
+    "FaceReport",
     "JointsState",
     "JointsStream",
     "LocalizedString",
@@ -60,6 +84,12 @@ __all__ = [
     "NotPlayingError",
     "NotRunningError",
     "Observable",
+    "PeopleReport",
+    "PerceptionModuleSettings",
+    "PerceptionSettings",
+    "PerceptionSource",
+    "Person",
+    "PersonDeparture",
     "PostureState",
     "RobotConnectionError",
     "RobotSettings",
@@ -68,6 +98,7 @@ __all__ = [
     "StreamSettings",
     "TouchEvent",
     "TouchPart",
+    "TrackingMode",
     "ViewerError",
     "ViewerSettings",
 ]

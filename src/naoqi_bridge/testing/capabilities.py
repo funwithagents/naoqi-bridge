@@ -22,6 +22,7 @@ PROBED: tuple[str, ...] = (
     "audio_in",
     "audio_inject",
     "camera",
+    "face_props",
     "touch_sensors",
     "dances",
     "body_actions",
@@ -55,7 +56,9 @@ CAPABILITIES: frozenset[str] = frozenset(PROBED) | frozenset(DECLARED)
 # What a kind of target must offer: a missing one fails the run. Probed names, plus
 # room_to_move on a sim, which the target itself grants; never what a person vouches for.
 PROFILES: Mapping[str, frozenset[str]] = {
-    "sim": frozenset({"sim", "audio_in", "audio_inject", "camera", "room_to_move"}),
+    "sim": frozenset(
+        {"sim", "audio_in", "audio_inject", "camera", "face_props", "room_to_move"}
+    ),
     "nao": frozenset({"audio_in", "camera", "touch_sensors", "body_actions"}),
     "none": frozenset(),
 }
@@ -158,7 +161,8 @@ def probe_capabilities(
 ) -> Probe:
     """Probe the target over `session` (a connected `qi.Session`) and the catalog of a
     bridge started on it. `owns_fake_audio`: the session started the sim, with the
-    `fake` audio input, so a test can play into its microphone."""
+    `fake` audio input, so a test can play into its microphone and put props in its
+    world."""
     listed: frozenset[str] | None = _safely(
         "the service list", lambda: _service_names(session), None
     )
@@ -173,6 +177,14 @@ def probe_capabilities(
         caps.add("sim")
         if owns_fake_audio:
             caps.add("audio_inject")
+            # Face props in its world, which its perception engine detects
+            # (specs/perception.md).
+            if _safely(
+                "face_props",
+                lambda: memory("NaoqiSim/Perception/Source") == "engine",
+                False,
+            ):
+                caps.add("face_props")
     elif listed is not None:
         caps.add("touch_sensors")  # a robot's sensors are physical
 

@@ -32,22 +32,29 @@ __all__ = [
     "AUDIO_CHANNELS",
     "BACKENDS",
     "CAMERA_RESOLUTIONS",
+    "ENGAGEMENT_MODES",
     "SIM_SPAWNS",
+    "TRACKING_MODES",
     "AudioChannel",
     "AudioStream",
+    "AwarenessSettings",
     "Backend",
     "CameraResolution",
     "CameraStream",
     "CameraStreams",
     "ConfigError",
+    "EngagementMode",
     "JointsStream",
     "JsonConfig",
     "NaoqiBridgeConfig",
+    "PerceptionModuleSettings",
+    "PerceptionSettings",
     "Reader",
     "RobotSettings",
     "SimSettings",
     "SimSpawn",
     "StreamSettings",
+    "TrackingMode",
     "ViewerSettings",
     "as_bool",
     "as_choice",
@@ -64,6 +71,22 @@ type SimSpawn = Literal["never", "auto", "always"]
 type CameraResolution = Literal["qqvga", "qvga", "vga", "4vga"]
 BACKENDS: tuple[Backend, ...] = ("real", "fake", "sim")
 AUDIO_CHANNELS: tuple[AudioChannel, ...] = ("front", "rear", "left", "right")
+
+# ALBasicAwareness's modes, by their Naoqi names (specs/awareness.md): how long it
+# stays on someone, and how it follows them.
+type EngagementMode = Literal["Unengaged", "SemiEngaged", "FullyEngaged"]
+ENGAGEMENT_MODES: tuple[EngagementMode, ...] = (
+    "Unengaged",
+    "SemiEngaged",
+    "FullyEngaged",
+)
+type TrackingMode = Literal["Head", "BodyRotation", "WholeBody", "MoveContextually"]
+TRACKING_MODES: tuple[TrackingMode, ...] = (
+    "Head",
+    "BodyRotation",
+    "WholeBody",
+    "MoveContextually",
+)
 SIM_SPAWNS: tuple[SimSpawn, ...] = ("never", "auto", "always")
 CAMERA_RESOLUTIONS: tuple[CameraResolution, ...] = ("qqvga", "qvga", "vga", "4vga")
 # The frame rates a camera stream may ask of Naoqi, inclusive.
@@ -344,6 +367,59 @@ class StreamSettings(JsonConfig):
         )
 
 
+@dataclass(frozen=True)
+class PerceptionModuleSettings(JsonConfig):
+    """A Naoqi perception module the bridge subscribes to at ``start()``."""
+
+    enabled: bool = False
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(cls, data, path, enabled=as_bool)
+
+
+@dataclass(frozen=True)
+class AwarenessSettings(JsonConfig):
+    """Whether the bridge starts Naoqi's basic awareness at ``start()``, and in which
+    modes (specs/awareness.md "Config"): a behaviour that moves the robot, so a block
+    of its own beside ``perception``; a session that started it stops it."""
+
+    enabled: bool = False
+    engagement_mode: EngagementMode = "Unengaged"
+    tracking_mode: TrackingMode = "Head"
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            enabled=as_bool,
+            engagement_mode=as_choice(ENGAGEMENT_MODES),
+            tracking_mode=as_choice(TRACKING_MODES),
+        )
+
+
+@dataclass(frozen=True)
+class PerceptionSettings(JsonConfig):
+    """Which of Naoqi's perception modules the bridge subscribes to at ``start()``
+    (specs/perception.md "Config"): off by default, each one makes the robot process
+    its camera."""
+
+    faces: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+    people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            faces=PerceptionModuleSettings.parse,
+            people=PerceptionModuleSettings.parse,
+        )
+
+
 def sim_installed() -> bool:
     """Whether naoqi-sim (the ``[sim]`` extra) can be imported."""
     try:
@@ -461,6 +537,8 @@ class NaoqiBridgeConfig(JsonConfig):
     backend: Backend = "fake"
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
+    perception: PerceptionSettings = field(default_factory=PerceptionSettings)
+    awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -497,6 +575,8 @@ class NaoqiBridgeConfig(JsonConfig):
             backend=as_choice(BACKENDS),
             robot=RobotSettings.parse,
             streams=StreamSettings.parse,
+            perception=PerceptionSettings.parse,
+            awareness=AwarenessSettings.parse,
             sim=SimSettings.parse,
             viewer=ViewerSettings.parse,
         )
