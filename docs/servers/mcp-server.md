@@ -69,7 +69,7 @@ Models tend to answer in text instead of calling `say` when asked to *be* the ro
 | `stand_up()`, `sit_down()` | Postures; on a Pepper, `sit_down` answers that it has no Sit posture |
 | `get_dance_list()` | The installed dances, as JSON (`id`, `behavior_name`, `localized_name`, `description`); call before `dance` |
 | `dance(dance_id)`, `stop_dance(dance_id)` | Start a dance; stop it |
-| `get_expressive_reaction_types()` | `["Happy", "Proud", "Laugh", "Sad", "HeadTouched"]`, as installed |
+| `get_expressive_reaction_types()` | the 17 types: `Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Angry`, … `HeadTouched` ([../reference/api.md](../reference/api.md)) |
 | `expressive_reaction(reaction_type)`, `stop_expressive_reaction(reaction_type)` | Play a random animation of that type; stop it |
 | `get_body_actions_list()` | The installed body actions (raise or stretch an arm), as JSON |
 | `body_action(body_action_id)`, `stop_body_action(body_action_id)` | Start one; stop it |

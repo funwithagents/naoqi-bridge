@@ -11,6 +11,7 @@ import pytest
 from support import naoqi
 
 from naoqi_bridge import NaoqiBridge, NotSupportedError, RobotInfo
+from naoqi_bridge.bridge import REACTION_TYPES, build_catalog
 from naoqi_bridge.testing import LiveTarget, live_config
 
 
@@ -27,6 +28,21 @@ def test_connects_and_reads_a_catalog():
     # Every Naoqi the bridge targets holds the `animations` package's reactions; what
     # else its catalog holds (dances, body actions, apps) is a capability.
     assert "Happy" in asyncio.run(run())
+
+
+def test_every_reaction_type_has_animations_on_the_target():
+    """The `animations` library tags its emotions alike on a NAO and a Pepper: every
+    type but HeadTouched (a dialog package's) is installed. Reads the packages only."""
+
+    async def run() -> dict[str, int]:
+        async with NaoqiBridge(live_config()) as bridge:
+            packages = await asyncio.to_thread(bridge.robot.list_packages)
+        catalog = build_catalog(packages)
+        return {t: len(catalog.reactions[t]) for t in REACTION_TYPES}
+
+    counts = asyncio.run(run())
+    missing = [t for t, n in counts.items() if n == 0 and t != "HeadTouched"]
+    assert missing == [], counts
 
 
 def test_the_robot_says_which_it_is_and_a_posture_it_lacks_is_refused(

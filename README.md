@@ -75,7 +75,7 @@ async with NaoqiBridge.from_dict({"backend": "real", "robot": {"ip": "192.168.1.
 | Feature | What you get |
 |---|---|
 | **One async API in human terms** | A small set of `async` verbs: speech (`say`, `set_tts_language`), motors and postures (`wake_up`, `rest`, `stand_up`, `sit_down`), the eyes, breathing, basic awareness, any installed behavior by name; the same code on a robot, a simulator and an offline fake |
-| **A catalog of what's installed** | The robot's packages classified into dances, expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`, `HeadTouched`), body actions and apps, each with an id, its names and description; `dance(id)`, `expressive_reaction(type)`, `body_action(id)`, `run_app(id)` play them and `current_*` says what is playing |
+| **A catalog of what's installed** | The robot's packages classified into dances, expressive reactions (17 types: `Happy`, `Surprised`, `Angry`, `Hey`, `HeadTouched`…), body actions and apps, each with an id, its names and description; `dance(id)`, `expressive_reaction(type)`, `body_action(id)`, `run_app(id)` play them and `current_*` says what is playing |
 | **Failures that say why** | A verb returns `None` or raises a typed error with a message an agent can act on: `MotorsOffError` (call `wake_up`), `ValueError` naming the known ids, `CommandFailedError` with Naoqi's error chained. Never a `bool` |
 | **Everything is cancellable** | Cancel the task awaiting `say`, a posture move, a dance or any behavior and the robot has stopped by the time the `CancelledError` reaches you, in bounded time, with the session ready for the next verb |
 | **Touch** | `on_touch` fires a `TouchEvent` for each of the head's tactile sensors, pressed or released, on your event loop. Always on, no config needed |
