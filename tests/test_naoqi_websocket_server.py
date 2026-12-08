@@ -16,22 +16,27 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from types import SimpleNamespace
 from typing import Any, Self
 
+import numpy as np
 import pytest
 import websockets
 from PIL import Image
 
 from naoqi_bridge import naoqi_websocket_server
 from naoqi_bridge.bridge import NaoqiBridge
+from naoqi_bridge.camera import DepthFrame
 from naoqi_bridge.config import (
     AudioStream,
     CameraStream,
     CameraStreams,
+    DepthCameraStream,
     JointsStream,
     NaoqiBridgeConfig,
     StreamSettings,
 )
 from naoqi_bridge.fake_robot import (
     FAKE_CAMERA_TRANSFORMS,
+    FAKE_DEPTH_CAMERA_FOV,
+    FAKE_DEPTH_CAMERA_TRANSFORM,
     JOINT_NAMES,
     NAO_V5,
     POSTURE_ANGLES,
@@ -375,7 +380,7 @@ def test_joints_and_audio_stream_to_the_client_during_its_session():
 def test_disabled_streams_send_nothing():
     socket, _ = session([command("c1", "WakeUp")], answers=1)
     assert socket.of("Joints") == [] and socket.of("Audio") == []
-    assert socket.of("Frame") == []
+    assert socket.of("Frame") == [] and socket.of("DepthFrame") == []
 
 
 def test_frames_of_the_enabled_camera_stream_as_jpeg_during_the_session():
@@ -415,6 +420,42 @@ def test_frames_of_the_enabled_camera_stream_as_jpeg_during_the_session():
     assert blue > 200 and red < 50
     assert frame["cameraTransform"] == list(FAKE_CAMERA_TRANSFORMS["top"])
     assert len(frame["fov"]) == 2
+
+
+def test_depth_frames_stream_as_raw_millimetres_during_the_session(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(FakeNaoqiRobot, "DEPTH_CAMERA", True)
+    config = NaoqiWebsocketServerConfig(
+        bridge=NaoqiBridgeConfig(
+            streams=StreamSettings(
+                depth_camera=DepthCameraStream(enabled=True, resolution="qqvga", fps=30)
+            )
+        ),
+        server=LOOPBACK,
+    )
+
+    async def run() -> tuple[MemorySocket, DepthFrame]:
+        async with NaoqiBridge(config.bridge) as bridge:
+            socket = MemorySocket([], until=lambda s: len(s.of("DepthFrame")) >= 3)
+            await ClientSession(bridge, config, socket).serve()
+            latest = bridge.depth_camera.latest()
+            assert latest is not None
+        return socket, latest
+
+    socket, latest = asyncio.run(run())
+    assert socket.of("Frame") == []  # no colour camera is on
+    frames = socket.of("DepthFrame")
+    ids = [f["frameId"] for f in frames]
+    assert ids == sorted(set(ids)) and ids[-1] <= latest.frame_id  # each frame once
+    frame = frames[-1]
+    assert (frame["width"], frame["height"]) == (160, 120)
+    assert (frame["format"], frame["unit"]) == ("uint16le", "mm")
+    depth = np.frombuffer(base64.b64decode(frame["data"]), "<u2").reshape(120, 160)
+    assert not depth[0].any()  # the fake's row without a reading
+    assert int(depth[1, -1]) - int(depth[1, 0]) == 4000  # its 1 m to 5 m ramp
+    assert frame["cameraTransform"] == list(FAKE_DEPTH_CAMERA_TRANSFORM)
+    assert frame["fov"] == list(FAKE_DEPTH_CAMERA_FOV)
 
 
 # --- the server: listener and single-client policy ----------------------------

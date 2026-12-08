@@ -32,6 +32,7 @@ __all__ = [
     "AUDIO_CHANNELS",
     "BACKENDS",
     "CAMERA_RESOLUTIONS",
+    "DEPTH_CAMERA_RESOLUTIONS",
     "ENGAGEMENT_MODES",
     "SIM_SPAWNS",
     "TRACKING_MODES",
@@ -43,6 +44,8 @@ __all__ = [
     "CameraStream",
     "CameraStreams",
     "ConfigError",
+    "DepthCameraResolution",
+    "DepthCameraStream",
     "EngagementMode",
     "JointsStream",
     "JsonConfig",
@@ -69,6 +72,8 @@ type Backend = Literal["real", "fake", "sim"]
 type AudioChannel = Literal["front", "rear", "left", "right"]
 type SimSpawn = Literal["never", "auto", "always"]
 type CameraResolution = Literal["qqvga", "qvga", "vga", "4vga"]
+# The depth camera serves QVGA at most; asked for more, it serves 80x60 (specs/depth_camera.md).
+type DepthCameraResolution = Literal["qqvga", "qvga"]
 BACKENDS: tuple[Backend, ...] = ("real", "fake", "sim")
 AUDIO_CHANNELS: tuple[AudioChannel, ...] = ("front", "rear", "left", "right")
 
@@ -89,6 +94,7 @@ TRACKING_MODES: tuple[TrackingMode, ...] = (
 )
 SIM_SPAWNS: tuple[SimSpawn, ...] = ("never", "auto", "always")
 CAMERA_RESOLUTIONS: tuple[CameraResolution, ...] = ("qqvga", "qvga", "vga", "4vga")
+DEPTH_CAMERA_RESOLUTIONS: tuple[DepthCameraResolution, ...] = ("qqvga", "qvga")
 # The frame rates a camera stream may ask of Naoqi, inclusive.
 CAMERA_FPS_RANGE = (1, 30)
 
@@ -311,14 +317,7 @@ class CameraStream(JsonConfig):
             f"must be one of {', '.join(map(repr, CAMERA_RESOLUTIONS))}, "
             f"got {self.resolution!r}",
         )
-        low, high = CAMERA_FPS_RANGE
-        _require(
-            not isinstance(self.fps, bool)
-            and isinstance(self.fps, int)
-            and low <= self.fps <= high,
-            "fps",
-            f"must be an integer from {low} to {high}, got {self.fps!r}",
-        )
+        _require_camera_fps(self.fps)
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
@@ -330,6 +329,15 @@ class CameraStream(JsonConfig):
             resolution=as_choice(CAMERA_RESOLUTIONS),
             fps=as_int,
         )
+
+
+def _require_camera_fps(fps: int) -> None:
+    low, high = CAMERA_FPS_RANGE
+    _require(
+        not isinstance(fps, bool) and isinstance(fps, int) and low <= fps <= high,
+        "fps",
+        f"must be an integer from {low} to {high}, got {fps!r}",
+    )
 
 
 @dataclass(frozen=True)
@@ -347,6 +355,36 @@ class CameraStreams(JsonConfig):
 
 
 @dataclass(frozen=True)
+class DepthCameraStream(JsonConfig):
+    """The depth camera's feed (specs/depth_camera.md "Config"): QQVGA or QVGA, and
+    the rate asked of Naoqi, which is also the feed's pull rate."""
+
+    enabled: bool = False
+    resolution: DepthCameraResolution = "qqvga"
+    fps: int = 10
+
+    def __post_init__(self) -> None:
+        _require(
+            self.resolution in DEPTH_CAMERA_RESOLUTIONS,
+            "resolution",
+            f"must be one of {', '.join(map(repr, DEPTH_CAMERA_RESOLUTIONS))} (the "
+            f"depth camera serves 80x60 for more), got {self.resolution!r}",
+        )
+        _require_camera_fps(self.fps)
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            enabled=as_bool,
+            resolution=as_choice(DEPTH_CAMERA_RESOLUTIONS),
+            fps=as_int,
+        )
+
+
+@dataclass(frozen=True)
 class StreamSettings(JsonConfig):
     """Which robot streams the bridge subscribes to at ``start()``. Touch has no
     switch: it costs nothing and is always on."""
@@ -354,6 +392,7 @@ class StreamSettings(JsonConfig):
     joints: JointsStream = field(default_factory=JointsStream)
     audio: AudioStream = field(default_factory=AudioStream)
     cameras: CameraStreams = field(default_factory=CameraStreams)
+    depth_camera: DepthCameraStream = field(default_factory=DepthCameraStream)
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
@@ -364,6 +403,7 @@ class StreamSettings(JsonConfig):
             joints=JointsStream.parse,
             audio=AudioStream.parse,
             cameras=CameraStreams.parse,
+            depth_camera=DepthCameraStream.parse,
         )
 
 

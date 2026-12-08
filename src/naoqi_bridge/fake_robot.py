@@ -11,11 +11,11 @@ from __future__ import annotations
 import copy
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .config import AudioChannel, CameraResolution
+from .config import AudioChannel, CameraResolution, DepthCameraResolution
 from .robot import (
     AUDIO_SAMPLE_RATE,
     AudioCallback,
@@ -24,6 +24,7 @@ from .robot import (
     AwarenessRead,
     Camera,
     CameraRead,
+    DepthCameraRead,
     FacesCallback,
     PeopleCallback,
     PeopleKey,
@@ -40,6 +41,8 @@ __all__ = [
     "CAMERA_SIZES",
     "FAKE_CAMERA_FOV",
     "FAKE_CAMERA_TRANSFORMS",
+    "FAKE_DEPTH_CAMERA_FOV",
+    "FAKE_DEPTH_CAMERA_TRANSFORM",
     "JOINT_NAMES",
     "NAO_V5",
     "PEPPER",
@@ -49,6 +52,7 @@ __all__ = [
     "FakeFace",
     "FakeNaoqiRobot",
     "fake_camera_pixels",
+    "fake_depth_pixels",
     "fake_person",
 ]
 
@@ -294,14 +298,36 @@ def fake_camera_pixels(width: int, height: int, index: int) -> bytes:
     return row * height
 
 
-@dataclass
-class _FakeCamera:
-    """A subscribed camera: the frame it serves until its period is up."""
+# A Pepper 1.8a's depth sensor (specs/depth_camera.md "What the robot serves"): its field
+# of view, and its pose in FRAME_ROBOT measured on the robot with its head level.
+FAKE_DEPTH_CAMERA_FOV = (1.0226, 0.7966)
+FAKE_DEPTH_CAMERA_TRANSFORM = (
+    1.0, 0.0, -0.01, 0.072,
+    0.0, 1.0, -0.01, 0.034,
+    0.01, 0.01, 1.0, 1.040,
+    0.0, 0.0, 0.0, 1.0,
+)  # fmt: skip
 
-    width: int
-    height: int
+
+def fake_depth_pixels(width: int, height: int, index: int) -> bytes:
+    """The fake's depth image for frame ``index``, uint16 little-endian millimetres:
+    no reading (0) on row 0, then a ramp from 1 m on the left to 5 m on the right,
+    shifted by the frame index modulo 256."""
+    row = b"".join(
+        (1000 + 4000 * x // max(width - 1, 1) + index % 256).to_bytes(2, "little")
+        for x in range(width)
+    )
+    return bytes(2 * width) + row * (height - 1)
+
+
+@dataclass
+class _FakeCamera[R: (CameraRead, DepthCameraRead)]:
+    """A subscribed camera: the frame it serves until its period is up, and how to
+    make the next one from its index and Naoqi timestamp."""
+
     fps: int
-    frame: CameraRead
+    make: Callable[[int, float], R]
+    frame: R
     index: int
     served_at: float  # time.monotonic() when ``frame`` became current
 
@@ -373,6 +399,9 @@ class FakeNaoqiRobot:
     # Which robot it is (read_robot): a NAO V5; a test sets PEPPER on the class before
     # the bridge starts, since the bridge reads it at start().
     ROBOT: RobotRead = NAO_V5
+    # Whether it has a depth camera (has_depth_camera): a NAO V5 has none; a test sets
+    # True on the class for a Pepper 1.8a's, independently of ROBOT.
+    DEPTH_CAMERA: bool = False
 
     def __init__(self) -> None:
         self.commands: list[tuple[str, dict[str, Any]]] = []
@@ -394,7 +423,8 @@ class FakeNaoqiRobot:
         self._audio_stop = threading.Event()
         self._audio_thread: threading.Thread | None = None
         self.camera_period_s: float | None | Literal["fps"] = "fps"
-        self._cameras: dict[Camera, _FakeCamera] = {}
+        self._cameras: dict[Camera, _FakeCamera[CameraRead]] = {}
+        self._depth_camera: _FakeCamera[DepthCameraRead] | None = None
         self._faces_callback: FacesCallback | None = None
         self._people_callback: PeopleCallback | None = None
         self._awareness_callback: AwarenessCallback | None = None
@@ -458,6 +488,7 @@ class FakeNaoqiRobot:
         self._stop_audio_push()
         with self._lock:
             self._cameras.clear()
+            self._depth_camera = None
         with self._lock:  # over once this returns, as on the robot
             for stop in self._running.values():
                 stop.set()
@@ -617,14 +648,20 @@ class FakeNaoqiRobot:
     ) -> None:
         self._record("subscribe_camera", camera=camera, resolution=resolution, fps=fps)
         width, height = CAMERA_SIZES[resolution]
+
+        def make(index: int, naoqi_ts: float) -> CameraRead:
+            return CameraRead(
+                width=width,
+                height=height,
+                data=fake_camera_pixels(width, height, index),
+                naoqi_ts=naoqi_ts,
+                fov=FAKE_CAMERA_FOV,
+                transform=FAKE_CAMERA_TRANSFORMS[camera],
+            )
+
         with self._lock:
             self._cameras[camera] = _FakeCamera(
-                width,
-                height,
-                fps,
-                self._camera_frame(camera, width, height, 0, 0.0),
-                0,
-                time.monotonic(),
+                fps, make, make(0, 0.0), 0, time.monotonic()
             )
 
     def read_camera(self, camera: Camera) -> CameraRead | None:
@@ -634,39 +671,69 @@ class FakeNaoqiRobot:
             state = self._cameras.get(camera)
             if state is None:
                 raise RuntimeError(f"the {camera} camera is not subscribed")
-            period = self.camera_period_s
-            if period == "fps":
-                period = 1.0 / state.fps
-            now = time.monotonic()
-            if period is not None and now - state.served_at >= period:
-                state.index += 1
-                state.served_at = now
-                state.frame = self._camera_frame(
-                    camera,
-                    state.width,
-                    state.height,
-                    state.index,
-                    state.frame.naoqi_ts + period,
-                )
-            return state.frame
+            return self._serve(state)
 
     def unsubscribe_camera(self, camera: Camera) -> None:
         self._record("unsubscribe_camera", camera=camera)
         with self._lock:
             self._cameras.pop(camera, None)
 
-    @staticmethod
-    def _camera_frame(
-        camera: Camera, width: int, height: int, index: int, naoqi_ts: float
-    ) -> CameraRead:
-        return CameraRead(
-            width=width,
-            height=height,
-            data=fake_camera_pixels(width, height, index),
-            naoqi_ts=naoqi_ts,
-            fov=FAKE_CAMERA_FOV,
-            transform=FAKE_CAMERA_TRANSFORMS[camera],
-        )
+    def has_depth_camera(self) -> bool:
+        if not self.connected:
+            raise RobotConnectionError("not connected")
+        return self.DEPTH_CAMERA
+
+    def subscribe_depth_camera(
+        self, resolution: DepthCameraResolution, fps: int
+    ) -> None:
+        self._record("subscribe_depth_camera", resolution=resolution, fps=fps)
+        if not self.DEPTH_CAMERA:  # as ALVideoDevice refuses a camera it doesn't have
+            raise RuntimeError(
+                "ALVideoDevice refused to subscribe NaoqiBridgeCameraDepth"
+            )
+        width, height = CAMERA_SIZES[resolution]
+
+        def make(index: int, naoqi_ts: float) -> DepthCameraRead:
+            return DepthCameraRead(
+                width=width,
+                height=height,
+                data=fake_depth_pixels(width, height, index),
+                naoqi_ts=naoqi_ts,
+                fov=FAKE_DEPTH_CAMERA_FOV,
+                transform=FAKE_DEPTH_CAMERA_TRANSFORM,
+            )
+
+        with self._lock:
+            self._depth_camera = _FakeCamera(
+                fps, make, make(0, 0.0), 0, time.monotonic()
+            )
+
+    def read_depth_camera(self) -> DepthCameraRead | None:
+        if not self.connected:
+            raise RobotConnectionError("not connected")
+        with self._lock:
+            state = self._depth_camera
+            if state is None:
+                raise RuntimeError("the depth camera is not subscribed")
+            return self._serve(state)
+
+    def unsubscribe_depth_camera(self) -> None:
+        self._record("unsubscribe_depth_camera")
+        with self._lock:
+            self._depth_camera = None
+
+    def _serve[R: (CameraRead, DepthCameraRead)](self, state: _FakeCamera[R]) -> R:
+        """The camera's current frame, a new one once its period is up, as
+        ``getImageRemote`` serves it. Called under the lock."""
+        period = self.camera_period_s
+        if period == "fps":
+            period = 1.0 / state.fps
+        now = time.monotonic()
+        if period is not None and now - state.served_at >= period:
+            state.index += 1
+            state.served_at = now
+            state.frame = state.make(state.index, state.frame.naoqi_ts + period)
+        return state.frame
 
     # region Perception (specs/perception.md "The seam")
 

@@ -38,6 +38,7 @@ Exactly one client at a time. A new connection ends the previous session (its st
 - **Joints:** a task follows `bridge.joints.changes()` and sends a `Joints` message per published sample. It is latest-wins, so a slow connection skips poses rather than lagging.
 - **Audio:** a task drains one `bridge.audio_input()` subscriber and sends an `Audio` message per chunk, base64-encoding it here, where the JSON transport needs it ([microphone.md](microphone.md)).
 - **Frames:** for each enabled camera, a task follows `bridge.cameras[camera].frames()` and sends a `Frame` message per frame it gets, JPEG-encoded with Pillow off the event loop (`asyncio.to_thread`, quality 80) and base64-encoded here ([camera.md](camera.md)). `frames()` is latest-wins, so a slow connection or encode skips frames rather than lagging.
+- **Depth frames:** when the config enables the depth camera, a task follows `bridge.depth_camera.frames()` and sends a `DepthFrame` message per frame it gets: the raw millimetres, base64, not compressed, since JPEG can't carry 16 bits ([depth_camera.md](depth_camera.md) "The WebSocket server"). Latest-wins, as `Frame`.
 
 The joints, audio and frame tasks are cancelled and the touch handler unsubscribed when the client leaves, so nothing is sent after it.
 
@@ -59,6 +60,7 @@ Every message, both directions, is `{"id": <string>, "data": <object>}`.
 | `Joints` | `{jointsNames, jointsAngles}` (every `streams.joints.period_s`) |
 | `Audio` | `{rate, channels, nbSamplesPerChannel, data: base64 PCM16LE}`, one per mic chunk |
 | `Frame` | `{camera: "top" \| "bottom", frameId, width, height, format: "jpeg", data: base64 JPEG, cameraTransform: [16 floats, row-major 4×4, camera → FRAME_ROBOT], fov: [horizontal, vertical] radians}`, one per published frame of each enabled camera ([camera.md](camera.md)) |
+| `DepthFrame` | `{frameId, width, height, format: "uint16le", unit: "mm", data: base64 of the raw depth (little-endian `uint16` millimetres, 0 = no reading, row-major), cameraTransform: [16 floats, row-major 4×4, sensor → FRAME_ROBOT], fov: [horizontal, vertical] radians}`, one per published depth frame while `streams.depth_camera` is enabled. An addition: the version stays 3 |
 | `Log` | `{log, logLevel}` — the session's own log lines (connection, each command's start and result, bad input) mirrored to the client; the listener's and the library's logs aren't |
 
 ### Commands (`commandId` → `commandData` → `NaoqiBridge` verb)

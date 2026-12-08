@@ -25,6 +25,7 @@ PROBED: tuple[str, ...] = (
     "audio_in",
     "audio_inject",
     "camera",
+    "depth_camera",
     "face_props",
     "sit",
     "touch_sensors",
@@ -204,6 +205,10 @@ def probe_capabilities(
     probes: dict[str, Callable[[], bool]] = {
         "audio_in": lambda: source("Audio", "ALAudioDevice"),
         "camera": lambda: source("Camera", "ALVideoDevice"),
+        # A sim reports a depth camera it never feeds (specs/depth_camera.md).
+        "depth_camera": lambda: (
+            not on_sim and bool(session.service("ALVideoDevice").hasDepthCamera())
+        ),
         "dances": lambda: bool(catalog.get_dance_behaviors()),
         "body_actions": lambda: bool(catalog.get_body_action_behaviors()),
         "apps": lambda: bool(catalog.get_app_behaviors()),
