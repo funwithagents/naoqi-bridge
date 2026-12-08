@@ -82,7 +82,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
-| Depth camera (`bridge.depth_camera`, the `DepthFrame` message) | Built and tested on the fake and a stub `qi`; measured on a real Pepper 1.8a (Dec 8, 2026); its live test needs a Pepper 1.8a, as no sim feeds depth ([depth_camera.md](depth_camera.md)) |
+| Depth camera (`bridge.depth_camera`, the `DepthFrame` message) | Built and tested on the fake and a stub `qi`; the live test passes on a real Pepper 1.8a (Dec 8, 2026, 6 to 7 fps at QQVGA, 10 asked); not in CI, as no sim feeds depth ([depth_camera.md](depth_camera.md)) |
 | Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; on a Nao (NAOqi 2.1.4.13) in guided sessions with a person, whose measurements the specs record, not by the live tier, whose perception tests need face props ([perception.md](perception.md), [awareness.md](awareness.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
 | WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |

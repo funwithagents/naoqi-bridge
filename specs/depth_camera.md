@@ -19,7 +19,7 @@ tests:
 
 # Depth camera — a Pepper's 3D sensor, beside the colour cameras (`camera.py`)
 
-**Status:** Stable
+**Status:** Implemented
 
 ## Purpose
 
@@ -190,7 +190,7 @@ The MCP server exposes no depth camera, as it exposes no colour camera ([camera.
 - on a stub `qi`: `has_depth_camera` asks `hasDepthCamera`; the subscription clears the stale handles then asks index 2 in colorspace 17; a read pulls the image, then `CameraDepth`'s pose, then releases; a buffer in another colorspace or of the wrong size is a `ValueError`;
 - the WebSocket session sends a `DepthFrame` per published frame whose decoded data is the frame's.
 
-**Live tier.** A new probed capability, **`depth_camera`**: Naoqi serves depth frames. Absent on naoqi-sim (whose depth device is fed nothing, though it reports one), elsewhere `ALVideoDevice.hasDepthCamera()`. A test gated on it enables the depth camera at `qqvga`, 10 fps, waits up to 3 s for `latest()`, and asserts a 160×120 frame of `width × height × 2` bytes, a plausible pose (last row `0 0 0 1`, the sensor between 0.85 and 1.3 m on a Pepper), a field of view between 0.5 and 1.5 rad each way, readings on at least a tenth of the pixels and every reading under 10 m, and at least 5 frames in the next second; it records the rate. It runs on a real Pepper 1.8a only: not in CI, which has only sims.
+**Live tier.** A new probed capability, **`depth_camera`**: Naoqi serves depth frames. Absent on naoqi-sim (whose depth device is fed nothing, though it reports one), elsewhere `ALVideoDevice.hasDepthCamera()`. A test gated on it enables the depth camera at `qqvga`, 10 fps, waits up to 3 s for `latest()`, and asserts a 160×120 frame of `width × height × 2` bytes, a plausible pose (last row `0 0 0 1`, the sensor between 0.85 and 1.3 m on a Pepper), a field of view between 0.5 and 1.5 rad each way, readings on at least a tenth of the pixels and every reading under 10 m, and at least 5 frames in the next second; it records the rate and the share of pixels read. It runs on a real Pepper 1.8a only: not in CI, which has only sims. On the Pepper 1.8a (Dec 8, 2026, the head down at rest, Autonomous Life off), three runs gave 6, 7 and 7 fps at 10 asked, with readings on 75 to 77% of the pixels: the sensor serves somewhat below the rate asked at QQVGA (8 new frames a second pulled flat out at 10 asked, 18 at 30).
 
 ## Relationship to the other specs
 
