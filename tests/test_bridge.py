@@ -166,6 +166,145 @@ def test_catalog_tolerates_sub_behaviors_without_names_or_tags():
     assert catalog.body_actions["UpRArm"].description == "Raise right arm"
 
 
+def _package(
+    uuid: str, name: str, description: str, behaviors: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """A package in packages2 shape, as a Pepper's NAOqi 2.5 lists it."""
+    return {
+        "uuid": uuid,
+        "elems": {
+            "names": {"en_US": name, "fr_FR": name},
+            "descriptions": {"en_US": description},
+            "contents": {"behaviors": behaviors},
+        },
+    }
+
+
+def _entry(
+    path: str, *, tags: list[str] | None = None, **fields: Any
+) -> dict[str, Any]:
+    return {
+        "path": path,
+        "langToName": fields.pop("names", None),
+        "langToDesc": fields.pop("descriptions", None),
+        "langToTags": {"en_US": tags} if tags is not None else None,
+        **fields,
+    }
+
+
+# Shapes from a Pepper's package list (NAOqi 2.5.10.7), trimmed.
+PEPPER_PACKAGES = [
+    # Tagged a dance; its description says so with a capital.
+    _package("akb48", "AKB48", 'Dance "AKB48 - Heavy Rotation"', [_entry(".")]),
+    # #dance, on a sub-behavior with no name or description of its own.
+    _package(
+        "dance_date",
+        "dance-date",
+        "Dance dedicated to the Atelier.\r\n",
+        [_entry("behavior_1", tags=["#dance"], userRequestable=True)],
+    ),
+    # Only the package says dance: its launcher is the dance, its parts are not.
+    _package(
+        "arcadia",
+        "Arcadia Dance",
+        "Arcadia dance is a dance based on an electronic music.",
+        [
+            _entry("body"),
+            _entry("body_launcher", nature="interactive"),
+            _entry(
+                "full_launcher",
+                names={"en_US": "Arcadia Dance"},
+                userRequestable=True,
+            ),
+        ],
+    ),
+    # No tag: its description names it a dance.
+    _package(
+        "marumori", "Maru Maru Mori Mori!", "Pepper's 'Maru' dance.", [_entry(".")]
+    ),
+    # An app started from a sub-behavior, named by its package.
+    _package(
+        "seeandlisten",
+        "See and Listen",
+        "Come closer, hide your face and snap your fingers!",
+        [_entry("main", userRequestable=True), _entry("parts/intro")],
+    ),
+    # "guidance" is no dance.
+    _package("tour", "Tour", "Gives guidance around the shop.", [_entry(".")]),
+    # A NAO's (2.1): no userRequestable, but a solitary activity, and Choregraphe's tool.
+    _package(
+        "stay-relaxed-0355b7",
+        "Stay Relaxed",
+        "Keep the robot's arms and legs unstiffened while seated.",
+        [_entry(".", nature="solitary")],
+    ),
+    _package(
+        "animationMode",
+        "Animation mode",
+        "Puts the robot in puppet-like mode.",
+        [_entry(".", nature="interactive")],
+    ),
+    # Run in the background by Autonomous Life: its manifest says no user launches it.
+    _package(
+        "000_orientation",
+        "Orientation",
+        "With Orientation, your robot can learn his surroundings.",
+        [_entry(".", userRequestable=False, nature=""), _entry("helper")],
+    ),
+    # The animation library: its waiting animations are tagged dance, and aren't.
+    _package(
+        "animations",
+        "Animation Library",
+        "",
+        [_entry("Stand/Waiting/FunnyDancer_1", tags=["dance", "funny"])],
+    ),
+    _package(
+        "dialog_move_hands",
+        "dialog_move_hands",
+        "",
+        [_entry("animations/OpenLHand"), _entry("animations/UpBothArms")],
+    ),
+    _package(
+        "dialog_move_head",
+        "dialog_move_head",
+        "",
+        [_entry("animations/LookUp"), _entry("animations/NodTwice")],
+    ),
+    _package(
+        "dialog_move_arms", "dialog_move_arms", "", [_entry("animations/UpBothArms")]
+    ),
+]
+
+
+def test_a_peppers_dances_apps_and_body_actions_are_found():
+    catalog = build_catalog(PEPPER_PACKAGES)
+
+    assert set(catalog.dances) == {
+        "akb48",
+        "dance_date/behavior_1",
+        "arcadia/full_launcher",
+        "marumori",
+    }
+    date = catalog.dances["dance_date/behavior_1"]
+    assert date.localized_name.en_US == "dance-date"  # its package's name
+    assert date.description == "Dance dedicated to the Atelier."
+
+    assert set(catalog.apps) == {"seeandlisten/main", "tour"}
+    assert catalog.apps["seeandlisten/main"].localized_name.en_US == "See and Listen"
+
+    actions = {key: action.description for key, action in catalog.body_actions.items()}
+    assert actions == {
+        "OpenLHand": "Open left hand",
+        "UpBothArms": "Raise both arms",
+        "LookUp": "Look up",
+        "NodTwice": "Nod twice",  # a leaf not in the table, spelled out
+    }
+    # Held by two packages: dialog_move_arms's, whichever comes first.
+    assert catalog.body_actions["UpBothArms"].behavior_name == (
+        "dialog_move_arms/animations/UpBothArms"
+    )
+
+
 def test_getters_serve_the_robot_catalog_once_started():
     async def run() -> tuple[int, int, list[str]]:
         bridge = NaoqiBridge("fake")

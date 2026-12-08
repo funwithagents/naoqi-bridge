@@ -14,9 +14,9 @@ from support import (
     app_behavior,
     behavior_running,
     dance_behavior,
-    first_app,
     first_body_action,
     first_dance,
+    lasting_app,
     wait_until,
 )
 
@@ -148,21 +148,28 @@ def test_stop_dance_ends_a_dance_and_its_verb_returns():
 
 @pytest.mark.requires("apps")
 def test_stop_app_ends_an_app_and_its_verb_returns():
-    async def run() -> tuple[float, bool, tuple[str, ...]]:
+    async def run() -> tuple[float, float, bool, tuple[str, ...]]:
         async with live_session(live_config(), motion=True) as bridge:
-            app_id = first_app(bridge)
+            app = await lasting_app(bridge)
+            app_id = app.id
             behavior = app_behavior(bridge, app_id)
             running = asyncio.create_task(bridge.run_app(app_id))
             await wait_until(lambda: behavior_running(bridge, behavior))
             await asyncio.sleep(1.0)
             started = time.monotonic()
             await bridge.stop_app(app_id)
-            async with asyncio.timeout(5.0):
+            async with asyncio.timeout(5.0 + app.naoqi_stop_s):
                 await running  # ends normally: stopped, not cancelled
             elapsed = time.monotonic() - started
-            return elapsed, behavior_running(bridge, behavior), bridge.current_apps
+            return (
+                elapsed,
+                app.naoqi_stop_s,
+                behavior_running(bridge, behavior),
+                bridge.current_apps,
+            )
 
-    elapsed, still_running, tracked = asyncio.run(run())
-    assert elapsed < 2.0
+    elapsed, naoqi_stop_s, still_running, tracked = asyncio.run(run())
+    # The bridge adds under a second to what NAOqi takes to stop the app itself.
+    assert elapsed < max(2.0, naoqi_stop_s + 1.0)
     assert not still_running
     assert tracked == ()

@@ -73,7 +73,7 @@ A capability is a name in a closed vocabulary. It comes from one of two sources,
 | `audio_inject` | A test can play a sound into the microphone | The session owns the sim (`LiveTarget.sim` isn't `None`) and its audio input is `fake` | ✅ | ✅ | ✅ | ❌ |
 | `touch_sensors` | Head touch sensors a person can press | Not naoqi-sim: its sensors aren't physical. Pressing them programmatically will be a capability of its own (Open questions) | ❌ | ❌ | ❌ | ✅ |
 | `dances` | The catalog holds at least one dance | `get_dance_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
-| `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | ✅ (`dialog_move_arms`) |
+| `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | ✅ (`dialog_move_*`) |
 | `apps` | The catalog holds at least one app | `get_app_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
 | `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, the `ALVideoDevice` service exists | ✅ (`render` source) | ✅ | ✅ | ✅ |
 | `sit` | The robot has a Sit posture: `sit_down` can run | `"Sit"` in the posture list the probe's bridge read at `start()` (`bridge.robot_info.postures`, [bridge.md](bridge.md) "The robot"). A Pepper has none. Gates the tests that sit | ✅ | ❌ | ✅ | ✅ |
