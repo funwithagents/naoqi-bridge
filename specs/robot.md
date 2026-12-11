@@ -4,11 +4,13 @@ code:
   - src/naoqi_bridge/real_robot.py
   - src/naoqi_bridge/sim_robot.py
   - src/naoqi_bridge/fake_robot.py
+  - src/naoqi_bridge/qi_transport.py
 tests:
   - tests/test_robot.py
   - tests/test_real_robot.py
   - tests/test_sim_robot.py
   - tests/test_fake_robot.py
+  - tests/test_qi_transport.py
   - tests-e2e/test_live_robot.py
 ---
 
@@ -39,7 +41,7 @@ So the seam is a **first-party `NaoqiRobot` Protocol**, with one class per backe
 | `sim` | `SimNaoqiRobot(*, connect_timeout_s=5.0, sit_through_crouch=False)`, a `RealNaoqiRobot` | The same calls, to naoqi-sim at `127.0.0.1:9559`; sits through Crouch on NAOqi 2.8 (below) |
 | `fake` (default) | `FakeNaoqiRobot()` | Records every command, serves a fixed package list, simulates behavior runs and sensor events |
 
-Each lives in its own module: `robot.py` holds what they share (the Protocol, the callback types, `TOUCH_KEYS` / `AUDIO_SAMPLE_RATE` / `AUDIO_CHANNEL_CODES`, the camera constants and `CameraRead` of [camera.md](camera.md), `RobotConnectionError`) and `build_robot`; `real_robot.py` holds `RealNaoqiRobot`; `sim_robot.py` holds `SimNaoqiRobot`; `fake_robot.py` holds `FakeNaoqiRobot` and its package list. `build_robot` imports them lazily, since they import `robot.py`. A sim is a Naoqi like any other, so `SimNaoqiRobot` is a `RealNaoqiRobot` and anything that asks for one (`isinstance`) accepts it; it knows nothing of starting or stopping the sim, which is the bridge's ([sim.md](sim.md)).
+Each lives in its own module: `robot.py` holds what they share (the Protocol, the callback types, `TOUCH_KEYS` / `AUDIO_SAMPLE_RATE` / `AUDIO_CHANNEL_CODES`, the camera constants and `CameraRead` of [camera.md](camera.md), `RobotConnectionError`) and `build_robot`; `real_robot.py` holds `RealNaoqiRobot`; `sim_robot.py` holds `SimNaoqiRobot`; `fake_robot.py` holds `FakeNaoqiRobot` and its package list. `qi_transport.py` holds the libqi transport settings every qi backend shares (`accept_metaobject_cache()`, below), so the `sim` backend's lease sets them without importing the `real` backend. `build_robot` imports them lazily, since they import `robot.py`. A sim is a Naoqi like any other, so `SimNaoqiRobot` is a `RealNaoqiRobot` and anything that asks for one (`isinstance`) accepts it; it knows nothing of starting or stopping the sim, which is the bridge's ([sim.md](sim.md)).
 
 The Protocol is the contract; each implementation translates it to its backend. Units and names at this layer are Naoqi's. Intent-level semantics (catalog, reactions, tracking what's running) belong to [bridge.md](bridge.md).
 
@@ -127,7 +129,7 @@ One seam serves every robot that runs Naoqi: a NAO (V4, V5, V6) and a Pepper tak
 
 Touch, posture, perception and awareness follow ALMemory keys through `ALMemory.subscriber(key)` objects, connecting to their `signal`. A real Pepper on NAOqi 2.5.10.7 (its `ALMemory` reports 2.5.8) sends a returned object in the **metaobject-cache** format even when the client declined it as the connection opened (qi 3.1.8 declares `MetaObjectCache = false`). The client then misreads the bytes and raises `RuntimeError: Invalid signature`. This hits every call that returns an object, not getting a service or plain values; naoqi-sim's 2.5 doesn't have the bug. Captured on the wire: a proxy removing the cache framing from the reply made `subscriber()` work, and so did accepting the capability.
 
-- **The client accepts the cache.** `accept_metaobject_cache()` adds `MetaObjectCache` to `QI_TRANSPORT_CAPABILITIES` (names separated by `:`). It keeps a value already set and leaves the capability alone when that value already names it (`-MetaObjectCache` stays disabled). libqi reads the variable once per process, at its first connection, so it is set before any: in `acquire_sim`, before naoqi-sim's own connections ([sim.md](sim.md)), and at the start of `RealNaoqiRobot.connect()`. The capability is negotiated per connection, so it is dynamic per robot. A NAOqi that doesn't offer the cache doesn't use it, one that offers it uses it on both sides, and one that uses it regardless (this Pepper) is read correctly. No robot model or version decides it.
+- **The client accepts the cache.** `accept_metaobject_cache()` (`qi_transport.py`) adds `MetaObjectCache` to `QI_TRANSPORT_CAPABILITIES` (names separated by `:`). It keeps a value already set and leaves the capability alone when that value already names it (`-MetaObjectCache` stays disabled). libqi reads the variable once per process, at its first connection, so it is set before any: in `acquire_sim`, before naoqi-sim's own connections ([sim.md](sim.md)), and at the start of `RealNaoqiRobot.connect()`. The capability is negotiated per connection, so it is dynamic per robot. A NAOqi that doesn't offer the cache doesn't use it, one that offers it uses it on both sides, and one that uses it regardless (this Pepper) is read correctly. No robot model or version decides it.
 - **The event route, a fallback.** If `subscriber()` still raises (`qi` connected earlier in the process, so the variable came too late), the session follows ALMemory through events from then on, with a `WARNING` naming the variable. It registers one `_MemoryEvents` service, named `NaoqiBridgeEvents_<8 hex>` (unique per session, so two bridges on one robot don't take each other's), and calls `ALMemory.subscribeToEvent(key, name, "onEvent")` once per key. `onEvent(key, value, message)` hands the value to every callback watching the key. Unsubscribing a key's last callback calls `unsubscribeToEvent`, and `close()` gives back every key still subscribed, since ALMemory keeps a module's subscriptions past its session. Callers see no difference: the same `(key, value)` callbacks either way.
 
 ### `SimNaoqiRobot`

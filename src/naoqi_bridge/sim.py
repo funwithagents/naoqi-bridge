@@ -19,7 +19,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from .config import SIM_EXTRA, SimSettings
-from .real_robot import accept_metaobject_cache
+from .qi_transport import accept_metaobject_cache
 from .robot import RobotConnectionError
 
 if TYPE_CHECKING:

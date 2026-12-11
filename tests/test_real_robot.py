@@ -11,11 +11,7 @@ import numpy as np
 import pytest
 from qi_stub import StubSession
 
-from naoqi_bridge.real_robot import (
-    RealNaoqiRobot,
-    accept_metaobject_cache,
-    yuv422_to_bgr,
-)
+from naoqi_bridge.real_robot import RealNaoqiRobot, yuv422_to_bgr
 from naoqi_bridge.robot import POSTURE_KEYS, TOUCH_KEYS, RobotConnectionError
 
 
@@ -231,31 +227,6 @@ def test_connect_accepts_the_metaobject_cache_before_the_first_session(
         stub_qi.connect = session  # type: ignore[method-assign]
     # Set when the session connects: libqi reads it at the process's first session.
     assert seen == ["MetaObjectCache"]
-
-
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        (None, "MetaObjectCache"),
-        ("", "MetaObjectCache"),
-        ("ClientServerSocket", "ClientServerSocket:MetaObjectCache"),
-        ("MetaObjectCache", "MetaObjectCache"),  # already accepted: unchanged
-        (
-            "RemoteCancelableCalls:+MetaObjectCache",
-            "RemoteCancelableCalls:+MetaObjectCache",
-        ),
-        ("-MetaObjectCache", "-MetaObjectCache"),  # disabled on purpose: kept so
-    ],
-)
-def test_the_capability_is_added_to_what_is_set_never_over_it(
-    before: str | None, after: str
-):
-    environ: dict[str, str] = {}
-    if before is not None:
-        environ["QI_TRANSPORT_CAPABILITIES"] = before
-    accept_metaobject_cache(environ)
-    accept_metaobject_cache(environ)  # idempotent: a second connect adds nothing
-    assert environ == {"QI_TRANSPORT_CAPABILITIES": after}
 
 
 def test_a_registered_service_is_reachable_the_session_listens_first(

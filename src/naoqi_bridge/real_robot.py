@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import os
 import threading
 import time
 import uuid
@@ -17,6 +16,11 @@ from functools import partial
 from typing import Any
 
 from .config import AudioChannel, CameraResolution
+from .qi_transport import (
+    CAPABILITIES_VARIABLE,
+    METAOBJECT_CACHE,
+    accept_metaobject_cache,
+)
 from .robot import (
     AUDIO_CHANNEL_CODES,
     AUDIO_SAMPLE_RATE,
@@ -49,35 +53,12 @@ from .robot import (
     TouchCallback,
 )
 
-__all__ = ["RealNaoqiRobot", "accept_metaobject_cache", "yuv422_to_bgr"]
+__all__ = ["RealNaoqiRobot", "yuv422_to_bgr"]
 
 logger = logging.getLogger(__name__)
 
 # How often a pending connect checks its cancel event.
 CONNECT_POLL_S = 0.05
-
-# libqi's transport capabilities, read from the environment once, at the process's
-# first session; MetaObjectCache is the one the bridge adds (specs/robot.md
-# "Objects from the robot").
-CAPABILITIES_VARIABLE = "QI_TRANSPORT_CAPABILITIES"
-METAOBJECT_CACHE = "MetaObjectCache"
-
-
-def accept_metaobject_cache(environ: Any = None) -> None:
-    """Tell libqi the client reads objects sent with the metaobject cache, by adding
-    ``MetaObjectCache`` to ``QI_TRANSPORT_CAPABILITIES`` (``environ``: os.environ by
-    default). A value already there is kept, a capability it names left alone, and one
-    it disables (``-MetaObjectCache``) stays disabled.
-
-    The capability is negotiated per connection: a NAOqi that doesn't offer the cache
-    doesn't use it, one that does uses it on both sides, and one that uses it even when
-    the client declines (a Pepper's NAOqi 2.5.10.7) is now read correctly."""
-    env = os.environ if environ is None else environ
-    current = env.get(CAPABILITIES_VARIABLE, "")
-    names = [name.strip() for name in current.split(":") if name.strip()]
-    if any(name.lstrip("+-") == METAOBJECT_CACHE for name in names):
-        return
-    env[CAPABILITIES_VARIABLE] = ":".join([*names, METAOBJECT_CACHE])
 
 
 class _AudioSink:
