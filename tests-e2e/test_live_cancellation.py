@@ -22,9 +22,9 @@ from support import (
     behavior_running,
     body_action_behavior,
     dance_behavior,
-    first_app,
     first_body_action,
     first_dance,
+    lasting_app,
     measure_cancel,
     stop_warnings,
     wait_until,
@@ -160,20 +160,23 @@ def test_a_cancelled_body_action_stops_on_the_robot(caplog: pytest.LogCaptureFix
 
 @pytest.mark.requires("room_to_move", "apps")
 def test_a_cancelled_app_stops_on_the_robot(caplog: pytest.LogCaptureFixture):
-    async def run() -> float:
+    async def run() -> tuple[float, float]:
         async with live_session(live_config(), motion=True) as bridge:
-            app_id = first_app(bridge)
-            running = asyncio.create_task(bridge.run_app(app_id))
-            return await cancel_behavior_verb(
+            app = await lasting_app(bridge)
+            running = asyncio.create_task(bridge.run_app(app.id))
+            elapsed = await cancel_behavior_verb(
                 bridge,
                 "app",
                 running,
-                app_behavior(bridge, app_id),
+                app_behavior(bridge, app.id),
                 lambda: bridge.current_apps,
                 1.0,
             )
+            return elapsed, app.naoqi_stop_s
 
-    assert asyncio.run(run()) < CANCEL_BOUND_S
+    elapsed, naoqi_stop_s = asyncio.run(run())
+    # An app's own stop can outlast the bound (a 2.1 sim's presentation: 4.8 s).
+    assert elapsed < max(CANCEL_BOUND_S, naoqi_stop_s + 1.0)
     assert stop_warnings(caplog) == []
 
 

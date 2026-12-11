@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import logging
 import random
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
@@ -91,17 +92,50 @@ STOP_RETRY_S = 0.5
 STOP_ATTEMPTS = 8
 
 REACTION_TYPES = ("Happy", "Proud", "Laugh", "Sad", "HeadTouched")
+# Aldebaran's packages that are neither apps nor dances; animationMode is Choregraphe's
+# puppet mode, which ends at once without it (a Pepper's manifest says no user
+# launches it; a NAO's 2.1 manifests don't say).
 _SYSTEM_PACKAGES = frozenset(
-    {"animations", "boot-config", "daps", "default_launchpad_plugins", "fall-recovery"}
+    {
+        "animationMode",
+        "animations",
+        "boot-config",
+        "daps",
+        "default_launchpad_plugins",
+        "fall-recovery",
+    }
 )
-# Applied in order to a dialog_move_arms path leaf, e.g. "UpLArm" -> "Raise left arm".
-_BODY_ACTION_WORDS = {
-    "LArm": "left arm",
-    "RArm": "right arm",
-    "BothArms": "both arms",
-    "Up": "Raise ",
-    "Stretch": "Stretch ",
-}
+# The dialog packages whose animations are body actions, in the order an id two of
+# them hold is taken from (dialog_move_hands raises both arms too).
+_BODY_ACTION_PACKAGES = ("dialog_move_arms", "dialog_move_hands", "dialog_move_head")
+# A body action's description, by its path leaf; a leaf not here is spelled out from
+# its camel case ("TurnHead" -> "Turn head").
+_BODY_ACTION_DESCRIPTIONS: Mapping[str, str] = MappingProxyType(
+    {
+        "UpLArm": "Raise left arm",
+        "UpRArm": "Raise right arm",
+        "UpBothArms": "Raise both arms",
+        "StretchLArm": "Stretch left arm",
+        "StretchRArm": "Stretch right arm",
+        "StretchBothArms": "Stretch both arms",
+        "OpenLHand": "Open left hand",
+        "OpenRHand": "Open right hand",
+        "OpenBothHands": "Open both hands",
+        "CloseLHand": "Close left hand",
+        "CloseRHand": "Close right hand",
+        "CloseBothHands": "Close both hands",
+        "HandsBack": "Put hands behind the back",
+        "HandsOnEyes": "Cover eyes with hands",
+        "Wave01": "Wave",
+        "LookUp": "Look up",
+        "LookDown": "Look down",
+        "LookLeft": "Look left",
+        "LookRight": "Look right",
+        "TurnHead360": "Turn head all around",
+    }
+)
+# "dance", "dances", "dancing"... as a word, any case: not "guidance" or "abundance".
+_DANCE_WORD = re.compile(r"\bdanc(?:e|es|ed|er|ers|ing)\b", re.IGNORECASE)
 
 
 type RobotModel = Literal["nao", "pepper"]
@@ -178,6 +212,25 @@ class NaoqiBehavior:
     localized_name: LocalizedString
     description: str
     tags: list[str]
+    # Its package's name and description, and whether its manifest says a user may
+    # launch it (``userRequestable``; None when the package list doesn't say).
+    package_name: LocalizedString = field(
+        default_factory=lambda: LocalizedString(en_US="", fr_FR="")
+    )
+    package_description: str = ""
+    user_requestable: bool | None = None
+    # The manifest's nature: "interactive", or "solitary" for a background activity
+    # Autonomous Life runs (a NAO's stay-relaxed); "" when it doesn't say.
+    nature: str = ""
+
+    @property
+    def launchable(self) -> bool:
+        """One a user may launch, as its manifest says: a Pepper's apps start from a
+        sub-behavior like ``main``, and its background ones (``000_orientation``, run by
+        Autonomous Life) say no. A package list that doesn't say: the package's own."""
+        if self.user_requestable is None:
+            return self.behavior_path == "."
+        return self.user_requestable
 
 
 @dataclass
@@ -207,18 +260,23 @@ def _parse_behaviors(packages: list[dict[str, Any]]) -> list[NaoqiBehavior]:
             continue
         if "behaviors" not in elems["contents"]:
             continue
+        package_en = elems["names"].get("en_US", "") or ""
+        package_name = LocalizedString(
+            en_US=package_en, fr_FR=elems["names"].get("fr_FR", package_en) or ""
+        )
+        package_description = elems["descriptions"].get("en_US", "") or ""
         for entry in elems["contents"]["behaviors"]:
             if entry["path"] == ".":
                 behavior_name = package["uuid"]
-                name_en = elems["names"].get("en_US", "")
-                name_fr = elems["names"].get("fr_FR", name_en)
-                description = elems["descriptions"].get("en_US", "")
+                name_en = package_name.en_US
+                name_fr = package_name.fr_FR
+                description = package_description
             else:
                 behavior_name = package["uuid"] + "/" + entry["path"]
-                names = entry.get("langToName", {})
-                name_en = names.get("en_US", "")
-                name_fr = names.get("fr_FR", name_en)
-                description = entry.get("langToDesc", {}).get("en_US", "")
+                names = entry.get("langToName") or {}
+                name_en = names.get("en_US", "") or ""
+                name_fr = names.get("fr_FR", name_en) or ""
+                description = (entry.get("langToDesc") or {}).get("en_US", "") or ""
             behaviors.append(
                 NaoqiBehavior(
                     package_uuid=package["uuid"],
@@ -226,7 +284,15 @@ def _parse_behaviors(packages: list[dict[str, Any]]) -> list[NaoqiBehavior]:
                     behavior_name=behavior_name,
                     localized_name=LocalizedString(en_US=name_en, fr_FR=name_fr),
                     description=description,
-                    tags=entry.get("langToTags", {}).get("en_US", []),
+                    tags=list((entry.get("langToTags") or {}).get("en_US") or []),
+                    package_name=package_name,
+                    package_description=package_description,
+                    user_requestable=(
+                        bool(entry["userRequestable"])
+                        if entry.get("userRequestable") is not None
+                        else None
+                    ),
+                    nature=str(entry.get("nature") or ""),
                 )
             )
     return behaviors
@@ -241,11 +307,45 @@ def _infos(behavior: NaoqiBehavior) -> BehaviorInfos:
     )
 
 
+def _launchable_infos(behavior: NaoqiBehavior) -> BehaviorInfos:
+    """An app's or a dance's entry: a sub-behavior without a name or description of
+    its own (a Pepper's ``main``) is known by its package's."""
+    name = behavior.localized_name
+    if not name.en_US:
+        name = behavior.package_name
+    return BehaviorInfos(
+        id=behavior.behavior_name,
+        behavior_name=behavior.behavior_name,
+        localized_name=LocalizedString(
+            en_US=name.en_US or behavior.package_uuid,
+            fr_FR=name.fr_FR or name.en_US or behavior.package_uuid,
+        ),
+        description=(behavior.description or behavior.package_description).strip(),
+    )
+
+
+def _is_dance(behavior: NaoqiBehavior) -> bool:
+    """Tagged a dance (``dance``, ``#dance``), or saying so in its own description, or a
+    launchable behavior whose package's name or description says so. Not the
+    animation library's: its waiting animations are tagged dance too."""
+    if behavior.package_uuid in _SYSTEM_PACKAGES:
+        return False
+    if any(tag.strip().lstrip("#").lower() == "dance" for tag in behavior.tags):
+        return True
+    if _DANCE_WORD.search(behavior.description):
+        return True
+    return behavior.launchable and bool(
+        _DANCE_WORD.search(behavior.package_name.en_US)
+        or _DANCE_WORD.search(behavior.package_description)
+    )
+
+
 def _body_action(behavior: NaoqiBehavior) -> BehaviorInfos:
     leaf = behavior.behavior_path.split("/")[-1]
-    description = leaf
-    for word, replacement in _BODY_ACTION_WORDS.items():
-        description = description.replace(word, replacement)
+    description = _BODY_ACTION_DESCRIPTIONS.get(leaf)
+    if description is None:
+        words = re.findall(r"[A-Z][a-z]+|[A-Z]+(?![a-z])|[a-z]+|\d+", leaf)
+        description = " ".join(words).capitalize() if words else leaf
     return BehaviorInfos(
         id=leaf,
         behavior_name=behavior.behavior_name,
@@ -256,10 +356,11 @@ def _body_action(behavior: NaoqiBehavior) -> BehaviorInfos:
 
 def _is_app(behavior: NaoqiBehavior) -> bool:
     return (
-        behavior.package_uuid not in _SYSTEM_PACKAGES
+        behavior.launchable
+        and behavior.nature != "solitary"
+        and behavior.package_uuid not in _SYSTEM_PACKAGES
         and "dialog" not in behavior.package_uuid
-        and "dance" not in behavior.description
-        and behavior.behavior_path == "."
+        and not _is_dance(behavior)
     )
 
 
@@ -269,8 +370,8 @@ def build_catalog(packages: list[dict[str, Any]]) -> BehaviorCatalog:
     catalog = BehaviorCatalog()
     catalog.reactions = {reaction_type: [] for reaction_type in REACTION_TYPES}
     for behavior in behaviors:
-        if "dance" in behavior.description:
-            catalog.dances[behavior.behavior_name] = _infos(behavior)
+        if _is_dance(behavior):
+            catalog.dances[behavior.behavior_name] = _launchable_infos(behavior)
         if behavior.package_uuid == "animations" and behavior.behavior_path.startswith(
             "Stand/Emotions"
         ):
@@ -282,11 +383,15 @@ def build_catalog(packages: list[dict[str, Any]]) -> BehaviorCatalog:
             and behavior.behavior_path == "animations/head_touched"
         ):
             catalog.reactions["HeadTouched"].append(_infos(behavior))
-        if behavior.package_uuid == "dialog_move_arms":
+        if behavior.package_uuid in _BODY_ACTION_PACKAGES:
             action = _body_action(behavior)
-            catalog.body_actions[action.id] = action
+            held = catalog.body_actions.get(action.id)
+            if held is None or _BODY_ACTION_PACKAGES.index(
+                behavior.package_uuid
+            ) < _BODY_ACTION_PACKAGES.index(held.behavior_name.split("/")[0]):
+                catalog.body_actions[action.id] = action
         if _is_app(behavior):
-            catalog.apps[behavior.behavior_name] = _infos(behavior)
+            catalog.apps[behavior.behavior_name] = _launchable_infos(behavior)
     return catalog
 
 
