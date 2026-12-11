@@ -12,7 +12,7 @@ import pytest
 from qi_stub import StubSession
 
 from naoqi_bridge.real_robot import RealNaoqiRobot, yuv422_to_bgr
-from naoqi_bridge.robot import RobotConnectionError
+from naoqi_bridge.robot import POSTURE_KEYS, TOUCH_KEYS, RobotConnectionError
 
 
 def test_real_backend_without_qi_fails_loudly_instead_of_faking(
@@ -206,6 +206,104 @@ def test_real_backend_follows_naoqis_posture_events_until_unsubscribed(
         ("ALMemory", "disconnect", ("PostureChanged",)),
         ("ALMemory", "disconnect", ("PostureFamilyChanged",)),
     ]
+
+
+def test_connect_accepts_the_metaobject_cache_before_the_first_session(
+    stub_qi: type[StubSession],
+):
+    import os
+
+    seen: list[str | None] = []
+    session = stub_qi.connect
+
+    def connect(self: StubSession, url: str, _async: bool = False) -> Any:
+        seen.append(os.environ.get("QI_TRANSPORT_CAPABILITIES"))
+        return session(self, url, _async)
+
+    stub_qi.connect = connect  # type: ignore[method-assign]
+    try:
+        RealNaoqiRobot("10.0.0.5").connect()
+    finally:
+        stub_qi.connect = session  # type: ignore[method-assign]
+    # Set when the session connects: libqi reads it at the process's first session.
+    assert seen == ["MetaObjectCache"]
+
+
+def test_a_registered_service_is_reachable_the_session_listens_first(
+    stub_qi: type[StubSession],
+):
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    robot.subscribe_audio(lambda *_: None, "front")
+    robot.unsubscribe_audio()
+    robot.subscribe_audio(lambda *_: None, "front")
+    session_calls = [call for call in stub_qi.calls if call[0] == "session"]
+    # A real robot calls the audio sink back at an address of this host: listening
+    # on 127.0.0.1 alone, it can't reach it. Once per session.
+    assert session_calls == [
+        ("session", "listen", ("tcp://0.0.0.0:0",)),
+        ("session", "registerService", ("NaoqiBridgeAudio",)),
+        ("session", "unregisterService", (7,)),
+        ("session", "registerService", ("NaoqiBridgeAudio",)),
+    ]
+
+
+def test_a_robot_refusing_memory_subscribers_is_followed_through_events(
+    stub_qi: type[StubSession],
+):
+    stub_qi.refuse_subscribers = True
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    touches: list[tuple[str, Any]] = []
+    postures: list[tuple[str, Any]] = []
+    robot.subscribe_touch(lambda key, value: touches.append((key, value)))
+    robot.subscribe_posture(lambda key, value: postures.append((key, value)))
+
+    (name,) = stub_qi.registered
+    assert name.startswith("NaoqiBridgeEvents_")
+    subscribed = [
+        args for service, method, args in stub_qi.calls if method == "subscribeToEvent"
+    ]
+    assert subscribed == [(key, name, "onEvent") for key in TOUCH_KEYS + POSTURE_KEYS]
+
+    # Naoqi calls the service: each key reaches its own callback, with its value.
+    events = stub_qi.registered[name]
+    events.onEvent("FrontTactilTouched", 1.0, name)
+    events.onEvent("PostureChanged", "Stand", name)
+    events.onEvent("SomethingElse", 3, name)
+    assert touches == [("FrontTactilTouched", 1.0)]
+    assert postures == [("PostureChanged", "Stand")]
+
+    stub_qi.calls.clear()
+    robot.unsubscribe_touch()
+    events.onEvent("FrontTactilTouched", 0.0, name)
+    assert touches == [("FrontTactilTouched", 1.0)]  # no longer followed
+    assert stub_qi.calls == [
+        ("ALMemory", "unsubscribeToEvent", (key, name)) for key in TOUCH_KEYS
+    ]
+
+    # ALMemory keeps a module's subscriptions past its session: close gives them back.
+    stub_qi.calls.clear()
+    robot.close()
+    assert stub_qi.calls == [
+        ("ALMemory", "unsubscribeToEvent", (key, name)) for key in POSTURE_KEYS
+    ]
+
+
+def test_memory_events_stay_with_the_session_that_registered_them(
+    stub_qi: type[StubSession],
+):
+    stub_qi.refuse_subscribers = True
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    robot.subscribe_touch(lambda key, value: None)
+    robot.close()
+    robot.connect()
+    robot.subscribe_touch(lambda key, value: None)
+    # A new session registers its own service, and listens again to reach it.
+    assert len(stub_qi.registered) == 2
+    listens = [call for call in stub_qi.calls if call[1] == "listen"]
+    assert len(listens) == 2
 
 
 class _AnimatedSpeech:

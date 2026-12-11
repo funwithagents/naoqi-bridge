@@ -38,7 +38,13 @@ class _StubService:
 
     def __getattr__(self, method: str) -> Any:
         if method == "subscriber":
-            return lambda key: _StubSubscriber(self._calls, key)
+
+            def subscriber(key: str) -> _StubSubscriber:
+                if StubSession.refuse_subscribers:  # as a Pepper's NAOqi 2.5 does
+                    raise RuntimeError("Invalid signature")
+                return _StubSubscriber(self._calls, key)
+
+            return subscriber
 
         def call(*args: Any) -> Any:
             self._calls.append((self._name, method, args))
@@ -86,6 +92,10 @@ class StubSession:
     futures: ClassVar[list[_StubFuture]] = []
     calls: ClassVar[list[tuple[str, str, tuple[Any, ...]]]] = []
     returns: ClassVar[dict[tuple[str, str], Any]] = {}
+    # ALMemory.subscriber raises, as on a Pepper's NAOqi 2.5.
+    refuse_subscribers: ClassVar[bool] = False
+    # The services registered, by name: a test calls Naoqi's side of them.
+    registered: ClassVar[dict[str, Any]] = {}
 
     def connect(self, url: str, _async: bool = False) -> _StubFuture:
         assert _async, "connect must be asynchronous so a silent host can time out"
@@ -106,8 +116,12 @@ class StubSession:
     def close(self) -> None:
         type(self).closed += 1
 
+    def listen(self, url: str) -> None:
+        type(self).calls.append(("session", "listen", (url,)))
+
     def registerService(self, name: str, service: Any) -> int:
         type(self).calls.append(("session", "registerService", (name,)))
+        type(self).registered[name] = service
         return 7
 
     def unregisterService(self, service_id: int) -> None:

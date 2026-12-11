@@ -19,6 +19,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from .config import SIM_EXTRA, SimSettings
+from .qi_transport import accept_metaobject_cache
 from .robot import RobotConnectionError
 
 if TYPE_CHECKING:
@@ -100,6 +101,9 @@ async def acquire_sim(settings: SimSettings) -> SimLease:
     naoqi_sim = _naoqi_sim()
     config = naoqi_sim_config(settings)
     version = config.naoqi.version
+    # naoqi-sim connects over qi from here on, and libqi fixes its capabilities at the
+    # process's first connection (specs/robot.md "Objects from the robot").
+    accept_metaobject_cache()
     try:
         status = await naoqi_sim.read_status()
         if _runs(status):

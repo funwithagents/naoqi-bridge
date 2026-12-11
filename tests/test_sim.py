@@ -3,9 +3,11 @@ lifecycle on it. naoqi-sim's Docker side is stubbed: ``read_status`` reports a m
 the test describes, and ``NaoqiSim`` records what it is asked to do."""
 
 import asyncio
+import os
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Any
 
 import naoqi_sim
 import pytest
@@ -273,6 +275,29 @@ def test_a_bridge_on_sim_starts_its_sim_then_stops_it_after_the_robot(
 
     asyncio.run(scenario())
     assert machine.events[2:] == ["robot closed", "sim stopped"]
+
+
+def test_a_bridge_on_sim_accepts_the_metaobject_cache_before_naoqi_sim_connects(
+    machine: Machine, robot: FakeNaoqiRobot, monkeypatch: pytest.MonkeyPatch
+):
+    """naoqi-sim opens qi sessions of its own while the sim is acquired (its status read
+    first), and libqi fixes its capabilities at the process's first connection: the
+    lease sets them before naoqi-sim connects, for the bridge and the live harness."""
+    seen: list[str | None] = []
+    read_status = naoqi_sim.read_status
+
+    async def watched_read_status() -> Any:
+        seen.append(os.environ.get("QI_TRANSPORT_CAPABILITIES"))
+        return await read_status()
+
+    monkeypatch.setattr(naoqi_sim, "read_status", watched_read_status)
+
+    async def scenario() -> None:
+        async with _bridge():
+            pass
+
+    asyncio.run(scenario())
+    assert seen and set(seen) == {"MetaObjectCache"}
 
 
 def test_a_bridge_leaves_a_borrowed_sim_running(

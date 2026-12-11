@@ -5,6 +5,7 @@ code:
   - src/naoqi_bridge/bridge.py
   - src/naoqi_bridge/robot.py
   - src/naoqi_bridge/sim_robot.py
+  - src/naoqi_bridge/qi_transport.py
 tests:
   - tests/test_sim.py
   - tests/test_sim_robot.py

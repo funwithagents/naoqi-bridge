@@ -30,6 +30,13 @@ def instant_fake_behaviors(
         monkeypatch.setattr(FakeNaoqiRobot, "DEFAULT_POSTURE_DURATION_S", 0.0)
 
 
+@pytest.fixture(autouse=True)
+def isolated_qi_capabilities(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real or sim bridge sets libqi's capabilities in the environment
+    (specs/robot.md "Objects from the robot"): unset for each test, restored after."""
+    monkeypatch.delenv("QI_TRANSPORT_CAPABILITIES", raising=False)
+
+
 @pytest.fixture
 def stub_qi(monkeypatch: pytest.MonkeyPatch) -> type[StubSession]:
     StubSession.failures = 0
@@ -39,5 +46,7 @@ def stub_qi(monkeypatch: pytest.MonkeyPatch) -> type[StubSession]:
     StubSession.futures = []
     StubSession.calls = []
     StubSession.returns = {}
+    StubSession.refuse_subscribers = False
+    StubSession.registered = {}
     monkeypatch.setitem(sys.modules, "qi", types.SimpleNamespace(Session=StubSession))
     return StubSession

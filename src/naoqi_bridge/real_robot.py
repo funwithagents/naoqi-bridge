@@ -10,11 +10,17 @@ import importlib
 import logging
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from functools import partial
 from typing import Any
 
 from .config import AudioChannel, CameraResolution
+from .qi_transport import (
+    CAPABILITIES_VARIABLE,
+    METAOBJECT_CACHE,
+    accept_metaobject_cache,
+)
 from .robot import (
     AUDIO_CHANNEL_CODES,
     AUDIO_SAMPLE_RATE,
@@ -74,10 +80,54 @@ class _AudioSink:
         self._callback(nbOfChannels, nbOfSamplesByChannel, bytes(inputBuffer))
 
 
+class _MemoryEvents:
+    """The service ALMemory calls an event's subscribers on, when its ``subscriber``
+    objects can't be had (specs/robot.md "Objects from the robot"): one per session, every
+    watched key dispatched to its callbacks. Called on Naoqi's threads."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._callbacks: dict[str, list[Callable[[Any], None]]] = {}
+
+    def add(self, key: str, callback: Callable[[Any], None]) -> bool:
+        """Watch ``key`` with ``callback``; True when it's the key's first."""
+        with self._lock:
+            callbacks = self._callbacks.setdefault(key, [])
+            callbacks.append(callback)
+            return len(callbacks) == 1
+
+    def remove(self, key: str, callback: Callable[[Any], None]) -> bool:
+        """Stop watching; True when ``key`` has no callback left."""
+        with self._lock:
+            callbacks = self._callbacks.get(key, [])
+            if callback in callbacks:
+                callbacks.remove(callback)
+            if callbacks:
+                return False
+            self._callbacks.pop(key, None)
+            return True
+
+    def watched(self) -> list[str]:
+        with self._lock:
+            return list(self._callbacks)
+
+    def onEvent(self, key: str, value: Any, message: Any) -> None:
+        with self._lock:
+            callbacks = list(self._callbacks.get(key, ()))
+        for callback in callbacks:
+            callback(value)
+
+
+# One ALMemory watch: the subscriber object and its signal link, or (the event
+# route) None and the callback registered with _MemoryEvents.
+type _Watch = tuple[str, Any, Any]
+
+
 class RealNaoqiRobot:
     """``NaoqiRobot`` over a ``qi`` session to a real (or Choregraphe-simulated) robot."""
 
     AUDIO_SERVICE_NAME = "NaoqiBridgeAudio"
+    EVENTS_SERVICE_PREFIX = "NaoqiBridgeEvents"
 
     def __init__(
         self,
@@ -92,14 +142,21 @@ class RealNaoqiRobot:
         self._speech_stopped = threading.Event()
         self._session: Any = None
         self._services: dict[str, Any] = {}
-        self._touch_links: list[tuple[Any, Any]] = []
-        self._posture_links: list[tuple[Any, Any]] = []
+        self._touch_links: list[_Watch] = []
+        self._posture_links: list[_Watch] = []
+        # Set once the session listens: a robot reaches the services it registers.
+        self._listening = False
+        # The event route, once a robot refuses ALMemory subscriber objects: its
+        # service, the id it was registered under and the name ALMemory calls it by.
+        self._memory_events: _MemoryEvents | None = None
+        self._memory_events_id: Any = None
+        self._memory_events_name = ""
         self._audio_service_id: Any = None
         # The ALVideoDevice handle of each subscribed camera.
         self._camera_handles: dict[Camera, str] = {}
         # ALMemory subscriptions, per perception service (and "awareness"), and the
         # extractors the bridge subscribed to (specs/perception.md "The seam").
-        self._perception_links: dict[str, list[tuple[Any, Any]]] = {}
+        self._perception_links: dict[str, list[_Watch]] = {}
         self._extractors: set[str] = set()
 
     def connect(self, cancel: threading.Event | None = None) -> None:
@@ -107,6 +164,10 @@ class RealNaoqiRobot:
             raise RobotConnectionError(
                 "the real backend needs a robot IP address and port"
             )
+        # Before the first connection: libqi fixes its capabilities at the
+        # process's first (on sim, acquire_sim has already done it, before naoqi-sim's
+        # own connections).
+        accept_metaobject_cache()
         try:
             qi = importlib.import_module("qi")
         except ImportError as e:
@@ -162,11 +223,24 @@ class RealNaoqiRobot:
                     self._unsubscribe_extractor(service)
                 except Exception:
                     logger.exception("Unsubscribing from %s failed", service)
+            if self._memory_events is not None:
+                # ALMemory keeps a module's event subscriptions past its session.
+                for key in self._memory_events.watched():
+                    try:
+                        self._service("ALMemory").unsubscribeToEvent(
+                            key, self._memory_events_name
+                        )
+                    except Exception:
+                        logger.exception("Unsubscribing from %s failed", key)
             self._session.close()
         self._session = None
         self._services.clear()
         self._touch_links.clear()
         self._posture_links.clear()
+        self._listening = False
+        self._memory_events = None
+        self._memory_events_id = None
+        self._memory_events_name = ""
         self._audio_service_id = None
         self._camera_handles.clear()
         self._perception_links.clear()
@@ -183,6 +257,68 @@ class RealNaoqiRobot:
         if service is None:
             service = self._services[name] = session.service(name)
         return service
+
+    def _register(self, name: str, service: Any) -> Any:
+        """Register a service the robot calls back: the session listens first, on
+        every interface, or a robot has no address to reach it at (only a NAOqi that
+        routes calls back over the client's own connection, as naoqi-sim's does,
+        manages without)."""
+        session = self._connected_session()
+        if not self._listening:
+            session.listen("tcp://0.0.0.0:0")
+            self._listening = True
+        return session.registerService(name, service)
+
+    # region ALMemory events (specs/robot.md "Objects from the robot")
+
+    def _watch(self, key: str, callback: Callable[[Any], None]) -> _Watch:
+        """Call ``callback(value)`` on each ``key`` event: through an ALMemory
+        subscriber object, or through the event route once the robot refuses those."""
+        memory = self._service("ALMemory")
+        if self._memory_events is None:
+            try:
+                subscriber = memory.subscriber(key)
+            except RuntimeError as e:
+                # An object libqi can't read: a NAOqi that sends it with the metaobject
+                # cache the client declined, because qi started in this process before
+                # the bridge could accept it (specs/robot.md "Objects from the robot").
+                logger.warning(
+                    "ALMemory subscriber objects can't be read (%s): following ALMemory "
+                    "through events instead. Set %s=%s before the process's first qi "
+                    "session to read them",
+                    e,
+                    CAPABILITIES_VARIABLE,
+                    METAOBJECT_CACHE,
+                )
+                self._start_memory_events()
+            else:
+                return ("signal", subscriber, subscriber.signal.connect(callback))
+        events = self._memory_events
+        assert events is not None
+        if events.add(key, callback):
+            memory.subscribeToEvent(key, self._memory_events_name, "onEvent")
+        return ("event", key, callback)
+
+    def _unwatch(self, watch: _Watch) -> None:
+        kind, target, link = watch
+        if kind == "signal":
+            target.signal.disconnect(link)
+        elif self._memory_events is not None and self._memory_events.remove(
+            target, link
+        ):
+            self._service("ALMemory").unsubscribeToEvent(
+                target, self._memory_events_name
+            )
+
+    def _start_memory_events(self) -> None:
+        events = _MemoryEvents()
+        # Unique per session: two bridges on one robot must not take each other's.
+        name = f"{self.EVENTS_SERVICE_PREFIX}_{uuid.uuid4().hex[:8]}"
+        self._memory_events_id = self._register(name, events)
+        self._memory_events = events
+        self._memory_events_name = name
+
+    # endregion
 
     def read_robot(self) -> RobotRead:
         # NAOqi answers a key it doesn't hold with None in its slot (a desktop naoqi-bin
@@ -245,15 +381,12 @@ class RealNaoqiRobot:
         return str(robot_posture.getPosture()), str(robot_posture.getPostureFamily())
 
     def subscribe_posture(self, callback: PostureCallback) -> None:
-        memory = self._service("ALMemory")
         for key in POSTURE_KEYS:
-            subscriber = memory.subscriber(key)
-            link = subscriber.signal.connect(partial(callback, key))
-            self._posture_links.append((subscriber, link))
+            self._posture_links.append(self._watch(key, partial(callback, key)))
 
     def unsubscribe_posture(self) -> None:
-        for subscriber, link in self._posture_links:
-            subscriber.signal.disconnect(link)
+        for watch in self._posture_links:
+            self._unwatch(watch)
         self._posture_links.clear()
 
     def set_breathing(self, chain_name: str, enabled: bool) -> None:
@@ -293,19 +426,16 @@ class RealNaoqiRobot:
         return list(motion.getBodyNames("Body")), list(motion.getAngles("Body", False))
 
     def subscribe_touch(self, callback: TouchCallback) -> None:
-        memory = self._service("ALMemory")
         for key in TOUCH_KEYS:
-            subscriber = memory.subscriber(key)
-            link = subscriber.signal.connect(partial(callback, key))
-            self._touch_links.append((subscriber, link))
+            self._touch_links.append(self._watch(key, partial(callback, key)))
 
     def unsubscribe_touch(self) -> None:
-        for subscriber, link in self._touch_links:
-            subscriber.signal.disconnect(link)
+        for watch in self._touch_links:
+            self._unwatch(watch)
         self._touch_links.clear()
 
     def subscribe_audio(self, callback: AudioCallback, channel: AudioChannel) -> None:
-        self._audio_service_id = self._connected_session().registerService(
+        self._audio_service_id = self._register(
             self.AUDIO_SERVICE_NAME, _AudioSink(callback)
         )
         audio_device = self._service("ALAudioDevice")
@@ -375,16 +505,13 @@ class RealNaoqiRobot:
     def _follow(
         self, group: str, keys: tuple[str, ...], callback: Callable[..., None]
     ) -> None:
-        memory = self._service("ALMemory")
         links = self._perception_links.setdefault(group, [])
         for key in keys:
-            subscriber = memory.subscriber(key)
-            link = subscriber.signal.connect(partial(callback, key))
-            links.append((subscriber, link))
+            links.append(self._watch(key, partial(callback, key)))
 
     def _unfollow(self, group: str) -> None:
-        for subscriber, link in self._perception_links.pop(group, []):
-            subscriber.signal.disconnect(link)
+        for watch in self._perception_links.pop(group, []):
+            self._unwatch(watch)
 
     def _subscribe_extractor(self, service: str) -> None:
         extractor = self._service(service)
