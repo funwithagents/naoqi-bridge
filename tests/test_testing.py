@@ -50,14 +50,28 @@ class StubSystem:
         return "2.1.4.13"
 
 
+class StubVideo:
+    def __init__(self, depth_camera: bool) -> None:
+        self._depth_camera = depth_camera
+
+    def hasDepthCamera(self) -> bool:
+        return self._depth_camera
+
+
 class StubNaoqi:
-    """A connected qi session's reads: its services and ALMemory's data."""
+    """A connected qi session's reads: its services, ALMemory's data and, when given,
+    whether ALVideoDevice has a depth camera."""
 
     def __init__(
-        self, services: list[str] | None, memory: dict[str, Any] | None = None
+        self,
+        services: list[str] | None,
+        memory: dict[str, Any] | None = None,
+        *,
+        depth_camera: bool | None = None,
     ) -> None:
         self._services = services
         self._memory = StubMemory(memory or {})
+        self._video = None if depth_camera is None else StubVideo(depth_camera)
 
     def services(self) -> list[dict[str, Any]]:
         if self._services is None:
@@ -69,6 +83,8 @@ class StubNaoqi:
             return self._memory
         if name == "ALSystem" and self._services and "ALSystem" in self._services:
             return StubSystem()
+        if name == "ALVideoDevice" and self._video is not None:
+            return self._video
         raise RuntimeError(f"no service {name}")
 
 
@@ -195,6 +211,31 @@ def test_a_robot_without_a_video_device_has_no_camera():
     )
     assert "camera" not in probe.caps
     assert {"dances", "audio_in", "touch_sensors"} <= probe.caps
+
+
+def test_a_robot_with_a_depth_camera_offers_depth_camera():
+    pepper = probe_capabilities(
+        StubNaoqi(ROBOT_SERVICES, depth_camera=True),
+        StubCatalog(robot=PEPPER),
+        owns_fake_audio=False,
+    )
+    nao = probe_capabilities(
+        StubNaoqi(ROBOT_SERVICES, depth_camera=False),
+        StubCatalog(),
+        owns_fake_audio=False,
+    )
+    assert "depth_camera" in pepper.caps
+    assert "depth_camera" not in nao.caps
+
+
+def test_a_sim_reporting_a_depth_camera_does_not_offer_one():
+    # naoqi-sim's virtual robots report a depth camera that never serves a frame.
+    probe = probe_capabilities(
+        StubNaoqi(SIM_SERVICES, sim_memory("2.5.10.7"), depth_camera=True),
+        StubCatalog(robot=PEPPER),
+        owns_fake_audio=True,
+    )
+    assert "depth_camera" not in probe.caps
 
 
 def test_a_probe_that_raises_is_an_absent_capability(caplog: pytest.LogCaptureFixture):

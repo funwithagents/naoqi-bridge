@@ -1,6 +1,7 @@
 """Live: the robot's streams, on the target. Joints on any target, audio where Naoqi
 pushes it (`audio_in`), a tone played into the sim's microphone (`audio_inject`), the
-top camera's frames, pose and colours (`camera`), and
+top camera's frames, pose and colours (`camera`), a Pepper 1.8a's depth sensor
+(`depth_camera`), and
 a head touch where a person can press the sensors (`touch_sensors`, `person_present`:
 NAOQI_E2E_INTERACTIVE=1, with `-s` to see the prompt).
 """
@@ -20,6 +21,8 @@ from naoqi_bridge import (
     CameraFrame,
     CameraStream,
     CameraStreams,
+    DepthCameraStream,
+    DepthFrame,
     JointsState,
     JointsStream,
     PostureState,
@@ -231,6 +234,50 @@ def test_the_top_cameras_colours_are_naoqis_own():
             )
         )
     assert channel_gap.max() < 6
+
+
+# The depth sensor's height above the ground (m) on a Pepper: 0.91 at rest, its head
+# down, and 1.04 with the head level (specs/depth_camera.md "What the robot serves").
+DEPTH_CAMERA_HEIGHTS = (0.85, 1.3)
+
+
+@pytest.mark.requires("depth_camera")
+def test_the_depth_camera_streams_millimetres_with_its_pose():
+    config = live_config(
+        StreamSettings(
+            depth_camera=DepthCameraStream(enabled=True, resolution="qqvga", fps=10)
+        )
+    )
+
+    async def run() -> tuple[DepthFrame, int, float]:
+        async with live_session(config) as bridge:
+            feed = bridge.depth_camera
+            async with asyncio.timeout(3.0):
+                frame = await feed.wait_for(lambda _: True)
+            first = feed.published_count
+            started = time.monotonic()
+            await asyncio.sleep(1.0)
+            return frame, feed.published_count - first, time.monotonic() - started
+
+    frame, frames, elapsed = asyncio.run(run())
+    depth = frame.depth
+    read = depth[depth > 0]
+    # Recorded for specs/depth_camera.md: the rate and how much of the view reads.
+    MEASUREMENTS.append(("depth camera at 10 fps", f"{frames / elapsed:.1f} fps"))
+    MEASUREMENTS.append(
+        ("depth camera readings", f"{100 * read.size / depth.size:.0f}%")
+    )
+    assert (frame.width, frame.height) == (160, 120)
+    assert len(frame.data) == 160 * 120 * 2
+    assert depth.shape == (120, 160)
+    transform = frame.camera_transform
+    assert transform[12:] == pytest.approx((0.0, 0.0, 0.0, 1.0))
+    low, high = DEPTH_CAMERA_HEIGHTS
+    assert low < transform[11] < high
+    assert all(0.5 < angle < 1.5 for angle in frame.fov)
+    assert read.size >= depth.size // 10  # it sees something
+    assert read.max() < 10_000  # millimetres, not another unit
+    assert frames >= 5
 
 
 @pytest.mark.requires("touch_sensors", "person_present")

@@ -74,6 +74,7 @@ A live test says what it needs with `@pytest.mark.requires(...)`, never which ta
 | `test_live_robot.py`, `test_live_verbs.py`, the MCP server test, cancelling a `say`, cancelling a `start()`, the joints stream, the posture read at `start()` | nothing: any target |
 | The audio stream at 16 kHz mono | `audio_in` |
 | The top camera feed: a 320×240 frame with the camera's pose, at least 5 frames a second ([camera.md](camera.md)) | `camera` |
+| The depth camera feed: a 160×120 frame of millimetres with the sensor's pose, readings on a tenth of the view, at least 5 frames a second ([depth_camera.md](depth_camera.md)); a real Pepper 1.8a only | `depth_camera` |
 | A 440 Hz tone played into the sim's microphone reaches `audio_input()` | `audio_inject` |
 | A head touch reaches `on_touch` | `touch_sensors`, `person_present` |
 | Motors, postures and breathing; cancelling a reaction or a `stand_up` | `room_to_move` |

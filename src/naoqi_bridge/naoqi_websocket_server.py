@@ -279,6 +279,8 @@ class ClientSession:
         for camera in CAMERAS:
             if getattr(streams.cameras, camera).enabled:
                 self._spawn(self._stream_frames(camera), self._stream_tasks)
+        if streams.depth_camera.enabled:
+            self._spawn(self._stream_depth_frames(), self._stream_tasks)
 
     async def _ritual_step(self, step: Awaitable[None]) -> None:
         """One step of the connect / disconnect ritual: a failure is a warning, and
@@ -372,6 +374,24 @@ class ClientSession:
                     "height": frame.height,
                     "format": "jpeg",
                     "data": base64.b64encode(jpeg).decode("ascii"),
+                    "cameraTransform": list(frame.camera_transform),
+                    "fov": list(frame.fov),
+                },
+            )
+
+    async def _stream_depth_frames(self) -> None:
+        # Raw little-endian uint16 millimetres: JPEG can't carry 16 bits, and a raw
+        # buffer is one Uint16Array away in any client (specs/depth_camera.md).
+        async for frame in self._bridge.depth_camera.frames():
+            await self._send(
+                "DepthFrame",
+                {
+                    "frameId": frame.frame_id,
+                    "width": frame.width,
+                    "height": frame.height,
+                    "format": "uint16le",
+                    "unit": "mm",
+                    "data": base64.b64encode(frame.data).decode("ascii"),
                     "cameraTransform": list(frame.camera_transform),
                     "fov": list(frame.fov),
                 },

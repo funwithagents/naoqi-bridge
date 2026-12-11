@@ -14,7 +14,8 @@ Every field of the bridge's config, its default and what it does; then the two s
     "cameras": {
       "top": { "enabled": false, "resolution": "qvga", "fps": 10 },
       "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
-    }
+    },
+    "depth_camera": { "enabled": false, "resolution": "qqvga", "fps": 10 }
   },
   "perception": {
     "faces": { "enabled": false },
@@ -55,8 +56,9 @@ The streams that cost the robot something are off by default and subscribed at `
 | `audio.enabled` | `false` | Subscribe to the microphone, for `bridge.audio_input()` |
 | `audio.channel` | `"front"` | Which microphone: `front`, `rear`, `left` or `right`; mono at 16 kHz either way |
 | `cameras.top`, `cameras.bottom` | both off | One block per camera: `enabled`, `resolution` (`qqvga` 160×120, `qvga` 320×240, `vga` 640×480, `4vga` 1280×960), `fps` (1 to 30) |
+| `depth_camera` | off | A Pepper 1.8a's depth sensor, for `bridge.depth_camera`: `enabled`, `resolution` (`qqvga`, the default, or `qvga`: the sensor serves no more), `fps` (1 to 30). On a robot without one, `start()` raises `NotSupportedError` |
 
-A camera's `fps` is the rate the bridge pulls frames at, and a ceiling: over Wi-Fi a Nao v5 delivers QVGA at a few frames a second, over Ethernet at the asked 10 ([backends.md](backends.md)).
+A camera's `fps` is the rate the bridge pulls frames at, and a ceiling: over Wi-Fi a Nao v5 delivers QVGA at a few frames a second, over Ethernet at the asked 10 ([backends.md](backends.md)). On a Pepper's network, a QQVGA depth stream beside a QVGA top camera keeps both near 10 frames a second; a QVGA depth stream halves them.
 
 ## `perception`: the robot's own perception
 

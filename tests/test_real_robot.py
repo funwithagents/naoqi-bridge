@@ -504,6 +504,105 @@ def test_close_unsubscribes_the_cameras_still_held(stub_qi: type[StubSession]):
     assert stub_qi.closed == 1
 
 
+# --- The depth camera (specs/depth_camera.md "The seam") ---
+
+
+def _depth_image(colorspace: int = 17, buffer: bytes | None = None) -> list[Any]:
+    """An ALVideoDevice depth image: 2x1 pixels, 1000 mm then no reading (0)."""
+    data = buffer if buffer is not None else (1000).to_bytes(2, "little") + bytes(2)
+    return [
+        *(2, 1, 2, colorspace, 30, 250000),
+        bytearray(data),
+        2,
+        0.5,
+        0.4,
+        -0.5,
+        -0.4,
+    ]
+
+
+def _depth_robot(stub_qi: type[StubSession]) -> RealNaoqiRobot:
+    robot = _camera_robot(stub_qi)
+    stub_qi.returns[("ALVideoDevice", "subscribeCamera")] = "NaoqiBridgeCameraDepth_0"
+    stub_qi.returns[("ALVideoDevice", "getImageRemote")] = _depth_image()
+    return robot
+
+
+def test_whether_the_robot_has_a_depth_camera_is_asked_of_its_video_device(
+    stub_qi: type[StubSession],
+):
+    robot = _depth_robot(stub_qi)
+    stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = False
+    assert robot.has_depth_camera() is False
+    stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = True
+    assert robot.has_depth_camera() is True
+
+
+def test_subscribing_the_depth_camera_clears_stale_handles_then_asks_for_depth(
+    stub_qi: type[StubSession],
+):
+    robot = _depth_robot(stub_qi)
+    robot.subscribe_depth_camera("qqvga", 10)
+    assert stub_qi.calls == [
+        *(
+            ("ALVideoDevice", "unsubscribe", (f"NaoqiBridgeCameraDepth_{n}",))
+            for n in range(7)
+        ),
+        ("ALVideoDevice", "subscribeCamera", ("NaoqiBridgeCameraDepth", 2, 0, 17, 10)),
+    ]
+
+
+def test_reading_the_depth_camera_pulls_the_image_then_its_pose_then_releases(
+    stub_qi: type[StubSession],
+):
+    robot = _depth_robot(stub_qi)
+    robot.subscribe_depth_camera("qvga", 10)
+    stub_qi.calls.clear()
+    read = robot.read_depth_camera()
+    assert stub_qi.calls == [
+        ("ALVideoDevice", "getImageRemote", ("NaoqiBridgeCameraDepth_0",)),
+        ("ALMotion", "getTransform", ("CameraDepth", 2, True)),
+        ("ALVideoDevice", "releaseImage", ("NaoqiBridgeCameraDepth_0",)),
+    ]
+    assert read is not None
+    assert (read.width, read.height) == (2, 1)
+    assert read.data == bytes([0xE8, 0x03, 0, 0])  # Naoqi's millimetres, untouched
+    assert read.naoqi_ts == 30.25
+    assert read.fov == pytest.approx((1.0, 0.8))
+    assert read.transform == tuple(TRANSFORM)
+
+
+@pytest.mark.parametrize(
+    ("image", "error"),
+    [
+        # Asked for YUV422, the depth camera serves depth; asked for depth, a camera
+        # that isn't one would serve its own colorspace: only the image tells.
+        (_depth_image(colorspace=9), "served colorspace 9, not depth"),
+        (_depth_image(buffer=bytes(6)), "2x1 depth image has 4 bytes, got 6"),
+    ],
+)
+def test_a_depth_image_naoqi_substituted_is_a_failed_read(
+    stub_qi: type[StubSession], image: list[Any], error: str
+):
+    robot = _depth_robot(stub_qi)
+    robot.subscribe_depth_camera("qqvga", 10)
+    stub_qi.returns[("ALVideoDevice", "getImageRemote")] = image
+    with pytest.raises(ValueError, match=error):
+        robot.read_depth_camera()
+
+
+def test_closing_gives_the_depth_camera_back(stub_qi: type[StubSession]):
+    robot = _depth_robot(stub_qi)
+    robot.subscribe_depth_camera("qqvga", 10)
+    stub_qi.calls.clear()
+    robot.close()
+    assert ("ALVideoDevice", "unsubscribe", ("NaoqiBridgeCameraDepth_0",)) in (
+        stub_qi.calls
+    )
+    with pytest.raises(RobotConnectionError, match="not connected"):
+        robot.read_depth_camera()
+
+
 def test_camera_calls_while_disconnected_raise(stub_qi: type[StubSession]):
     robot = RealNaoqiRobot("10.0.0.5")
     with pytest.raises(RobotConnectionError, match="not connected"):

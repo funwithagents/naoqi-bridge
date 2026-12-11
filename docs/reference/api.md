@@ -11,11 +11,11 @@ From `naoqi_bridge`:
 | Name | What it is |
 |---|---|
 | `NaoqiBridge` | The bridge: a session with verbs and streams |
-| `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
-| `Backend`, `SimSpawn`, `CameraResolution`, `Camera`, `TouchPart` | The literal types of the config's words and the streams' keys |
+| `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `DepthCameraStream`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
+| `Backend`, `SimSpawn`, `CameraResolution`, `DepthCameraResolution`, `Camera`, `TouchPart` | The literal types of the config's words and the streams' keys |
 | `BehaviorInfos`, `LocalizedString` | A catalog entry and its names |
 | `RobotInfo`, `RobotModel` | Which robot the bridge drives ([Lifecycle](#lifecycle)) |
-| `TouchEvent`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame` | The stream values |
+| `TouchEvent`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `DepthFrame` | The stream values |
 | `Event`, `Observable` | The types of `on_touch`, and of `posture` and `joints` |
 | `BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
 
@@ -109,7 +109,7 @@ class BehaviorInfos:
 
 ## Streams
 
-The robot's data comes back out through five streams, each in the shape its data calls for: an **event** for occurrences where every one matters (touch), an **observable** for a state where only the latest matters (posture, joints, camera frames), a **subscriber ring** for a continuous signal every consumer needs whole (audio). Each has any number of consumers; none is a callback into Naoqi's threads. Touch and posture are always on; joints, audio and the cameras are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)).
+The robot's data comes back out through six streams, each in the shape its data calls for: an **event** for occurrences where every one matters (touch), an **observable** for a state where only the latest matters (posture, joints, camera and depth frames), a **subscriber ring** for a continuous signal every consumer needs whole (audio). Each has any number of consumers; none is a callback into Naoqi's threads. Touch and posture are always on; joints, audio, the cameras and the depth camera are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)).
 
 | Stream | Property | Type |
 |---|---|---|
@@ -118,6 +118,7 @@ The robot's data comes back out through five streams, each in the shape its data
 | joints | `joints` | `Observable[JointsState \| None]` |
 | audio | `audio_input(*, preroll_s=0.0)`, `mic` | an `AsyncIterator[bytes]` per call; the `MicFeed` behind them |
 | cameras | `cameras["top"]`, `cameras["bottom"]` | `CameraFeed` |
+| depth camera | `depth_camera` | `DepthCameraFeed` |
 | perception | `faces`, `people`, `awareness` | `Observable[FaceReport]`, `Observable[PeopleReport]`, `Observable[AwarenessReport]` ([Perception](#perception)) |
 
 **Event.** `on_touch.subscribe(handler)` / `unsubscribe(handler)`; handlers are plain functions called on the event loop, in subscription order, each isolated from the others' exceptions.
@@ -127,6 +128,8 @@ The robot's data comes back out through five streams, each in the shape its data
 **Audio.** Every `audio_input()` call is a subscriber of its own over the one microphone feed: any number at once, a recognizer, a wake-word detector, a recorder, each receiving every chunk in order at its own pace, as `bytes` of int16 little-endian mono PCM at `mic.sample_rate` (16000). The feed keeps the last 200 chunks (about 17 s on a robot): `preroll_s` starts a subscriber up to that far in the past, so a recognizer started by a wake word hears the sentence that woke it; a subscriber that falls further behind loses the chunks it missed, logged as a warning, without slowing the others. `mic.latest()` is the newest `MicChunk` for a level meter; the iterator ends when the session stops.
 
 **Cameras.** Both feeds exist from construction, enabled or not. `latest()` is the newest `CameraFrame`, or `None` before the first one, outside a session or for a disabled camera; `async for frame in .frames()` follows each new frame, latest-wins, so a slow consumer skips frames rather than lagging, and ends with the session; `await .wait_for(predicate)` returns the first frame that matches. Frames are pulled at the configured `fps`, so a frame is at most one period old.
+
+**Depth camera.** A Pepper 1.8a's 3D sensor, behind its eyes, as a feed of its own beside `cameras` ([specs/depth_camera.md](../../specs/depth_camera.md)): the same `latest()`, `frames()` and `wait_for`, with `DepthFrame`s. Its `depth` is a `(height, width)` `uint16` array of millimetres along the optical axis, 0 where the sensor has no reading (windows in daylight, dark or glossy surfaces: about a third of a living room). It has no `image`, so nothing that expects a picture takes it for one. With `camera_transform` and `fov`, a pixel becomes a point in the robot's frame. `start()` raises `NotSupportedError` when the config enables it on a robot without one (a NAO, a Pepper 1.8).
 
 ### The values
 
@@ -170,6 +173,18 @@ class CameraFrame:
     camera_transform: tuple[float, ...]  # row-major 4x4, camera -> FRAME_ROBOT, at the pull
     fov: tuple[float, float]           # horizontal, vertical, radians
     image: np.ndarray                  # property: (height, width, 3) BGR, a read-only view of data
+
+@dataclass(frozen=True)
+class DepthFrame:
+    frame_id: int
+    ts: float                          # arrival, monotonic clock
+    width: int
+    height: int
+    data: bytes                        # uint16 little-endian millimetres, 0 = no reading, row-major
+    naoqi_ts: float                    # Naoqi's capture time, on the robot's clock
+    camera_transform: tuple[float, ...]  # row-major 4x4, sensor -> FRAME_ROBOT, at the pull
+    fov: tuple[float, float]           # horizontal, vertical, radians
+    depth: np.ndarray                  # property: (height, width) uint16, a read-only view of data
 ```
 
 **Posture is Naoqi's, movement is the bridge's.** `posture` and `family` are what Naoqi's posture manager reports, whatever moved the robot: a verb, a dance, a fall. `moving` is set while `stand_up`, `sit_down` or `rest` run and cleared with a fresh read when they return. While `moving`, `posture` is Naoqi's nearest-posture guess and can name anything; wait for `not moving` for a settled one. `None` outside a session, or when the posture couldn't be read at `start()`.

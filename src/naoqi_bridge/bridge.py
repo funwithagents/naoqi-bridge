@@ -5,7 +5,8 @@ Specified by [specs/bridge.md](../../specs/bridge.md). ``NaoqiBridge`` owns the
 async verbs that raise why they failed (``errors.py``), the behavior catalog, and the robot's streams — touch
 as an ``Event``, posture and joints as
 ``Observable`` values, the microphone as ``audio_input()``
-subscribers over the mic feed, each camera as a ``CameraFeed`` in ``cameras`` — over
+subscribers over the mic feed, each camera as a ``CameraFeed`` in ``cameras``, a
+Pepper's depth sensor as ``depth_camera`` — over
 the robot seam in [robot.py](robot.py), a real
 Nao or the fake, as the ``NaoqiBridgeConfig`` says.
 """
@@ -26,7 +27,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .awareness import Awareness, AwarenessReport
-from .camera import CameraFeed
+from .camera import CameraFeed, DepthCameraFeed
 from .config import Backend, NaoqiBridgeConfig
 from .errors import (
     BridgeError,
@@ -490,6 +491,9 @@ class NaoqiBridge:
             camera: CameraFeed(camera, enabled=getattr(cameras, camera).enabled)
             for camera in CAMERAS
         }
+        self._depth_camera = DepthCameraFeed(
+            enabled=config.streams.depth_camera.enabled
+        )
 
         # What's playing: (kind, id) -> the behavior running for it.
         self._running: dict[tuple[str, str], str] = {}
@@ -597,6 +601,8 @@ class NaoqiBridge:
                 settings = getattr(streams.cameras, camera)
                 if settings.enabled:
                     await feed.start(robot, settings)
+            if streams.depth_camera.enabled:
+                await self._start_depth_camera(robot)
             self._catalog = build_catalog(await asyncio.to_thread(robot.list_packages))
             url = viewer_target(self._config, sim)
             if url is not None:
@@ -604,6 +610,15 @@ class NaoqiBridge:
         except BaseException:
             await self._teardown(robot)
             raise
+
+    async def _start_depth_camera(self, robot: NaoqiRobot) -> None:
+        """Start the depth feed on a robot that has a depth camera; one that has none
+        is refused, never left silently empty (specs/depth_camera.md "Lifecycle")."""
+        if not await asyncio.to_thread(robot.has_depth_camera):
+            raise NotSupportedError(
+                "this robot has no depth camera; disable streams.depth_camera"
+            )
+        await self._depth_camera.start(robot, self._config.streams.depth_camera)
 
     @staticmethod
     async def _read_robot(robot: NaoqiRobot) -> RobotInfo:
@@ -699,6 +714,7 @@ class NaoqiBridge:
                 logger.warning("Stopping basic awareness failed", exc_info=True)
         await self._perception.stop()
         await self._awareness.stop()
+        await self._depth_camera.stop()
         for feed in self._cameras.values():
             await feed.stop()
         await self._mic.stop()
@@ -760,6 +776,12 @@ class NaoqiBridge:
         """Both camera feeds, enabled or not, from construction: ``latest()`` /
         ``frames()`` / ``wait_for`` per camera (specs/camera.md)."""
         return MappingProxyType(self._cameras)
+
+    @property
+    def depth_camera(self) -> DepthCameraFeed:
+        """The depth camera's feed, enabled or not, from construction: ``latest()`` /
+        ``frames()`` / ``wait_for`` (specs/depth_camera.md)."""
+        return self._depth_camera
 
     def audio_input(self, *, preroll_s: float = 0.0) -> AsyncIterator[bytes]:
         """A new subscriber to the microphone: int16 LE mono ``bytes`` per chunk at

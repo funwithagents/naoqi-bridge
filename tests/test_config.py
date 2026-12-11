@@ -15,6 +15,7 @@ from naoqi_bridge.config import (
     CameraStream,
     CameraStreams,
     ConfigError,
+    DepthCameraStream,
     JointsStream,
     JsonConfig,
     NaoqiBridgeConfig,
@@ -51,6 +52,11 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
     assert config.streams.cameras.top == CameraStream(
         enabled=False, resolution="qvga", fps=10
     )
+    # The depth camera is off too, and asks for QQVGA, the size that keeps both it and
+    # a colour camera near 10 fps on a Pepper's network.
+    assert config.streams.depth_camera == DepthCameraStream(
+        enabled=False, resolution="qqvga", fps=10
+    )
     assert NaoqiBridgeConfig.from_dict({}) == config
 
 
@@ -62,6 +68,7 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
         AudioStream,
         CameraStream,
         CameraStreams,
+        DepthCameraStream,
         StreamSettings,
         PerceptionModuleSettings,
         PerceptionSettings,
@@ -234,6 +241,21 @@ def test_direct_construction_validates_too():
         JointsStream(period_s=0)
     with pytest.raises(ConfigError, match="fps"):
         CameraStream(fps=60)
+    with pytest.raises(ConfigError, match="serves 80x60"):
+        DepthCameraStream(resolution="vga")  # type: ignore[arg-type]
+
+
+def test_the_depth_camera_block_takes_qqvga_or_qvga_only():
+    config = NaoqiBridgeConfig.from_dict(
+        {"streams": {"depth_camera": {"enabled": True, "resolution": "qvga", "fps": 5}}}
+    )
+    assert config.streams.depth_camera == DepthCameraStream(
+        enabled=True, resolution="qvga", fps=5
+    )
+    for key, value in (("resolution", "vga"), ("resolution", "4vga"), ("fps", 31)):
+        with pytest.raises(ConfigError) as caught:
+            NaoqiBridgeConfig.from_dict({"streams": {"depth_camera": {key: value}}})
+        assert caught.value.key == f"streams.depth_camera.{key}"
 
 
 def test_a_robot_block_on_fake_is_validated_but_unused():

@@ -19,6 +19,7 @@ from .config import (
     TRACKING_MODES,
     AudioChannel,
     CameraResolution,
+    DepthCameraResolution,
     EngagementMode,
     NaoqiBridgeConfig,
     TrackingMode,
@@ -34,6 +35,10 @@ __all__ = [
     "CAMERA_NAMES",
     "CAMERA_RESOLUTION_CODES",
     "CAMERA_SUBSCRIBER_NAMES",
+    "DEPTH_CAMERA_INDEX",
+    "DEPTH_CAMERA_NAME",
+    "DEPTH_CAMERA_SUBSCRIBER_NAME",
+    "DEPTH_COLORSPACE",
     "ENGAGEMENT_MODES",
     "FACES_KEY",
     "FRAME_ROBOT",
@@ -50,6 +55,7 @@ __all__ = [
     "AwarenessRead",
     "Camera",
     "CameraRead",
+    "DepthCameraRead",
     "EngagementMode",
     "FacesCallback",
     "NaoqiRobot",
@@ -153,6 +159,14 @@ CAMERA_HANDLES_PER_NAME = 7
 CAMERA_COLORSPACE_YUV422 = 9  # kYUV422ColorSpace: Y0 U Y1 V for each pair of pixels
 FRAME_ROBOT = 2  # ALMotion's frame on the ground between the feet
 
+# A Pepper 1.8a's depth sensor (specs/depth_camera.md "The seam"): its ALVideoDevice
+# index, ALMotion's name for its frame, the bridge's subscriber name and the colorspace
+# the bridge asks for, uint16 millimetres (kDepthColorSpace).
+DEPTH_CAMERA_INDEX = 2
+DEPTH_CAMERA_NAME = "CameraDepth"
+DEPTH_CAMERA_SUBSCRIBER_NAME = "NaoqiBridgeCameraDepth"
+DEPTH_COLORSPACE = 17
+
 
 @dataclass(frozen=True)
 class CameraRead:
@@ -164,6 +178,19 @@ class CameraRead:
     naoqi_ts: float  # Naoqi's capture timestamp, seconds on the robot's clock
     fov: tuple[float, float]  # (left - right, top - bottom) angles, radians
     transform: tuple[float, ...]  # camera -> FRAME_ROBOT, a row-major 4x4
+
+
+@dataclass(frozen=True)
+class DepthCameraRead:
+    """What one depth pull returns, in Naoqi's terms (specs/depth_camera.md "The
+    seam")."""
+
+    width: int
+    height: int
+    data: bytes  # uint16 little-endian, millimetres, 0 = no reading, row-major
+    naoqi_ts: float  # Naoqi's capture timestamp, seconds on the robot's clock
+    fov: tuple[float, float]  # (left - right, top - bottom) angles, radians
+    transform: tuple[float, ...]  # sensor -> FRAME_ROBOT, a row-major 4x4
 
 
 # Which robot it is, as NAOqi publishes it in ALMemory: its body's type ("Nao", or
@@ -248,6 +275,12 @@ class NaoqiRobot(Protocol):
     ) -> None: ...
     def read_camera(self, camera: Camera) -> CameraRead | None: ...
     def unsubscribe_camera(self, camera: Camera) -> None: ...
+    def has_depth_camera(self) -> bool: ...
+    def subscribe_depth_camera(
+        self, resolution: DepthCameraResolution, fps: int
+    ) -> None: ...
+    def read_depth_camera(self) -> DepthCameraRead | None: ...
+    def unsubscribe_depth_camera(self) -> None: ...
     def subscribe_faces(self, callback: FacesCallback) -> None: ...
     def unsubscribe_faces(self) -> None: ...
     def subscribe_people(self, callback: PeopleCallback) -> None: ...

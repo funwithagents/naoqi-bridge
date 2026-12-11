@@ -74,9 +74,10 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 | `Joints` | `{"jointsNames", "jointsAngles"}` | Every `streams.joints.period_s`, radians |
 | `Audio` | `{"rate", "channels", "nbSamplesPerChannel", "data"}` | One per microphone chunk; `data` is base64 int16 LE PCM |
 | `Frame` | `{"camera", "frameId", "width", "height", "format": "jpeg", "data", "cameraTransform", "fov"}` | One per frame of each enabled camera; `data` is a base64 JPEG (quality 80, 10 to 20 KB at QVGA), `cameraTransform` 16 floats (row-major 4×4, camera to the robot frame), `fov` `[horizontal, vertical]` in radians |
+| `DepthFrame` | `{"frameId", "width", "height", "format": "uint16le", "unit": "mm", "data", "cameraTransform", "fov"}` | One per frame of the depth camera, when `streams.depth_camera` is enabled (a Pepper 1.8a); `data` is base64 of the raw depth, little-endian `uint16` millimetres, row-major, 0 where the sensor has no reading: in JavaScript, `new Uint16Array(bytes.buffer)`. Not compressed: JPEG can't carry 16 bits (38 KB a QQVGA frame) |
 | `Log` | `{"log", "logLevel"}` | The session's own log lines: the connection, each command's start and result, bad input |
 
-Joints and frames are latest-wins: a slow connection skips samples and frames rather than lagging. Audio is every chunk. A message that isn't JSON, isn't the envelope or names an unknown command is answered with an `ERROR` `Log` and the session continues; only the connection closing ends it.
+Joints, frames and depth frames are latest-wins: a slow connection skips samples and frames rather than lagging. Audio is every chunk. A message that isn't JSON, isn't the envelope or names an unknown command is answered with an `ERROR` `Log` and the session continues; only the connection closing ends it.
 
 **The version.** `protocolVersion` is bumped on an incompatible change only (a message, command or field removed, renamed or changed in meaning); additions keep it, so a client ignores ids and fields it doesn't know and checks the version on `NaoqiState`. Version 2 renamed the first message from `NaoState` to `NaoqiState`; nothing else changed since 1.
 

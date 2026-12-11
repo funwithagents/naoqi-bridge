@@ -124,6 +124,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 | Joints | NAOqi's own model of the body |
 | Audio stream | naoqi-sim's `ALAudioDevice` replacement: its audio input's source (`fake`, `mic`), or none |
 | Touch | Not yet: naoqi-sim's touch input is not built |
+| Depth camera | None: the 2.1 and 2.5 virtual robots report one (`hasDepthCamera()` is `True`) but naoqi-sim feeds it nothing, so the depth feed starts, then warns that no frame comes; the live tier's `depth_camera` capability is absent on every sim ([depth_camera.md](depth_camera.md)) |
 | Catalog | The `animations` package only: no dances, no apps, no body actions; reactions from what `animations` holds |
 | NAOqi 2.8 | Runs; the bridge is verified on 2.1 only, so 2.8 is where `RealNaoqiRobot`'s 2.8 gaps show first |
 | NAOqi 2.5, a Pepper | Runs, the same code: naoqi-sim's 2.5 runs a Pepper 1.8, its only robot. The bridge reads it as a Pepper ([bridge.md](bridge.md) "The robot"): no Sit (`sit_down` raises `NotSupportedError`), `wake_up` stands it up (16 s), its `Stand` reads `StandInit`, 20 `Body` joints with the wheels, the top camera at 0.94 m at rest and 1.17 m awake, its head down at rest. Its tablet is on, as on a Pepper (naoqi-sim's default there); the bridge doesn't use it. The live tier passes on it, the sit tests skipped ([testing_support.md](testing_support.md) `sit`) |
