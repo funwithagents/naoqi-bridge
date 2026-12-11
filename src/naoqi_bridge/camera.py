@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -216,10 +215,17 @@ class CameraFeed:
                         self._camera,
                         now - fresh_at,
                     )
-            # The next tick on the grid: a slow read shortens the wait, never drifts it,
-            # and ticks a read overran are skipped rather than run back to back.
-            tick = max(tick + 1, math.floor((loop.time() - started) / period) + 1)
-            await asyncio.sleep(max(0.0, started + tick * period - loop.time()))
+            # The next tick on the grid: a slow read shortens the wait, never drifts
+            # it. A read that overran its period is followed at once and the grid
+            # restarts there: over a slow link (a Pepper's Wi-Fi, 0.1 s a QVGA read)
+            # the feed keeps the rate the link allows instead of halving it, and the
+            # reads still start at least a period apart.
+            tick += 1
+            now = loop.time()
+            if now >= started + tick * period:
+                started, tick = now, 0
+            else:
+                await asyncio.sleep(started + tick * period - now)
 
     def _publish(self, read: CameraRead) -> None:
         self._published += 1
