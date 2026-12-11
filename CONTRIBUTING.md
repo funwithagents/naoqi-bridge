@@ -17,7 +17,7 @@ This will change once the API stabilises. This file will say so when it does.
 Issues are the way in, and every kind of feedback is welcome at [github.com/funwithagents/naoqi-bridge/issues](https://github.com/funwithagents/naoqi-bridge/issues):
 
 - **Bug reports.** Say what you ran (the backend and target: a Nao v5 or v6 and its NAOqi version, a sim and its version, or the fake; the OS; your config), what you expected, what happened, and the log output. A small script that reproduces it is the best possible report.
-- **Reports from a Nao v6 or a Pepper.** The author has neither, so a report that the bridge works, or does not, on one is especially valuable, even when everything went fine. The live tier run against your robot ([docs/guides/testing.md](docs/guides/testing.md)) and its `measured live` summary are a good start.
+- **Reports from a Nao v6 or a Pepper.** The author has neither (the bridge runs both on simulators only), so a report that the bridge works, or does not, on one is especially valuable, even when everything went fine. The live tier run against your robot ([docs/guides/testing.md](docs/guides/testing.md)) and its `measured live` summary are a good start.
 - **API and design feedback.** What you would want a verb, a config field, a tool or a protocol message to do differently, and why. At this stage the design is cheap to change and this is the most useful input there is. Pointing at the spec you are reacting to helps.
 - **Questions.** If the README, a page under [docs/](docs/index.md) or a spec left you guessing, that is a documentation bug worth an issue too.
 

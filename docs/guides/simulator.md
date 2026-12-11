@@ -1,8 +1,8 @@
 # The simulator: naoqi-sim
 
-The `sim` backend runs [naoqi-sim](https://github.com/funwithagents/naoqi-sim): Aldebaran's own NAOqi, the software every one of their robots runs, in a local Docker container, with the robot's devices replaced by your machine's (the loudspeaker, the microphone, a camera rendered from a 3D scene or your webcam) and a window showing the robot. Today the simulated robot is a Nao; a Pepper could follow, since NAOqi is the same software. The bridge reaches it over `qi` exactly as it reaches a robot, so everything on this side runs unchanged: the verbs, the catalog, the streams, both servers. What the backend adds is **starting and stopping the sim with the bridge**, from the config, and knowing the sim is the NAOqi version asked for. The design is in [specs/sim.md](../../specs/sim.md).
+The `sim` backend runs [naoqi-sim](https://github.com/funwithagents/naoqi-sim): Aldebaran's own NAOqi, the software every one of their robots runs, in a local Docker container, with the robot's devices replaced by your machine's (the loudspeaker, the microphone, a camera rendered from a 3D scene or your webcam) and a window showing the robot. The simulated robot is a Nao or a Pepper, as the NAOqi version decides. The bridge reaches it over `qi` exactly as it reaches a robot, so everything on this side runs unchanged: the verbs, the catalog, the streams, both servers. What the backend adds is **starting and stopping the sim with the bridge**, from the config, and knowing the sim is the NAOqi version asked for. The design is in [specs/sim.md](../../specs/sim.md).
 
-Two NAOqi versions are available: **2.1** (2.1.4.13, the version a Nao v5 runs) and **2.8** (2.8.7.4, a Nao v6's and a Pepper's, shown with the Nao v6 model in the window). Both run in the bridge's CI on every change.
+Three NAOqi versions are available, each with the robot that ran it: **2.1** (2.1.4.13, a Nao v5), **2.5** (2.5.10.7, a **Pepper** 1.8) and **2.8** (2.8.7.4, a Nao v6). The three run in the bridge's CI on every change.
 
 ## Install
 
@@ -10,11 +10,11 @@ The `[sim]` extra, Docker (Docker Desktop on macOS and Windows), and once per ma
 
 ```
 uv add "naoqi-bridge[sim] @ git+https://github.com/funwithagents/naoqi-bridge"   # or uv sync --dev in a checkout
-uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8   # or only one of them
+uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8   # or only the ones you want
 uv run naoqi-viewer fetch-meshes               # optional: Aldebaran's meshes in the window, after a license prompt
 ```
 
-The build fetches the Choregraphe suite of each version and the `animations` package, hash-checked, and keeps them in the user data folder (about 1.8 GB for both versions, plus the Docker images; the 2.8 image is by far the larger). The bridge never builds images itself: a missing or outdated one fails `start()` with naoqi-sim's message, which names the command. The extra exists where `qi` does (macOS arm64, Linux x86_64, Windows x64).
+The build fetches the Choregraphe suite of each version and the `animations` package, hash-checked, and keeps them in the user data folder (about 7 GB a version with its image, 11 GB for 2.8, plus 1.5 GB once for the engines). The bridge never builds images itself: a missing or outdated one fails `start()` with naoqi-sim's message, which names the command. The extra exists where `qi` does (macOS arm64, Linux x86_64, Windows x64).
 
 ## Start it with the bridge, or borrow it
 
@@ -28,7 +28,7 @@ The build fetches the Choregraphe suite of each version and the `animations` pac
 }
 ```
 
-`sim.config` is a naoqi-sim config as it is: paste one in, copy it back out to `naoqi-sim run --config`, unchanged. `naoqi.version` picks `"2.1"` or `"2.8"`; the rest sets the sim's devices and window ([naoqi-sim's config](https://github.com/funwithagents/naoqi-sim)):
+`sim.config` is a naoqi-sim config as it is: paste one in, copy it back out to `naoqi-sim run --config`, unchanged. `naoqi.version` picks `"2.1"`, `"2.5"` (a Pepper) or `"2.8"`; the rest sets the sim's devices and window ([naoqi-sim's config](https://github.com/funwithagents/naoqi-sim)):
 
 | Block | Sets | For example |
 |---|---|---|
@@ -48,7 +48,7 @@ The build fetches the Choregraphe suite of each version and the `animations` pac
 
 A borrowed sim must be the version `naoqi.version` asks for, or `start()` fails naming both; the bridge never drives another version than the config says. The device settings of `sim.config` apply only to a sim the bridge starts: a borrowed one runs as whoever started it set it up. One sim runs per machine (it publishes port 9559).
 
-Starting a sim takes the container's boot: about 5 s on 2.1, 15 s on 2.8, after Docker has the images. Stopping the bridge then takes the few seconds of `docker compose down`; the package store volumes stay, so a package installed into the sim survives.
+Starting a sim takes the container's boot: about 5 s on 2.1, 6 s on 2.5 (and its tablet's browser), 15 s on 2.8, after Docker has the images. Stopping the bridge then takes the few seconds of `docker compose down`; the package store volumes stay, so a package installed into the sim survives.
 
 **Run it by hand**, to be borrowed across several bridge sessions, or to watch it while a server runs:
 
@@ -72,6 +72,7 @@ A sim is a desktop NAOqi with naoqi-sim's replacements for the devices it lacks,
 - **Cameras**: the top camera, rendered from the scene the window shows, or your webcam.
 - **Touch**: not yet. naoqi-sim's touch input isn't built, so `on_touch` stays silent on a sim.
 - **The catalog**: the `animations` package only, so the expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`) and nothing else: no dances, no apps, no body actions, no `HeadTouched`. Aldebaran's packages are a robot owner's own.
+- **A Pepper, on 2.5**: the same bridge, which reads that it drives a Pepper (`bridge.robot_info.model == "pepper"`). A Pepper has no Sit: `sit_down()` raises `NotSupportedError` and moves nothing. `wake_up()` also stands it up, into `StandInit` (16 s on the sim), and after `stand_up()` its posture reads `StandInit`: a Pepper's Stand and StandInit are nearly the same shape. At rest its head hangs down, so its camera sees the floor: wake it before you look for faces. The joints include its three wheels; the top camera is at 1.17 m when it stands. Its tablet runs, but the bridge has no verb for it, nor for the wheels.
 - **Sit on 2.8**: the 2.8 desktop suite has no inertial sensor, and its posture manager won't go from Stand to Sit; the bridge sits a 2.8 sim through Crouch, which works and takes 15 to 25 s. A 2.8 robot has the sensor and is expected to sit directly.
 
 ## When it doesn't start
@@ -85,5 +86,5 @@ A sim is a desktop NAOqi with naoqi-sim's replacements for the devices it lacks,
 | port 9559 in use, not a naoqi-sim | stop what listens there (a Choregraphe virtual robot, say); `uv run naoqi-sim cleanup` for a dead sim |
 | a sim already runs, `spawn: "always"` | use `auto` to borrow it, or stop it |
 | no sim to borrow, `spawn: "never"` | `uv run naoqi-sim run`, or `auto` |
-| the running sim is NAOqi 2.8, the config asks for 2.1 | change `naoqi.version`, or stop the sim |
+| the running sim is NAOqi 2.8, the config asks for 2.1 (or any two versions) | change `naoqi.version`, or stop the sim |
 | `backend: "sim"` needs `naoqi-bridge[sim]` (a `ConfigError`, at load) | install the extra, on a platform with `qi` |

@@ -71,7 +71,7 @@ At `start()`, with `viewer.enabled`, the backend and the sim's lease decide whet
 
 ### NAOqi versions
 
-The viewer's qi calls (`ALMotion.getAngles`, `getTransform`) are the same on 2.1 and 2.8, so it mirrors both. Its model is NAO V5 geometry, checked against NAOqi 2.1 within 0.03 mm and 0.03°; on a 2.8 Naoqi (a V6 robot, a 2.8 sim) it runs, with fidelity naoqi-viewer hasn't measured yet. The bridge neither checks nor warns about the version; that's naoqi-viewer's open question.
+The viewer's qi calls (`ALMotion.getAngles`, `getTransform`) are the same on 2.1, 2.5 and 2.8, so it mirrors all three. naoqi-viewer reads which robot it is from the robot (`RobotConfig/Body/Type`, as the bridge does, [bridge.md](bridge.md) "The robot") before it opens the window, and draws a NAO or a Pepper accordingly: the bridge passes nothing about the robot. Its NAO model is V5 geometry, checked against NAOqi 2.1 within 0.03 mm and 0.03°; on a 2.8 Naoqi (a V6 robot, a 2.8 sim) it runs, with fidelity naoqi-viewer hasn't measured yet. The bridge neither checks nor warns about the version or the robot; that's naoqi-viewer's open question.
 
 ### In the bridge's lifecycle
 

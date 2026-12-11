@@ -7,6 +7,8 @@ from .bridge import (
     LocalizedString,
     NaoqiBridge,
     PostureState,
+    RobotInfo,
+    RobotModel,
     TouchEvent,
 )
 from .camera import CameraFrame
@@ -34,6 +36,7 @@ from .errors import (
     MotorsOffError,
     NotPlayingError,
     NotRunningError,
+    NotSupportedError,
     ViewerError,
 )
 from .events import Event
@@ -83,6 +86,7 @@ __all__ = [
     "NaoqiBridgeConfig",
     "NotPlayingError",
     "NotRunningError",
+    "NotSupportedError",
     "Observable",
     "PeopleReport",
     "PerceptionModuleSettings",
@@ -92,6 +96,8 @@ __all__ = [
     "PersonDeparture",
     "PostureState",
     "RobotConnectionError",
+    "RobotInfo",
+    "RobotModel",
     "RobotSettings",
     "SimSettings",
     "SimSpawn",

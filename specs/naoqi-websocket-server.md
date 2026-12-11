@@ -28,7 +28,7 @@ Gives non-MCP clients (a game engine, a web app, a custom agent loop) network ac
 ### Single client
 
 Exactly one client at a time. A new connection ends the previous session (its streams stop, the robot is reset as on a disconnect, its connection is closed) before the new one starts; the old session's own cleanup then finds nothing left to do and logs nothing.
-- On client **connect** (when the robot is connected): eyes cyan, `wake_up`, breathing on for `Body`; then a `NaoqiState` message is sent and the client's streams start.
+- On client **connect** (when the robot is connected): eyes cyan, `wake_up`, breathing on for `Body`; then a `NaoqiState` message is sent and the client's streams start. On a Pepper `wake_up` also stands the robot up, so `NaoqiState` comes after it, 16 s later on the 2.5 sim ([bridge.md](bridge.md) "The robot").
 - On client **disconnect**: its streams stop, then eyes white, breathing off, `rest`.
 - A step of either ritual that fails is logged as a warning (and, on connect, mirrored to the client as a `Log`); the next steps still run, and the session goes on.
 
@@ -53,7 +53,7 @@ Every message, both directions, is `{"id": <string>, "data": <object>}`.
 
 | `id` | `data` |
 |---|---|
-| `NaoqiState` | `{protocolVersion, connected, fakeRobot}`: the first message of every session. `protocolVersion` is an integer (see "Protocol version"); `fakeRobot` is true on the `fake` backend |
+| `NaoqiState` | `{protocolVersion, connected, fakeRobot, robot}`: the first message of every session. `protocolVersion` is an integer (see "Protocol version"); `fakeRobot` is true on the `fake` backend; `robot` is which robot this is, `{model, bodyType, bodyVersion, postures}` from `bridge.robot_info` ([bridge.md](bridge.md) "The robot"): `model` `"nao"`, `"pepper"` or `null`, Naoqi's own body type and version (`null` when unread), the postures it can go to (a Pepper's has no `Sit`, so a client can leave `SitDown` out). An addition: the version stays 3 |
 | `CommandEnded` | `{commandUuid, resultType: "Success"\|"Error", message, data}` — always all four keys (`data` is `null` when a command has no payload); `Success` has an empty `message`. An unknown `commandId`, a `commandData` missing a field, or a failed verb yields `Error` with the reason in `message`: a bridge error's own message (`BridgeError`, `ValueError`), or `error in command '<id>': <repr>` for anything else |
 | `Touch` | `{part, touched: bool}` |
 | `Joints` | `{jointsNames, jointsAngles}` (every `streams.joints.period_s`) |

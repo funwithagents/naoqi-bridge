@@ -218,7 +218,8 @@ def test_a_timeout_around_a_reaction_stops_it(caplog: pytest.LogCaptureFixture):
     assert stop_warnings(caplog) == []
 
 
-@pytest.mark.requires("room_to_move")
+# From Sit, so the move is long enough to cancel: an awake Pepper already stands.
+@pytest.mark.requires("room_to_move", "sit")
 def test_a_cancelled_stand_up_stops_the_move(caplog: pytest.LogCaptureFixture):
     async def run() -> tuple[float, float]:
         async with live_session(live_config(), motion=True) as bridge:

@@ -67,10 +67,10 @@ jobs:
       # One sim per machine (it publishes 9559): one runner per version.
       fail-fast: false
       matrix:
-        version: ["2.1", "2.8"]
+        version: ["2.1", "2.5", "2.8"]
     steps:
       # The 2.8 image and its `docker save` archive take about 13 GB: drop the
-      # toolchains the project never uses. Both entries, so they stay alike.
+      # toolchains the project never uses. Every entry, so they stay alike.
       - name: Free disk space
         run: |
           df -h /
@@ -115,8 +115,9 @@ jobs:
         if: steps.images.outputs.cache-hit != 'true'
         run: |
           uv run naoqi-sim fetch-and-build-images --naoqi ${{ matrix.version }}
-          image=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; print(IMAGES['${{ matrix.version }}'].image)")
-          docker save -o "$RUNNER_TEMP/images.tar" "$image" naoqi-sim/tts:dev naoqi-sim/perception:dev naoqi-sim/asr:dev
+          # Every image a start of the version needs: NAOqi's, the engines', a Pepper's tablet.
+          images=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; print(' '.join(IMAGES['${{ matrix.version }}'].tags))")
+          docker save -o "$RUNNER_TEMP/images.tar" $images
           rm -rf "$NAOQI_SIM_IMAGE_DATA/${{ matrix.version }}"
       # Saved right after the build, so a failing live tier doesn't build again next run.
       - name: Images (save)

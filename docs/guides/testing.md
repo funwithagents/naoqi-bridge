@@ -118,14 +118,14 @@ Run the live tier explicitly: `uv run pytest tests-e2e -rs`. The run ends with a
 
 The first nine are **probed** from the target; the last three are **declared** by whoever runs the tests, since no probe can see the room. A test never asks which target it is on, or which NAOqi version, only what the target can do.
 
-A **profile** names what a kind of target is expected to offer, and a missing capability then **fails** the run instead of skipping tests: `sim` (the default on the sim target: `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move`), `nao` (`audio_in`, `camera`, `touch_sensors`, `body_actions`), `none`. `NAOQI_E2E_REQUIRED_CAPS` adds names on top.
+A **profile** names what a kind of target is expected to offer, and a missing capability then **fails** the run instead of skipping tests: `sim` (the default on the sim target: `sim`, `audio_in`, `audio_inject`, `camera`, `face_props`, `room_to_move`), `nao` (`audio_in`, `camera`, `sit`, `touch_sensors`, `body_actions`), `none`. `sit` is held where the robot has a Sit posture, so a Pepper skips the tests that sit; `live_target.robot` (`"nao"`, `"pepper"`) is there for geometry that differs by robot, not for skipping. `NAOQI_E2E_REQUIRED_CAPS` adds names on top.
 
 ### Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `NAOQI_E2E_TARGET` | `sim` | `sim` or `real`. Unset, a target that can't run (no Docker, no images, no `qi`) **skips** every test; set, it **fails** them |
-| `NAOQI_E2E_SIM_VERSION` | `2.1` | `sim`: the NAOqi version of the session's sim, `2.1` or `2.8` |
+| `NAOQI_E2E_SIM_VERSION` | `2.1` | `sim`: the NAOqi version of the session's sim, `2.1`, `2.5` (a Pepper) or `2.8` |
 | `NAOQI_E2E_SIM_VIEWER` | unset | `sim`: `1` opens the sim's window instead of running headless, to watch the run |
 | `NAOQI_E2E_IP`, `NAOQI_E2E_PORT` | , `9559` | `real`: the robot |
 | `NAOQI_E2E_ALLOW_MOTION` | unset | `real`: `1` declares `room_to_move` |
@@ -138,6 +138,7 @@ A **profile** names what a kind of target is expected to offer, and a missing ca
 ```
 uv run pytest tests-e2e -rs                                                        # a headless 2.1 sim, started for the run
 NAOQI_E2E_SIM_VERSION=2.8 uv run pytest tests-e2e -rs                              # the 2.8 sim
+NAOQI_E2E_SIM_VERSION=2.5 uv run pytest tests-e2e -rs                              # a Pepper on the 2.5 sim
 NAOQI_E2E_TARGET=real NAOQI_E2E_IP=192.168.1.42 NAOQI_E2E_PROFILE=nao uv run pytest tests-e2e -rs                             # a Nao; nothing moves the limbs
 NAOQI_E2E_TARGET=real NAOQI_E2E_IP=192.168.1.42 NAOQI_E2E_PROFILE=nao NAOQI_E2E_ALLOW_MOTION=1 uv run pytest tests-e2e -rs    # clear the floor, stay next to it
 ```

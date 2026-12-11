@@ -21,7 +21,7 @@ from support import (
 )
 
 from naoqi_bridge import MotorsOffError
-from naoqi_bridge.testing import live_config, live_session
+from naoqi_bridge.testing import LiveTarget, live_config, live_session
 
 pytestmark = pytest.mark.requires("room_to_move")
 
@@ -40,12 +40,10 @@ def test_wake_up_and_rest_switch_the_motors_and_the_motors_check_follows():
     assert asyncio.run(run()) == (True, True)
 
 
-def test_postures_and_breathing():
+def test_stand_up_and_breathing():
     async def run() -> None:
         async with live_session(live_config(), motion=True) as bridge:
             await bridge.stand_up()  # CommandFailedError if the posture isn't reached
-            await bridge.sit_down()
-            await bridge.stand_up()
             await bridge.set_breathing_enabled(True, "Body")
             await asyncio.sleep(2.0)
             await bridge.set_breathing_enabled(False, "Body")
@@ -53,14 +51,32 @@ def test_postures_and_breathing():
     asyncio.run(run())
 
 
+@pytest.mark.requires("sit")
+def test_sit_down_and_stand_up_again():
+    async def run() -> None:
+        async with live_session(live_config(), motion=True) as bridge:
+            await bridge.stand_up()
+            await bridge.sit_down()  # CommandFailedError if the posture isn't reached
+            await bridge.stand_up()
+
+    asyncio.run(run())
+
+
 type Seen = tuple[set[tuple[bool, str | None]], tuple[str, str, bool, str | None]]
 
+# The postures Naoqi names a robot in once Stand is reached: a Pepper's Stand and
+# StandInit are so alike that ALRobotPosture reads StandInit (measured on the 2.5 sim).
+STANDING = {"nao": ("Stand",), "pepper": ("Stand", "StandInit")}
 
-def test_the_posture_follows_the_posture_verbs():
+
+def test_the_posture_follows_the_posture_verbs(live_target: LiveTarget):
+    sits = "sit" in live_target.caps
+
     async def run() -> list[Seen]:
         async with live_session(live_config(), motion=True) as bridge:
             seen: list[Seen] = []
-            for verb in (bridge.stand_up, bridge.sit_down, bridge.rest):
+            verbs = [bridge.stand_up, bridge.sit_down, bridge.rest]
+            for verb in verbs if sits else [bridge.stand_up, bridge.rest]:
                 moves: set[tuple[bool, str | None]] = set()
 
                 async def follow(into: set[tuple[bool, str | None]] = moves) -> None:
@@ -78,11 +94,15 @@ def test_the_posture_follows_the_posture_verbs():
             await bridge.wake_up()  # live_session rests the robot again at the end
             return seen
 
-    stand, sit, rest = asyncio.run(run())
+    seen = asyncio.run(run())
+    stand, rest = seen[0], seen[-1]
     # Families are Naoqi's and vary by version (Crouch is "Standing" on 2.1,
     # "Crouching" on 2.8): postures, `moving` and the targets are the bridge's promise.
-    assert (True, "Stand") in stand[0] and stand[1][0::2] == ("Stand", False)
-    assert (True, "Sit") in sit[0] and sit[1][0::2] == ("Sit", False)
+    assert (True, "Stand") in stand[0] and stand[1][2] is False
+    assert stand[1][0] in STANDING[live_target.robot or "nao"]
+    if sits:
+        sit = seen[1]
+        assert (True, "Sit") in sit[0] and sit[1][0::2] == ("Sit", False)
     # A rest has no target: a Nao rests seated from Sit, a sim crouches.
     assert (True, None) in rest[0] and rest[1][2:] == (False, None)
     assert rest[1][0] in ("Sit", "Crouch")

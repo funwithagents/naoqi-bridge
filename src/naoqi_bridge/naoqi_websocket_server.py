@@ -241,6 +241,18 @@ class ClientSession:
         await self._connection.close()
         self._closed = True
 
+    def _robot(self) -> dict[str, Any] | None:
+        """Which robot this is, for ``NaoqiState`` (specs/naoqi-websocket-server.md)."""
+        if not self._bridge.running:
+            return None
+        info = self._bridge.robot_info
+        return {
+            "model": info.model,
+            "bodyType": info.body_type,
+            "bodyVersion": info.body_version,
+            "postures": list(info.postures),
+        }
+
     async def _open(self) -> None:
         self._log(logging.INFO, "Init Nao state after connection")
         await self._ritual_step(self._bridge.change_eyes_color("cyan"))
@@ -252,6 +264,7 @@ class ClientSession:
                 "protocolVersion": PROTOCOL_VERSION,
                 "connected": self._bridge.running,
                 "fakeRobot": self._bridge.backend == "fake",
+                "robot": self._robot(),
             },
         )
         if self._closing:  # closed while opening: nothing left to stream to

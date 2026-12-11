@@ -46,10 +46,12 @@ from .capabilities import (
 if TYPE_CHECKING:
     from naoqi_sim import NaoqiSim
 
+    from ..bridge import RobotModel
+
 logger = logging.getLogger(__name__)
 
 TARGETS = ("sim", "real")
-SIM_VERSIONS = ("2.1", "2.8")
+SIM_VERSIONS = ("2.1", "2.5", "2.8")
 DEFAULT_PORT = 9559
 
 # region The environment
@@ -120,6 +122,7 @@ class LiveTarget:
     probed: frozenset[str]
     declared: frozenset[str]
     sim: NaoqiSim | None = None  # the session's sim, for naoqi-sim's own API
+    robot: RobotModel | None = None  # "nao", "pepper": a fact, not a gate
 
     @property
     def caps(self) -> frozenset[str]:
@@ -290,6 +293,7 @@ def open_target(settings: LiveSettings) -> Iterator[LiveTarget]:
             probed=probe.caps,
             declared=settings.capabilities.declared,
             sim=sim,
+            robot=probe.robot,
         )
         _current = target
         try:

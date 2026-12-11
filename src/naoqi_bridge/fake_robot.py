@@ -31,6 +31,7 @@ from .robot import (
     PostureCallback,
     PostureKey,
     RobotConnectionError,
+    RobotRead,
     TouchCallback,
     TouchPart,
 )
@@ -40,6 +41,8 @@ __all__ = [
     "FAKE_CAMERA_FOV",
     "FAKE_CAMERA_TRANSFORMS",
     "JOINT_NAMES",
+    "NAO_V5",
+    "PEPPER",
     "POSTURE_ANGLES",
     "POSTURE_FAMILIES",
     "REST_POSTURE",
@@ -224,6 +227,23 @@ POSTURE_FAMILIES: dict[str, str] = {
     "Sit": "Sitting",
 }
 
+# Which robot the fake is (``FakeNaoqiRobot.ROBOT``): a NAO V5, as a Nao's NAOqi 2.1
+# publishes it, with the postures ALRobotPosture.getPostureList() names. PEPPER is a
+# Pepper 1.8 as naoqi-sim's 2.5 publishes it, for a test that sets it.
+NAO_V5 = RobotRead(
+    body_type="Nao",
+    body_version="5.0.0",
+    postures=(
+        "Crouch", "LyingBack", "LyingBelly", "Sit", "SitRelax", "Stand", "StandInit",
+        "StandZero",
+    ),
+)  # fmt: skip
+PEPPER = RobotRead(
+    body_type="Juliette",
+    body_version="1.1.0",
+    postures=("Crouch", "Stand", "StandInit", "StandZero"),
+)
+
 # (width, height) per resolution, as ALVideoDevice serves them.
 CAMERA_SIZES: dict[CameraResolution, tuple[int, int]] = {
     "qqvga": (160, 120),
@@ -337,6 +357,9 @@ class FakeNaoqiRobot:
     # Likewise for a ``say`` and a posture move, so a cancel can be seen stopping them.
     DEFAULT_SPEECH_DURATION_S = 1.0
     DEFAULT_POSTURE_DURATION_S = 2.0
+    # Which robot it is (read_robot): a NAO V5; a test sets PEPPER on the class before
+    # the bridge starts, since the bridge reads it at start().
+    ROBOT: RobotRead = NAO_V5
 
     def __init__(self) -> None:
         self.commands: list[tuple[str, dict[str, Any]]] = []
@@ -413,6 +436,9 @@ class FakeNaoqiRobot:
         self._record("connect")
         self.connected = True
 
+    def read_robot(self) -> RobotRead:
+        return self.ROBOT
+
     def close(self) -> None:
         self._record("close")
         self.connected = False
@@ -451,6 +477,8 @@ class FakeNaoqiRobot:
 
     def go_to_posture(self, posture: str, speed: float, max_tries: int) -> bool:
         self._record("go_to_posture", posture=posture, speed=speed, max_tries=max_tries)
+        if posture not in self.ROBOT.postures:
+            return False  # as ALRobotPosture answers a posture its library doesn't hold
         stopped = self._wait_unless_ended(self._posture_moves, self.posture_duration_s)
         if self.posture_succeeds and not stopped and posture in POSTURE_ANGLES:
             self._settle_in(posture)

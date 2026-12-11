@@ -3,14 +3,14 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "python_full_version < '3.14' and platform_machine == 'arm64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
-    "python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.14' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.14' and sys_platform == 'win32'",
+    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
 ]
 supported-markers = [
@@ -432,8 +432,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=1.9,<2" },
-    { name = "naoqi-sim", extras = ["viewer"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=b354c861f751227170150e9dbae99ec8d0add94f" },
-    { name = "naoqi-viewer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'viewer') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'viewer') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'viewer')", git = "https://github.com/funwithagents/naoqi-viewer?rev=727e136df8cf7b0d50df45ab588dc79d35196062" },
+    { name = "naoqi-sim", extras = ["viewer"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=93ed2cdfd7db3e176926b89641b22017d2d1c9f3" },
+    { name = "naoqi-viewer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'viewer') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'viewer') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'viewer')", git = "https://github.com/funwithagents/naoqi-viewer?rev=a150aef4140ac9f0c27999cc377fbc05dfec365f" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=10" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.1.1" },
@@ -453,7 +453,7 @@ dev = [
 [[package]]
 name = "naoqi-sim"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-sim?rev=b354c861f751227170150e9dbae99ec8d0add94f#b354c861f751227170150e9dbae99ec8d0add94f" }
+source = { git = "https://github.com/funwithagents/naoqi-sim?rev=93ed2cdfd7db3e176926b89641b22017d2d1c9f3#93ed2cdfd7db3e176926b89641b22017d2d1c9f3" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
@@ -469,7 +469,7 @@ viewer = [
 [[package]]
 name = "naoqi-viewer"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=727e136df8cf7b0d50df45ab588dc79d35196062#727e136df8cf7b0d50df45ab588dc79d35196062" }
+source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=a150aef4140ac9f0c27999cc377fbc05dfec365f#a150aef4140ac9f0c27999cc377fbc05dfec365f" }
 dependencies = [
     { name = "mujoco" },
     { name = "numpy" },

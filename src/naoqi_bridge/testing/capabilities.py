@@ -10,9 +10,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import pytest
+
+if TYPE_CHECKING:
+    from ..bridge import RobotInfo, RobotModel
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,7 @@ PROBED: tuple[str, ...] = (
     "audio_inject",
     "camera",
     "face_props",
+    "sit",
     "touch_sensors",
     "dances",
     "body_actions",
@@ -59,7 +63,7 @@ PROFILES: Mapping[str, frozenset[str]] = {
     "sim": frozenset(
         {"sim", "audio_in", "audio_inject", "camera", "face_props", "room_to_move"}
     ),
-    "nao": frozenset({"audio_in", "camera", "touch_sensors", "body_actions"}),
+    "nao": frozenset({"audio_in", "camera", "sit", "touch_sensors", "body_actions"}),
     "none": frozenset(),
 }
 
@@ -128,7 +132,10 @@ def read_capability_settings(env: Mapping[str, str], target: str) -> CapabilityS
 
 
 class Catalog(Protocol):
-    """What the probe reads of a started bridge."""
+    """What the probe reads of a started bridge: its catalog, and which robot it is."""
+
+    @property
+    def robot_info(self) -> RobotInfo: ...
 
     def get_dance_behaviors(self) -> list[Any]: ...
     def get_body_action_behaviors(self) -> list[Any]: ...
@@ -139,6 +146,7 @@ class Catalog(Protocol):
 class Probe:
     caps: frozenset[str]
     naoqi_version: str | None
+    robot: RobotModel | None = None
 
 
 def _service_names(session: Any) -> frozenset[str]:
@@ -199,6 +207,8 @@ def probe_capabilities(
         "dances": lambda: bool(catalog.get_dance_behaviors()),
         "body_actions": lambda: bool(catalog.get_body_action_behaviors()),
         "apps": lambda: bool(catalog.get_app_behaviors()),
+        # A Pepper has no Sit posture: the verbs that sit need a robot that names one.
+        "sit": lambda: "Sit" in catalog.robot_info.postures,
     }
     caps.update(name for name, probe in probes.items() if _safely(name, probe, False))
 
@@ -208,7 +218,11 @@ def probe_capabilities(
         return str(session.service("ALSystem").systemVersion())
 
     naoqi_version = _safely("the NAOqi version", version, None)
-    return Probe(frozenset(caps), naoqi_version)
+
+    def robot() -> RobotModel | None:
+        return catalog.robot_info.model
+
+    return Probe(frozenset(caps), naoqi_version, _safely("the robot", robot, None))
 
 
 # endregion

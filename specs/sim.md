@@ -59,7 +59,7 @@ naoqi-sim already serves any qi client at `tcp://127.0.0.1:9559`, so a sim was r
 | `never` | **Borrow** it | `RobotConnectionError`: start one with `naoqi-sim run`, or set `spawn` to `auto` |
 
 - **Which sim runs** is naoqi-sim's `read_status()`: its NAOqi container is healthy and its `NaoqiSim` service answers. A sim whose containers exist but aren't healthy yet (booting) is waited for, up to `sim.config.naoqi.ready_timeout_s`, then borrowed; one that doesn't get there is a `RobotConnectionError`.
-- **A borrowed sim must be the version asked for.** Its `NaoqiSim` service reports its NAOqi version (`2.1.4.13`, `2.8.7.4`); one that isn't `sim.config.naoqi.version` is a `RobotConnectionError` naming both. The bridge never drives another version than the config says, as it never falls back to the fake.
+- **A borrowed sim must be the version asked for.** Its `NaoqiSim` service reports its NAOqi version (`2.1.4.13`, `2.5.10.7`, `2.8.7.4`); one that isn't `sim.config.naoqi.version` is a `RobotConnectionError` naming both. The bridge never drives another version than the config says, as it never falls back to the fake.
 - **A borrowed sim runs as it was started.** The device settings of `sim.config` (`speech`, `audio_*`, `video_input`, `viewer`) apply only to a sim the bridge starts. Whoever started a borrowed one (`naoqi-sim run` in another terminal, the live tier's fixture, another bridge) stops it.
 - **An owned sim** is `NaoqiSim(sim.config)`, whose `start()` checks Docker, the images and the ports, starts the containers and waits until NAOqi is ready ([naoqi-sim's API](https://github.com/funwithagents/naoqi-sim/blob/main/specs/runtime/api.md)). `start()` never builds images: missing or outdated ones fail with naoqi-sim's message, which names `naoqi-sim fetch-and-build-images`. The bridge stops it in `stop()`.
 - Something else on port 9559 that isn't naoqi-sim (a Choregraphe virtual robot) is not a sim: `auto` and `always` fail on naoqi-sim's port check, `never` finds no sim.
@@ -110,7 +110,7 @@ So an unavailable sim is what an unreachable robot is: `start()` raises `RobotCo
 
 - `naoqi-bridge[sim]` adds `naoqi-sim[viewer]`, from naoqi-sim's GitHub repository pinned to a commit in `[tool.uv.sources]` ([project.md](project.md)). The viewer extra comes with it, so `"viewer": {"headless": false}` opens the sim window and the render camera works; whether the viewer runs at all stays naoqi-sim's rule (a window, or a headless viewer only with `video_input.source: "render"`).
 - The extra carries the platform marker of `qi`: naoqi-sim needs `qi`, so `sim` exists on macOS arm64, Linux x86_64 and Windows x64 only, as `real`.
-- Once per machine, `uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8` builds the images (the one slow step; Docker and Aldebaran's public suite downloads). The bridge never runs it.
+- Once per machine, `uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8` (or the versions wanted) builds the images (the one slow step; Docker and Aldebaran's public suite downloads). The bridge never runs it.
 - Without the extra, `naoqi_bridge` and every other backend work as before; `config.py` and the bridge import nothing from naoqi-sim at module level.
 
 ### What a sim offers the bridge
@@ -125,6 +125,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 | Touch | Not yet: naoqi-sim's touch input is not built |
 | Catalog | The `animations` package only: no dances, no apps, no body actions; reactions from what `animations` holds |
 | NAOqi 2.8 | Runs; the bridge is verified on 2.1 only, so 2.8 is where `RealNaoqiRobot`'s 2.8 gaps show first |
+| NAOqi 2.5, a Pepper | Runs, the same code: naoqi-sim's 2.5 runs a Pepper 1.8, its only robot. The bridge reads it as a Pepper ([bridge.md](bridge.md) "The robot"): no Sit (`sit_down` raises `NotSupportedError`), `wake_up` stands it up (16 s), its `Stand` reads `StandInit`, 20 `Body` joints with the wheels, the top camera at 0.94 m at rest and 1.17 m awake, its head down at rest. Its tablet is on, as on a Pepper (naoqi-sim's default there); the bridge doesn't use it. The live tier passes on it, the sit tests skipped ([testing_support.md](testing_support.md) `sit`) |
 | Sit, on 2.8 | The 2.8 desktop suite has no DCM, so its robot has no inertial sensor: `ALRobotPosture` takes the lean of Stand → Sit for a push and stays standing, and from Crouch it reaches Sit but often reports it didn't (naoqi-sim's known issue). So on a 2.8 sim `RealNaoqiRobot` sits through Crouch and judges the move by `getPosture()` ([robot.md](robot.md), "`SimNaoqiRobot`"): `sit_down` works, in 15 to 25 s. Everywhere else, Sit is asked for directly |
 
 ### Example files

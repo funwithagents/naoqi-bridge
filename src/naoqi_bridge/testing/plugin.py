@@ -72,6 +72,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     settings = live_settings().capabilities
     lines = [
         ("target", f"{target.kind}, NAOqi {target.naoqi_version or 'unknown'}"),
+        ("robot", target.robot or "unknown"),
         ("probed", ", ".join(sorted(target.probed)) or "nothing"),
         ("declared", ", ".join(sorted(target.declared)) or "nothing"),
         (
