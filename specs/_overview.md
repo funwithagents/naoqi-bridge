@@ -77,7 +77,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | Concept | State |
 | --- | --- |
 | Config and server configs, `--config` CLIs, example files | Built and tested ([config.md](config.md)) |
-| Robot seam, `real` and `fake` backends | Built and tested; `real` verified live on Naoqi 2.1.4.13 / Nao v5 only ([robot.md](robot.md)) |
+| Robot seam, `real` and `fake` backends | Built and tested; `real` verified live on a Nao v5 (Naoqi 2.1.4.13) and a Pepper 1.8a (Naoqi 2.5.10.7) ([robot.md](robot.md)) |
 | A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `start()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`. A real Pepper 1.8a passes the live tier (Dec 8, 2026) since its session listens for the robot's calls and falls back to ALMemory events, and the catalog reads a Pepper's dances, apps and hand and head actions ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
@@ -85,7 +85,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | Depth camera (`bridge.depth_camera`, the `DepthFrame` message) | Built and tested on the fake and a stub `qi`; the live test passes on a real Pepper 1.8a (Dec 8, 2026, 6 to 7 fps at QQVGA, 10 asked); not in CI, as no sim feeds depth ([depth_camera.md](depth_camera.md)) |
 | Perception (`bridge.faces`, `bridge.people`, `bridge.awareness`) | Built and tested on the fake and a stub `qi`; live on 2.1 and 2.8 sims with naoqi-sim's face props (`face_props`), in CI; on a Nao (NAOqi 2.1.4.13) in guided sessions with a person, whose measurements the specs record, not by the live tier, whose perception tests need face props ([perception.md](perception.md), [awareness.md](awareness.md)) |
 | MCP server | Built and tested ([naoqi-mcp-server.md](naoqi-mcp-server.md)) |
-| WebSocket server, protocol version 2 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
+| WebSocket server, protocol version 3 | Built and tested ([naoqi-websocket-server.md](naoqi-websocket-server.md)) |
 | Viewer (naoqi-viewer mirror window, `[viewer]` extra) | Built and tested; the live check (`NAOQI_E2E_VIEWER=1`) passes locally on a 2.1 sim, as `real` and as a borrowed `sim`; not in CI, which has no display ([viewer.md](viewer.md)) |
 | Project tooling, two test tiers, CI | In place ([project.md](project.md), [testing.md](testing.md), [ci.md](ci.md)) |
 | Live tier | Verbs, streams, cancellation and both servers, each test gated on the capabilities it needs ([testing_support.md](testing_support.md)); passes on 2.1, 2.5 (a Pepper) and 2.8 sims, in CI (and locally before the capabilities) (`e2e-sim`); every test has run on a Nao v5 (NAOqi 2.1.4.13), and what a robot still has to confirm is tracked in [analysis](../analysis/202610161840_not-yet-tested-on-a-robot.md) |
@@ -119,7 +119,7 @@ One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `si
 
   | Platform | `qi` | Backends |
   | --- | --- | --- |
-  | macOS arm64, Linux x86_64, Windows x64 (CPython 3.12 or later) | installed by `uv sync` | `real` and `fake` |
+  | macOS arm64, Linux x86_64, Windows x64 (CPython 3.12 or later) | installed by `uv sync` | `real`, `sim` and `fake` |
   | macOS x86_64, Linux aarch64, Windows arm64 | absent | `fake` only |
 
 - `naoqi_bridge` imports everywhere, since `qi` is imported only when `RealNaoqiRobot` connects. That connection makes one attempt bounded by `connect_timeout_s`, which a cancelled `start()` gives up in flight ([robot.md](robot.md)).
@@ -129,17 +129,17 @@ One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `si
 
 - Two tiers, split by directory ([testing.md](testing.md)): `tests/`, fast and deterministic, runs the bridge and both servers on `FakeNaoqiRobot`, and `RealNaoqiRobot` / `SimNaoqiRobot` against a stub `qi`; `tests-e2e/`, opt-in, runs against a headless naoqi-sim by default (one per session, owned by the harness's `live_target` fixture, which gives tests the `NaoqiSim`; `NAOQI_E2E_SIM_VERSION`, `NAOQI_E2E_SIM_VIEWER=1` for the window; skips without Docker or the images unless `NAOQI_E2E_TARGET=sim` is set) or a real Nao (`NAOQI_E2E_TARGET=real`, `NAOQI_E2E_IP`). Its tests gate on **capabilities**, never on the target: probed from the target (`dances`, `audio_inject`, `touch_sensors`, …) or declared by the person running the tests (`room_to_move` from `NAOQI_E2E_ALLOW_MOTION`, always held on a sim; `person_present` from `NAOQI_E2E_INTERACTIVE`; `display` from `NAOQI_E2E_VIEWER`), through `@pytest.mark.requires(...)`. A profile names what a kind of target must offer (`sim`, the default on a sim; `nao`), and a capability it names that's missing fails the run. The harness ships as `naoqi_bridge.testing` ([testing_support.md](testing_support.md)). It prints what it measured, such as cancel latencies and the audio chunk size.
 - The fast tier makes fake behaviors instant through an autouse fixture; a test that needs a running behavior sets its duration on the fake.
-- CI ([ci.md](ci.md)) runs `check` (ruff lint and format, pyright) on `ubuntu-24.04` and `fast-tier` on `ubuntu-24.04`, `macos-15` and `windows-2025`, for every pull request and push to `main`. Each runner installs its real `qi` wheel, so the `qi`-gated tests run on all three. `e2e-sim` runs the live tier on a headless sim, once per NAOqi version (2.1, 2.8), with the sim images built and cached by the runner.
+- CI ([ci.md](ci.md)) runs `check` (ruff lint and format, pyright) on `ubuntu-24.04` and `fast-tier` on `ubuntu-24.04`, `macos-15` and `windows-2025`, for every pull request and push to `main`. Each runner installs its real `qi` wheel, so the `qi`-gated tests run on all three. `e2e-sim` runs the live tier on a headless sim, once per NAOqi version (2.1, 2.5, 2.8), with the sim images built and cached by the runner.
 - `tests/test_project_map.py` keeps [AGENTS.md](../AGENTS.md)'s project map and the specs' frontmatter honest.
 
 ## Open questions
 
 Collected from the concept specs, which own them.
 
-- **The sim** ([sim.md](sim.md)): touch on a sim waits for naoqi-sim's touch input; dances, apps and body actions for packages a sim can install; several sims per machine for naoqi-sim's configurable ports.
-- **Newer robots** ([robot.md](robot.md)): only Naoqi 2.1.4.13 / Nao v5 is verified on a robot; a Pepper and a Nao v6 run on sims. A real Nao v6 or Pepper may need different service calls inside `RealNaoqiRobot`; the Protocol shouldn't change. A Pepper's wheels and tablet have no verb; the fake is a NAO's body whatever it says it is.
+- **The sim** ([sim.md](sim.md)): the live tier pressing a sim's touch sensors through naoqi-sim's touch API; dances, apps and body actions for packages a sim can install; a sim on another port than 9559 (naoqi-sim's `naoqi.port`).
+- **Newer robots** ([robot.md](robot.md)): a Nao v5 (Naoqi 2.1.4.13) and a Pepper 1.8a (Naoqi 2.5.10.7) are verified on the robot; a Nao v6 runs on a sim only. A real Nao v6 may need different service calls inside `RealNaoqiRobot`; the Protocol shouldn't change. A Pepper's wheels and tablet have no verb; the fake is a NAO's body whatever it says it is.
 - **Cancellation** ([bridge.md](bridge.md)): whether the newest `say` should interrupt the one in flight (Naoqi queues it).
-- **Microphone** ([microphone.md](microphone.md)): Naoqi's real chunk size at 16 kHz mono is unmeasured (the fake's 1360 samples is a placeholder); 48 kHz four-channel capture and a gap signal in the stream are deferred.
+- **Microphone** ([microphone.md](microphone.md)): Naoqi's chunk at 16 kHz mono measured 1365 samples on a Nao v5 and a Pepper, and the fake still pushes 1360; 48 kHz four-channel capture and a gap signal in the stream are deferred.
 - **The viewer** ([viewer.md](viewer.md)): mirroring the fake (needs a naoqi-viewer pose source fed by the bridge), reopening a closed window, a second window on a borrowed sim that shows its own.
 - **Config blocks** ([config.md](config.md)): motion, session state (what the robot does at start and stop) and catalog rules are candidate blocks, added when needed.
 - **WebSocket protocol** ([naoqi-websocket-server.md](naoqi-websocket-server.md)): no machine-readable schema, no authentication.

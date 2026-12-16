@@ -4,7 +4,7 @@
 
 ## Run it
 
-The server takes one option, `--config`, a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs-bridge--server)). Without it, it runs on the fake over stdio.
+The server takes one option, `--config`, a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs)). Without it, it runs on the fake over stdio.
 
 ```
 uv run naoqi-mcp-server                                              # the fake: every tool answers, nothing moves
@@ -33,7 +33,7 @@ Any MCP client that launches a stdio server needs the command and its arguments.
 | command | `uv` |
 | args | `--directory`, `<path to the naoqi-bridge checkout>`, `run`, `naoqi-mcp-server`, `--config`, `<path to your config>` |
 
-Leave out the last two arguments for the fake. In a project that installed the bridge, `uv run --project <your project> naoqi-mcp-server --config …` does the same.
+Leave out the last two arguments for the fake. In a project that installed the bridge, the args are `run`, `--project`, `<path to your project>`, `naoqi-mcp-server`, `--config`, `<path to your config>`. Give absolute paths: the client doesn't start the server from your directory.
 
 **Claude Desktop**, as an example: add this to its `claude_desktop_config.json` and restart it.
 
@@ -69,7 +69,7 @@ Models tend to answer in text instead of calling `say` when asked to *be* the ro
 | `stand_up()`, `sit_down()` | Postures; on a Pepper, `sit_down` answers that it has no Sit posture |
 | `get_dance_list()` | The installed dances, as JSON (`id`, `behavior_name`, `localized_name`, `description`); call before `dance` |
 | `dance(dance_id)`, `stop_dance(dance_id)` | Start a dance; stop it |
-| `get_expressive_reaction_types()` | the 17 types: `Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Angry`, … `HeadTouched` ([../reference/api.md](../reference/api.md)) |
+| `get_expressive_reaction_types()` | The reaction types: `Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Angry`, … `HeadTouched` ([../reference/api.md](../reference/api.md)) |
 | `expressive_reaction(reaction_type)`, `stop_expressive_reaction(reaction_type)` | Play a random animation of that type; stop it |
 | `get_body_actions_list()` | The installed body actions (raise or stretch an arm), as JSON |
 | `body_action(body_action_id)`, `stop_body_action(body_action_id)` | Start one; stop it |
@@ -85,4 +85,4 @@ Each tool's description is its docstring, which the model reads, and which says 
 
 ## What the agent gets on each backend
 
-On the fake, every tool answers and the catalog is a fixed one (four dances, four apps, six body actions, the five reaction types), so an agent can be developed with no robot. On a sim, the catalog holds the reactions only: no dances, apps or body actions ([../reference/backends.md](../reference/backends.md)). On a robot, it is what the robot has installed.
+On the fake, every tool answers and the catalog is a fixed one (four dances, four apps, six body actions, every reaction type), so an agent can be developed with no robot. On a sim, the catalog holds the reactions only: no dances, apps or body actions ([../reference/backends.md](../reference/backends.md)). On a robot, it is what the robot has installed.

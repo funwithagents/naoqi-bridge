@@ -1,7 +1,7 @@
 [project]
 name = "naoqi-bridge"
-version = "0.1.0"
-description = "High-level async API, MCP server and WebSocket server bridging AI agents to Naoqi robots (Nao), with a fake-robot mode for hardware-free use."
+version = "1.0.0"
+description = "High-level async API, MCP server and WebSocket server bridging AI agents to Naoqi robots (Nao, Pepper), with a simulator and a fake-robot mode for hardware-free use."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

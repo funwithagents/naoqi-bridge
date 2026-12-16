@@ -123,7 +123,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 | Speech, language, postures, motors, breathing, eyes, basic awareness | As on a robot (speech through naoqi-sim's `ALTextToSpeech` replacement) |
 | Joints | NAOqi's own model of the body |
 | Audio stream | naoqi-sim's `ALAudioDevice` replacement: its audio input's source (`fake`, `mic`), or none |
-| Touch | Not yet: naoqi-sim's touch input is not built |
+| Touch | naoqi-sim simulates the touch sensors (its controls page, `sim.touch` in its Python API); the bridge's live tier does not press them yet, so its `touch_sensors` capability stays absent on a sim |
 | Depth camera | None: the 2.1 and 2.5 virtual robots report one (`hasDepthCamera()` is `True`) but naoqi-sim feeds it nothing, so the depth feed starts, then warns that no frame comes; the live tier's `depth_camera` capability is absent on every sim ([depth_camera.md](depth_camera.md)) |
 | Catalog | The `animations` package only: no dances, no apps, no body actions; reactions from what `animations` holds |
 | NAOqi 2.8 | Runs; the bridge is verified on 2.1 only, so 2.8 is where `RealNaoqiRobot`'s 2.8 gaps show first |
@@ -136,7 +136,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 
 ## Open questions
 
-1. **Touch on the sim.** naoqi-sim plans `sim.touch(...)` for tests; once it exists, the live tier's touch test can press the head itself on a sim instead of skipping.
+1. **Touch on the sim.** naoqi-sim has `sim.touch` (`tap`, `press`, `release`) for tests: the live tier's touch test can press the head itself on an owned sim instead of skipping, once the harness grants `touch_sensors` there.
 2. **Packages on the sim.** Dances, apps and body actions need packages the sim doesn't have (Aldebaran's are the user's own). A test package the live tier installs into the sim would let their tests run there.
 3. **Paths in `sim.config`** (`audio_output.record`, a scene file) resolve against the working directory, not the bridge's config file: the bridge hands naoqi-sim a dict. Revisit if someone records from a server config.
-4. **Several sims per machine** wait for naoqi-sim's configurable ports.
+4. **Several sims per machine.** naoqi-sim has configurable ports (`naoqi.port`, the others following it); the bridge still reaches a sim at port 9559 only.

@@ -21,6 +21,7 @@ Every field of the bridge's config, its default and what it does; then the two s
     "faces": { "enabled": false },
     "people": { "enabled": false }
   },
+  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
   "exclusive": {
     "kinds": [],
     "behaviors": []
@@ -47,7 +48,7 @@ That is every field, at its default except `backend` and `robot.ip`. A malformed
 | `port` | `9559` | Naoqi's port |
 | `connect_timeout_s` | `5.0` | How long the one connection attempt may take. A wrong address or a robot that is off fails within this time with `RobotConnectionError`, instead of waiting for the OS's TCP timeout |
 
-On `fake`, the block is checked and ignored. On `sim`, `ip` and `port` are ignored (the sim is at naoqi-sim's fixed address, `127.0.0.1:9559`) and `connect_timeout_s` applies to the connection to it.
+On `fake`, the block is checked and ignored. On `sim`, `ip` and `port` are ignored (the bridge reaches the sim at `127.0.0.1:9559`, naoqi-sim's default address) and `connect_timeout_s` applies to the connection to it.
 
 ## `streams`: what the bridge subscribes to on the robot
 
@@ -112,7 +113,7 @@ Applies on `backend: "sim"` only; checked and ignored elsewhere ([../guides/simu
 | Field | Default | What it does |
 |---|---|---|
 | `spawn` | `"auto"` | `auto`: borrow the sim already running on this machine, else start one and stop it with the bridge. `never`: borrow only; none running is an error. `always`: start one; one already running is an error |
-| `config` | naoqi-sim's defaults, on NAOqi 2.1 | A [naoqi-sim](https://github.com/funwithagents/naoqi-sim) config, as its own config file holds it: `naoqi.version` (`"2.1"` a Nao v5, `"2.5"` a Pepper, `"2.8"` a Nao v6), `viewer` (the sim's window, `headless`), `audio_output` (the loudspeaker, `silent`, a recording), `audio_input` (your microphone, or a `fake` source tests play into), `video_input` (the cameras' sources), `speech`. Its keys and rules are naoqi-sim's; an error there is a `ConfigError` under `sim.config.` |
+| `config` | naoqi-sim's defaults, on NAOqi 2.1 | A [naoqi-sim](https://github.com/funwithagents/naoqi-sim) config, as its own config file holds it: `naoqi.version` (`"2.1"` a Nao v5, `"2.5"` a Pepper, `"2.8"` a Nao v6), `viewer` (the sim's window, `headless`), `audio_output` (the loudspeaker, `silent`, a recording), `audio_input` (your microphone, or a `fake` source tests play into), `video_input` (the cameras' sources), `speech`. Its keys and rules are naoqi-sim's; an error there is a `ConfigError` under `sim.config.`. Leave `naoqi.port` at its default: the bridge reaches a sim on port 9559 only |
 
 A borrowed sim must be the version `config.naoqi.version` asks for, or `start()` fails naming both. The device settings of `config` apply to a sim the bridge starts; a borrowed one runs as whoever started it set it up.
 
@@ -125,9 +126,9 @@ A [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring
 | `enabled` | `false` | Open the window with the session. On `fake` there is nothing to mirror, and a sim the bridge started with its own window is already on screen: both cases are skipped with a warning |
 | `config` | naoqi-viewer's defaults | A naoqi-viewer config: `ghost` (the commanded pose drawn next to the measured one), `world.scene`, `world.variant` (`placeholder`, or `aldebaran` after `naoqi-viewer fetch-meshes`; `auto` picks the meshes when installed), `naoqi.rate_hz`, `launch_timeout_s`. `mode`, `headless` and `naoqi.url` are set by the bridge and refused here |
 
-## Server configs: `{"bridge": …, "server": …}`
+## Server configs
 
-Each server wraps the bridge's config under `bridge`, next to its own settings under `server`. Both blocks are optional and follow the same loading and `ConfigError` rules; the `bridge` block is exactly a `NaoqiBridgeConfig`, so it copies between files.
+A server config is `{"bridge": …, "server": …}`: each server wraps the bridge's config under `bridge`, next to its own settings under `server`. Both blocks are optional and follow the same loading and `ConfigError` rules; the `bridge` block is exactly a `NaoqiBridgeConfig`, so it copies between files.
 
 **[MCP server](../servers/mcp-server.md)**, `NaoqiMcpServerConfig`:
 
@@ -157,4 +158,4 @@ uv run naoqi-websocket-server --config path/to/websocket.json
 
 ## The example files
 
-[examples/configs/](../../examples/configs/) holds six server configs, kept in sync with the spec: `mcp-fake.json`, `mcp-real.json`, `mcp-sim.json`, `websocket-fake.json`, `websocket-real.json`, `websocket-sim.json`. The `real` files need `robot.ip` edited and carry a disabled `viewer` block; the `websocket-*` files enable joints, audio and the top camera; the `sim` files run NAOqi 2.1 with naoqi-sim's defaults (the sim window, speech on the loudspeaker), `spawn: "auto"`. Change `"version"` to `"2.8"` for a Nao v6's NAOqi.
+[examples/configs/](../../examples/configs/) holds six server configs, kept in sync with the spec: `mcp-fake.json`, `mcp-real.json`, `mcp-sim.json`, `websocket-fake.json`, `websocket-real.json`, `websocket-sim.json`. The `real` files need `robot.ip` edited and carry a disabled `viewer` block; the `websocket-*` files enable joints, audio and the top camera; the `sim` files run NAOqi 2.1 with the sim's window and its top camera rendered, speech on the loudspeaker, `spawn: "auto"`. Change `"version"` to `"2.8"` for a Nao v6, or to `"2.5"` for a Pepper.
