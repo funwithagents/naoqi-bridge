@@ -34,6 +34,7 @@ __all__ = [
     "CAMERA_RESOLUTIONS",
     "DEPTH_CAMERA_RESOLUTIONS",
     "ENGAGEMENT_MODES",
+    "EXCLUSIVE_KINDS",
     "SIM_SPAWNS",
     "TRACKING_MODES",
     "AudioChannel",
@@ -47,6 +48,8 @@ __all__ = [
     "DepthCameraResolution",
     "DepthCameraStream",
     "EngagementMode",
+    "ExclusiveKind",
+    "ExclusiveSettings",
     "JointsStream",
     "JsonConfig",
     "NaoqiBridgeConfig",
@@ -76,6 +79,10 @@ type CameraResolution = Literal["qqvga", "qvga", "vga", "4vga"]
 type DepthCameraResolution = Literal["qqvga", "qvga"]
 BACKENDS: tuple[Backend, ...] = ("real", "fake", "sim")
 AUDIO_CHANNELS: tuple[AudioChannel, ...] = ("front", "rear", "left", "right")
+# The catalog kinds an `exclusive` block can name whole (specs/bridge.md "Exclusive
+# behaviors").
+type ExclusiveKind = Literal["app", "dance", "reaction", "body_action"]
+EXCLUSIVE_KINDS: tuple[ExclusiveKind, ...] = ("app", "dance", "reaction", "body_action")
 
 # ALBasicAwareness's modes, by their Naoqi names (specs/awareness.md): how long it
 # stays on someone, and how it follows them.
@@ -440,6 +447,67 @@ class AwarenessSettings(JsonConfig):
         )
 
 
+def _as_str_tuple(value: Any, key: str) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"must be a list of strings, got {value!r}", key=key)
+    items: list[Any] = value
+    return tuple(as_str(item, f"{key}[{i}]") for i, item in enumerate(items))
+
+
+def _as_kinds(value: Any, key: str) -> tuple[ExclusiveKind, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"must be a list, got {value!r}", key=key)
+    items: list[Any] = value
+    read: Reader[ExclusiveKind] = as_choice(EXCLUSIVE_KINDS)
+    return tuple(read(item, f"{key}[{i}]") for i, item in enumerate(items))
+
+
+@dataclass(frozen=True)
+class ExclusiveSettings(JsonConfig):
+    """Which catalog items play alone (specs/config.md "The `exclusive` block"): whole
+    kinds, and single ids of each kind on top. Empty by default: nothing is exclusive."""
+
+    kinds: tuple[ExclusiveKind, ...] = ()
+    apps: tuple[str, ...] = ()
+    dances: tuple[str, ...] = ()
+    reactions: tuple[str, ...] = ()
+    body_actions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for i, kind in enumerate(self.kinds):
+            _require(
+                kind in EXCLUSIVE_KINDS,
+                f"kinds[{i}]",
+                f"must be one of {', '.join(map(repr, EXCLUSIVE_KINDS))}, got {kind!r}",
+            )
+
+    def ids(self, kind: ExclusiveKind) -> tuple[str, ...]:
+        """The single ids named for ``kind``."""
+        return {
+            "app": self.apps,
+            "dance": self.dances,
+            "reaction": self.reactions,
+            "body_action": self.body_actions,
+        }[kind]
+
+    def covers(self, kind: ExclusiveKind, item_id: str) -> bool:
+        """Whether the catalog item ``item_id`` of ``kind`` plays alone."""
+        return kind in self.kinds or item_id in self.ids(kind)
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            kinds=_as_kinds,
+            apps=_as_str_tuple,
+            dances=_as_str_tuple,
+            reactions=_as_str_tuple,
+            body_actions=_as_str_tuple,
+        )
+
+
 @dataclass(frozen=True)
 class PerceptionSettings(JsonConfig):
     """Which of Naoqi's perception modules the bridge subscribes to at ``start()``
@@ -579,6 +647,7 @@ class NaoqiBridgeConfig(JsonConfig):
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
+    exclusive: ExclusiveSettings = field(default_factory=ExclusiveSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -617,6 +686,7 @@ class NaoqiBridgeConfig(JsonConfig):
             streams=StreamSettings.parse,
             perception=PerceptionSettings.parse,
             awareness=AwarenessSettings.parse,
+            exclusive=ExclusiveSettings.parse,
             sim=SimSettings.parse,
             viewer=ViewerSettings.parse,
         )

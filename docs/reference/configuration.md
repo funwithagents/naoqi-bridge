@@ -21,6 +21,13 @@ Every field of the bridge's config, its default and what it does; then the two s
     "faces": { "enabled": false },
     "people": { "enabled": false }
   },
+  "exclusive": {
+    "kinds": [],
+    "apps": [],
+    "dances": [],
+    "reactions": [],
+    "body_actions": []
+  },
   "sim": {
     "spawn": "auto",
     "config": { "naoqi": { "version": "2.1" } }
@@ -82,6 +89,24 @@ Naoqi's basic awareness turns the robot toward people and other stimuli. The bri
 | `tracking_mode` | `"Head"` | `Head`, `BodyRotation`, `WholeBody` or `MoveContextually`: how it follows them |
 
 It moves the robot, so it is a block of its own rather than a `perception` switch. With the motors off it starts all the same and the head doesn't move.
+
+## `exclusive`: catalog items that play alone
+
+A behavior can speak by itself, and often listens: an installed app above all. Named here, a catalog item plays alone. While it plays, every verb that speaks or moves (`say`, `wake_up`, `rest`, the postures, the eyes, `start_awareness`, enabling breathing, `run_behavior`, the catalog verbs) raises `BusyError` before anything reaches the robot; the stop verbs and the settings that change nothing on the body still work. The item itself starts only when the bridge has nothing in flight: no `say`, no posture move, no behavior. Otherwise its verb raises `BusyError`, and the caller decides when to start it again ([api.md](api.md#exclusive-items)).
+
+| Field | Default | What it does |
+|---|---|---|
+| `kinds` | `[]` | Whole kinds of the catalog that play alone: `app`, `dance`, `reaction`, `body_action` |
+| `apps`, `dances`, `reactions`, `body_actions` | `[]` | Single ids on top of the kinds, for the one dance that talks; a reaction's id is its type (`Happy`) |
+
+```json
+"exclusive": {
+  "kinds": ["app"],
+  "dances": ["taichi-dance-free"]
+}
+```
+
+Nothing is exclusive by default. An id the robot's catalog doesn't hold is logged at `start()` and ignored, so one config serves several robots. What the bridge didn't start (another client, Autonomous Life) is not covered, and neither is basic awareness already running: it keeps turning the head.
 
 ## `sim`: the simulator
 

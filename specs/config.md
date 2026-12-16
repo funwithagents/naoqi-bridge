@@ -43,6 +43,10 @@ It covers the **backend**, the **robot connection**, the **sim** a `sim` backend
     "people": { "enabled": false }
   },
   "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
+  "exclusive": {
+    "kinds": ["app"],
+    "dances": ["taichi-dance-free"]
+  },
   "sim": {
     "spawn": "auto",
     "config": {
@@ -64,6 +68,7 @@ class NaoqiBridgeConfig:
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
+    exclusive: ExclusiveSettings = field(default_factory=ExclusiveSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -92,6 +97,14 @@ class AwarenessSettings:   # awareness.md "Config: the `awareness` block"
     tracking_mode: TrackingMode = "Head"            # "Head" | "BodyRotation" | "WholeBody" | "MoveContextually"
 
 @dataclass
+class ExclusiveSettings:   # bridge.md "Exclusive behaviors"
+    kinds: tuple[ExclusiveKind, ...] = ()   # "app" | "dance" | "reaction" | "body_action"
+    apps: tuple[str, ...] = ()              # single ids, on top of the kinds
+    dances: tuple[str, ...] = ()
+    reactions: tuple[str, ...] = ()         # reaction types
+    body_actions: tuple[str, ...] = ()
+
+@dataclass
 class SimSettings:
     spawn: SimSpawn = "auto"                 # "never" | "auto" | "always" (sim.md, "Own it or borrow it")
     config: NaoqiSimConfig | None = None     # naoqi-sim's own config; None: naoqi-sim's defaults on NAOqi 2.1
@@ -104,6 +117,15 @@ class ViewerSettings:
 
 - Every block is optional. Missing blocks and fields take the defaults above. **A default is declared once**, on the dataclass field; the loaders read it from there (`dataclasses.fields`), so a default can't drift between direct construction and JSON.
 - **The default backend is `fake`.** A real Nao has no usable default address, so `NaoqiBridgeConfig()` is valid and offline. A real robot always means an explicit config with `robot.ip`; a simulated one, `backend: "sim"`.
+
+### The `exclusive` block
+
+Which catalog items play alone: while one plays, a verb that speaks or moves raises `BusyError`, and the item itself starts only when nothing else is in flight ([bridge.md](bridge.md), "Exclusive behaviors"). For a behavior that speaks by itself, an app above all.
+
+- `kinds` names whole kinds of the catalog: `app`, `dance`, `reaction`, `body_action`.
+- `apps`, `dances`, `reactions` and `body_actions` name single ids on top, for the one dance that talks; a reaction's id is its type (`Happy`).
+- **Every list is empty by default**: nothing is exclusive, and the bridge behaves as it did before the block existed.
+- An unknown kind, or a list that isn't a list of strings, is a `ConfigError` naming the key. An id is checked against the robot's catalog only at `start()`, which logs the ones it doesn't hold.
 
 ### The `sim` block
 
@@ -122,7 +144,7 @@ Specified in [viewer.md](viewer.md) ("Config: the `viewer` block"). In short: `e
 - Every config class has the same three constructors: `from_dict(data)`, `from_json(text)` (parses, then calls `from_dict`), and `from_json_file(path)` (reads, then calls `from_json`; an invalid-JSON error names the path). All three share one validation path.
 - Errors raise `ConfigError(ValueError)`, with a message that names the offending key path (e.g. `streams.joints.period_s`). A block's own checks raise `ConfigError(message, key=<field>)`, and each enclosing loader prefixes `key` with its own path; the message is never parsed to find the key.
 - **Unknown keys are errors**, so a typo fails when the config loads.
-- **Type and range checks:** `backend` ∈ `{"real", "fake", "sim"}`; `sim.spawn` ∈ `{"never", "auto", "always"}`; `robot.port` is a positive integer; `connect_timeout_s` and `period_s` are positive, finite numbers; `channel` is one of the four values; a camera's `resolution` is one of `qqvga` / `qvga` / `vga` / `4vga` and its `fps` an integer from 1 to 30 ([camera.md](camera.md)); the depth camera's `resolution` is `qqvga` or `qvga` only, since the sensor serves 80×60 for more, and its `fps` is checked the same way ([depth_camera.md](depth_camera.md)).
+- **Type and range checks:** `backend` ∈ `{"real", "fake", "sim"}`; `sim.spawn` ∈ `{"never", "auto", "always"}`; `robot.port` is a positive integer; `connect_timeout_s` and `period_s` are positive, finite numbers; `channel` is one of the four values; each of `exclusive.kinds` is one of `app` / `dance` / `reaction` / `body_action`, and the `exclusive` id lists are lists of strings; a camera's `resolution` is one of `qqvga` / `qvga` / `vga` / `4vga` and its `fps` an integer from 1 to 30 ([camera.md](camera.md)); the depth camera's `resolution` is `qqvga` or `qvga` only, since the sensor serves 80×60 for more, and its `fps` is checked the same way ([depth_camera.md](depth_camera.md)).
 - **`robot.connect_tries` is gone.** The connection makes one attempt since libqi 3.1.8 ([robot.md](robot.md)), so a config that still sets it fails as an unknown key.
 - **`real` needs `robot.ip`.** An empty IP is a `ConfigError` when the config loads.
 - **On `fake`, `robot` is validated but not applied.** A config written for the robot runs offline by changing `backend` alone.
