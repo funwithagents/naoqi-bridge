@@ -1596,7 +1596,7 @@ def test_a_package_named_covers_its_behaviors_whatever_verb_runs_them():
     asyncio.run(run())
 
 
-def test_plays_alone_says_which_catalog_items_play_alone():
+def test_is_exclusive_says_which_catalog_items_play_alone():
     config = NaoqiBridgeConfig(
         exclusive=ExclusiveSettings(
             kinds=("app",),
@@ -1612,14 +1612,14 @@ def test_plays_alone_says_which_catalog_items_play_alone():
     async def run() -> dict[str, bool]:
         async with NaoqiBridge(config) as bridge:
             return {
-                "app": bridge.plays_alone("app", "follow-me"),
-                "named dance": bridge.plays_alone("dance", "eagle-dance"),
-                "other dance": bridge.plays_alone("dance", "gangnam-style"),
-                "by package": bridge.plays_alone("body_action", "UpLArm"),
+                "app": bridge.is_exclusive("app", "follow-me"),
+                "named dance": bridge.is_exclusive("dance", "eagle-dance"),
+                "other dance": bridge.is_exclusive("dance", "gangnam-style"),
+                "by package": bridge.is_exclusive("body_action", "UpLArm"),
                 # Proud has one animation, named; Happy has three, one named.
-                "every reaction named": bridge.plays_alone("reaction", "Proud"),
-                "some reactions named": bridge.plays_alone("reaction", "Happy"),
-                "unknown": bridge.plays_alone("dance", "macarena"),
+                "every reaction named": bridge.is_exclusive("reaction", "Proud"),
+                "some reactions named": bridge.is_exclusive("reaction", "Happy"),
+                "unknown": bridge.is_exclusive("dance", "macarena"),
             }
 
     assert asyncio.run(run()) == {

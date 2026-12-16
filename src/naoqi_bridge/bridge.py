@@ -1035,7 +1035,7 @@ class NaoqiBridge:
                 ", ".join(unknown),
             )
 
-    def plays_alone(self, kind: ExclusiveKind, item_id: str) -> bool:
+    def is_exclusive(self, kind: ExclusiveKind, item_id: str) -> bool:
         """Whether the catalog item ``item_id`` of ``kind`` plays alone (specs/bridge.md
         "Exclusive behaviors"): its kind is exclusive, or its behavior is named. A
         reaction type plays one of several behaviors, picked at random: it plays alone
