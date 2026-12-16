@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,17 @@ def _anchors(path: Path) -> set[str]:
     return anchors
 
 
+def _only_on_this_machine(path: Path) -> bool:
+    """Whether git ignores ``path``: it exists here and in no other checkout."""
+    try:
+        ignored = subprocess.run(
+            ["git", "check-ignore", "--quiet", str(path)], cwd=ROOT, check=False
+        )
+    except OSError:  # no git: an sdist, not a checkout
+        return False
+    return ignored.returncode == 0
+
+
 @pytest.mark.parametrize("page", PAGES, ids=_page_id)
 def test_every_relative_link_of_a_page_leads_somewhere(page: Path) -> None:
     text = re.sub(r"```.*?```", "", page.read_text(encoding="utf-8"), flags=re.DOTALL)
@@ -113,8 +125,10 @@ def test_every_relative_link_of_a_page_leads_somewhere(page: Path) -> None:
             continue
         file, _, anchor = target.partition("#")
         linked = (page.parent / file).resolve() if file else page
-        if not linked.exists() or (
-            anchor and linked.suffix == ".md" and anchor not in _anchors(linked)
+        if (
+            not linked.exists()
+            or _only_on_this_machine(linked)
+            or (anchor and linked.suffix == ".md" and anchor not in _anchors(linked))
         ):
             broken.append(target)
     assert not broken, f"{_page_id(page)} links to nothing: {broken}"
