@@ -52,6 +52,7 @@ __all__ = [
     "ExclusiveSettings",
     "JointsStream",
     "JsonConfig",
+    "MissingExtraError",
     "NaoqiBridgeConfig",
     "PerceptionModuleSettings",
     "PerceptionSettings",
@@ -125,6 +126,15 @@ class ConfigError(ValueError):
         self.detail = detail
 
 
+class MissingExtraError(ConfigError):
+    """A config the loader refuses for want of an extra (naoqi-sim, naoqi-viewer), not
+    for anything in it: ``extra`` is what to install (specs/config.md "Validation")."""
+
+    def __init__(self, detail: str, *, key: str, extra: str) -> None:
+        super().__init__(detail, key=key)
+        self.extra = extra
+
+
 def key_path(path: str, key: str) -> str:
     return f"{path}.{key}" if path else key
 
@@ -194,6 +204,10 @@ def parse_block[T](
     }
     try:
         return factory(**kwargs)
+    except MissingExtraError as e:  # keeps saying it is the machine's, not the file's
+        raise MissingExtraError(
+            e.detail, key=key_path(path, e.key), extra=e.extra
+        ) from None
     except ConfigError as e:
         raise ConfigError(e.detail, key=key_path(path, e.key)) from None
 
@@ -652,18 +666,22 @@ class NaoqiBridgeConfig(JsonConfig):
             "robot.ip",
             "is required for the real backend",
         )
-        _require(
-            self.backend != "sim" or sim_installed(),
-            "backend",
-            f"'sim' needs naoqi-sim: install {SIM_EXTRA} (macOS arm64, Linux x86_64, "
-            "Windows x64)",
-        )
-        _require(
-            not self.viewer.enabled or self.backend == "fake" or viewer_installed(),
-            "viewer.enabled",
-            f"needs naoqi-viewer: install {VIEWER_EXTRA} (macOS arm64, Linux x86_64, "
-            "Windows x64)",
-        )
+        # Last: a config refused here is refused for the machine, not for itself
+        # (specs/setup.md "check_config").
+        if self.backend == "sim" and not sim_installed():
+            raise MissingExtraError(
+                f"'sim' needs naoqi-sim: install {SIM_EXTRA} (macOS arm64, Linux "
+                "x86_64, Windows x64)",
+                key="backend",
+                extra=SIM_EXTRA,
+            )
+        if self.viewer.enabled and self.backend != "fake" and not viewer_installed():
+            raise MissingExtraError(
+                f"needs naoqi-viewer: install {VIEWER_EXTRA} (macOS arm64, Linux "
+                "x86_64, Windows x64)",
+                key="viewer.enabled",
+                extra=VIEWER_EXTRA,
+            )
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:

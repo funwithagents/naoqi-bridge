@@ -19,6 +19,7 @@ from naoqi_bridge.config import (
     ExclusiveSettings,
     JointsStream,
     JsonConfig,
+    MissingExtraError,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
@@ -385,9 +386,14 @@ def test_without_naoqi_sim_only_the_sim_backend_is_refused(
 ):
     # A platform without the [sim] extra (no qi wheel): naoqi-sim can't be imported.
     monkeypatch.setitem(sys.modules, "naoqi_sim.config", None)
-    with pytest.raises(ConfigError, match=r"naoqi-bridge\[sim\]") as caught:
+    with pytest.raises(MissingExtraError, match=r"naoqi-bridge\[sim\]") as caught:
         NaoqiBridgeConfig.from_dict({"backend": "sim"})
-    assert caught.value.key == "backend"
+    assert (caught.value.key, caught.value.extra) == ("backend", "naoqi-bridge[sim]")
+    # A config wrong in itself says so first: the extra is the loader's last check.
+    with pytest.raises(ConfigError) as caught:
+        NaoqiBridgeConfig.from_dict({"backend": "sim", "streams": {"video": {}}})
+    assert not isinstance(caught.value, MissingExtraError)
+    assert "streams.video" in str(caught.value)
     # A file that switches backends still loads; its sim.config stays unchecked.
     config = NaoqiBridgeConfig.from_dict(
         {"backend": "fake", "sim": {"config": {"naoqi": {"version": "2.1"}}}}
@@ -445,9 +451,10 @@ def test_without_naoqi_viewer_an_enabled_viewer_is_refused_where_it_would_open(
 ):
     monkeypatch.setitem(sys.modules, "naoqi_viewer.config", None)
     data = {**REAL, "backend": backend, "viewer": {"enabled": True}}
-    with pytest.raises(ConfigError, match=r"naoqi-bridge\[viewer\]") as caught:
+    with pytest.raises(MissingExtraError, match=r"naoqi-bridge\[viewer\]") as caught:
         NaoqiBridgeConfig.from_dict(data)
     assert caught.value.key == "viewer.enabled"
+    assert caught.value.extra == "naoqi-bridge[viewer]"
 
 
 def test_without_naoqi_viewer_a_file_that_switches_backends_still_loads(

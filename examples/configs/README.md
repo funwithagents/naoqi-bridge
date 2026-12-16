@@ -13,6 +13,12 @@ Ready-to-use server configs (see [specs/config.md](../../specs/config.md)). Each
 
 Touch has no switch and is always on, so every file streams it.
 
+`panel.json` is different: a bare bridge config (no `bridge` / `server` blocks), the [control panel](../../docs/guides/control-panel.md)'s default. It runs the fake with joints, audio, the top camera and both perceptions on, and holds a `sim` block, so `"backend": "sim"` is the one change to the simulator.
+
+```bash
+uv run python -m examples.control_panel --config examples/configs/panel.json
+```
+
 ```bash
 uv run naoqi-mcp-server --config examples/configs/mcp-fake.json
 uv run naoqi-websocket-server --config examples/configs/websocket-real.json

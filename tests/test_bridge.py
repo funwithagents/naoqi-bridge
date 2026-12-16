@@ -511,6 +511,21 @@ def test_verbs_that_move_the_body_need_the_motors_on():
     assert [name for name, _ in commands] == ["say", "fade_eyes", "set_breathing"]
 
 
+def test_is_awake_reads_the_motors_from_the_robot_each_time():
+    async def run() -> list[bool]:
+        async with NaoqiBridge("fake") as bridge:
+            seen = [await bridge.is_awake()]
+            await bridge.wake_up()
+            seen.append(await bridge.is_awake())
+            fake(bridge).awake = False  # the robot went to rest on its own
+            seen.append(await bridge.is_awake())
+        with pytest.raises(NotRunningError):
+            await bridge.is_awake()
+        return seen
+
+    assert asyncio.run(run()) == [False, True, False]
+
+
 def test_the_motors_are_asked_each_time_not_remembered():
     async def run() -> None:
         async with NaoqiBridge("fake") as bridge:

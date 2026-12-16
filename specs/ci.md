@@ -36,7 +36,7 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 The jobs and the matrix entries run side by side, each on its own runner, and none waits on another: a run takes as long as its slowest job. One platform failing leaves the others running, so a run shows every platform's verdict. Each job sets up its own environment; with uv's cache that costs seconds.
 
 - **`--locked`.** The sync fails when `uv.lock` does not match `pyproject.toml`, so a dependency edit lands with its relock or not at all.
-- **The dev group installs** with the sync (uv's default groups); there are no other groups.
+- **The dev and demo groups install** with the sync (`[tool.uv] default-groups`, [project.md](project.md)): the demo group's Gradio and app-setup let pyright check `examples/` and the fast tier run the control panel's tests and the setup contract's conformance check ([control_panel.md](control_panel.md), [setup.md](setup.md)).
 - **The format check covers the whole repo** (`.`): `specs/` and `plans/` are excluded in `pyproject.toml`, so `ruff format` touches Python files only — the same command as a local run.
 - **uv's cache** is kept by `astral-sh/setup-uv` (`enable-cache`, keyed on `uv.lock`).
 - **Timeouts.** Each job carries a `timeout-minutes` well under GitHub's default (10, and 45 for an `e2e-sim` entry, whose cold image build is the longest step), so a hung test fails the job in minutes rather than hours.

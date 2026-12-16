@@ -66,6 +66,7 @@ Every verb is `async`, returns `None` when it succeeded, and raises to say why i
 | | `say(text)`: animated speech; returns once spoken | no | the utterance |
 | | `stop_say()`: cut the speech in flight | no | instant |
 | Motors | `wake_up()`: motors on; `rest()`: a safe posture, then motors off | no | instant (a few seconds on a robot) |
+| | `is_awake() -> bool`: whether the motors are on, asked of the robot each time | no | instant |
 | Postures | `stand_up()`, `sit_down()`: go to `Stand` / `Sit`; `CommandFailedError` when the robot didn't reach it | yes | the move |
 | Expression | `change_eyes_color(color)`: `white`, `red`, `green`, `blue`, `yellow`, `magenta`, `cyan` | no | instant |
 | | `set_breathing_enabled(enabled, chain_name)`: Naoqi's breathing on a chain, `"Body"` for all | to enable | instant |

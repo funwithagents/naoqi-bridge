@@ -34,7 +34,7 @@ Every field of the bridge's config, its default and what it does; then the two s
 }
 ```
 
-That is every field, at its default except `backend` and `robot.ip`. A malformed config fails when it loads with a `ConfigError` naming the key path (`streams.joints.period_s must be a positive, finite number`). Unknown keys are errors, so a typo never passes silently.
+That is every field, at its default except `backend` and `robot.ip`. A malformed config fails when it loads with a `ConfigError` naming the key path (`streams.joints.period_s must be a positive, finite number`). A config refused only because this machine lacks an extra (`backend: "sim"` without `naoqi-bridge[sim]`, an enabled viewer without `naoqi-bridge[viewer]`) raises `MissingExtraError`, a `ConfigError` whose `extra` names what to install. Unknown keys are errors, so a typo never passes silently.
 
 ## `backend`
 

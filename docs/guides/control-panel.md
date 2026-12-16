@@ -1,0 +1,64 @@
+# The control panel
+
+A web page that drives a Nao or a Pepper by hand through `NaoqiBridge`. Every verb has a button. The page shows the robot's posture, its motors, the cameras with the faces Naoqi finds, the people present, the person awareness follows, touch, the microphone level and the joints, all kept fresh. Its **Setup** tab chooses the backend, edits the config, installs the extra the config needs, builds the simulator's images and tests the connection.
+
+It is a manual test and demo tool in the repository's `examples/`, not part of the installed package. It needs a checkout of the repository. The design is [specs/control_panel.md](../../specs/control_panel.md), and the Setup tab is drawn from [specs/setup.md](../../specs/setup.md).
+
+## Run it
+
+From the repository root, after `uv sync` (the `demo` group, with Gradio and app-setup, is synced by default):
+
+```bash
+uv run python -m examples.control_panel
+```
+
+Open <http://127.0.0.1:7860>. The first launch writes the default config, [examples/configs/panel.json](../../examples/configs/panel.json), into the panel's folder (`~/.config/naoqi-bridge-control-panel`) and starts a session on the **offline fake**, so every button answers with nothing installed.
+
+| Option | What it does |
+|---|---|
+| `--folder DIR` | Use another folder for the saved config, its `.env` and the launch choice |
+| `--config FILE` | Run a config file as it is, read-only; the session starts at launch unless `--no-start` |
+| `--start` / `--no-start` | Start the session at launch, or not, for this launch only (otherwise the Setup tab's checkbox decides) |
+| `--host`, `--port` | Where the web server listens (default `127.0.0.1:7860`) |
+
+The panel's config is a bare bridge config, the object [configuration.md](../reference/configuration.md) describes, with no `server` block around it. A server config's `bridge` block is one.
+
+To edit a config file without running a session:
+
+```bash
+uv run python -m examples.config_app path/to/config.json
+```
+
+## Move to the simulator or a robot
+
+In the **Setup** tab, change `backend`:
+
+- **`sim`**: the `sim` block of the default config runs NAOqi 2.1 with naoqi-sim's window and its top camera. The tab checks that the `sim` extra is installed, that Docker runs and that the version's images are built. **Prepare** builds them (gigabytes, tens of minutes the first time), the same as `uv run naoqi-sim fetch-and-build-images --naoqi 2.1`. [guides/simulator.md](simulator.md) has the rest.
+- **`real`**: set `robot.ip` to the robot's address. The tab checks that this platform has libqi.
+
+**Save**, then **Test** connects once and says which robot it found. **Start** on the Robot tab runs the session. While a session runs, the saved config is locked: Stop it to change the config.
+
+## The Robot tab
+
+- **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
+- **Speech**: Say and Stop, the speech language.
+- **Eyes and breathing**: the eyes' colour; breathing on or off per chain.
+- **Catalog**: a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop, plus any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
+- **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
+- **Camera**: the chosen camera with each face boxed and labelled with its id, and the depth camera's picture on a Pepper that streams it. Under it is the mic level.
+- **Perception**: the faces in view, the people present (`●` the one awareness follows, `◎` the one it was asked to engage), whom awareness follows.
+- **State and logs**: the robot, motors, posture, awareness, touch, what is running; the log of each verb's outcome; the events (arrivals, departures, touches, posture changes, awareness changes); the joints in degrees.
+
+Every button that starts something lasting has a Stop beside it. Stop cancels the verb, and the bridge stops the effect on the robot before the verb returns ([api.md](../reference/api.md#cancellation)).
+
+Every button is also a named endpoint, so a script can drive the same session:
+
+```python
+from gradio_client import Client
+
+Client("http://127.0.0.1:7860").predict("eagle-dance", api_name="/dance")
+```
+
+## What it shows honestly
+
+The panel shows what the bridge reports. On the fake, the camera frames are synthetic, the microphone is silent, and nobody is ever in view. On a sim, the catalog is the sim's installed packages. A refusal (motors off, a busy exclusive behaviour, a posture the robot lacks) shows as a message with the bridge's reason.

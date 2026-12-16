@@ -5,6 +5,7 @@ code:
   - src/naoqi_bridge/naoqi_mcp_server.py
   - src/naoqi_bridge/naoqi_websocket_server.py
   - examples/configs/mcp-real.json
+  - examples/configs/panel.json
   - examples/configs/websocket-real.json
 tests:
   - tests/test_config.py
@@ -140,6 +141,7 @@ Specified in [viewer.md](viewer.md) ("Config: the `viewer` block"). In short: `e
 
 - Every config class has the same three constructors: `from_dict(data)`, `from_json(text)` (parses, then calls `from_dict`), and `from_json_file(path)` (reads, then calls `from_json`; an invalid-JSON error names the path). All three share one validation path.
 - Errors raise `ConfigError(ValueError)`, with a message that names the offending key path (e.g. `streams.joints.period_s`). A block's own checks raise `ConfigError(message, key=<field>)`, and each enclosing loader prefixes `key` with its own path; the message is never parsed to find the key.
+- **A missing extra is a `MissingExtraError(ConfigError)`.** The two refusals that are about the machine rather than the file (`backend: "sim"` without naoqi-sim, `viewer.enabled` without naoqi-viewer, above) raise this subclass, with the same key and message and the extra in `extra` (`naoqi-bridge[sim]`, `naoqi-bridge[viewer]`). A caller that catches `ConfigError` sees no difference. The [setup contract](setup.md) tells them apart, since its `check_config` reports what is wrong in the config and leaves a missing extra to `check_setup`. Both are the last checks the loader makes, after every block has parsed.
 - **Unknown keys are errors**, so a typo fails when the config loads.
 - **Type and range checks:** `backend` ∈ `{"real", "fake", "sim"}`; `sim.spawn` ∈ `{"never", "auto", "always"}`; `robot.port` is a positive integer; `connect_timeout_s` and `period_s` are positive, finite numbers; `channel` is one of the four values; each of `exclusive.kinds` is one of `app` / `dance` / `reaction` / `body_action`, and `exclusive.behaviors` is a list of non-empty strings; a camera's `resolution` is one of `qqvga` / `qvga` / `vga` / `4vga` and its `fps` an integer from 1 to 30 ([camera.md](camera.md)); the depth camera's `resolution` is `qqvga` or `qvga` only, since the sensor serves 80×60 for more, and its `fps` is checked the same way ([depth_camera.md](depth_camera.md)).
 - **`robot.connect_tries` is gone.** The connection makes one attempt since libqi 3.1.8 ([robot.md](robot.md)), so a config that still sets it fails as an unknown key.

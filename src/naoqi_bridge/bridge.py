@@ -1119,6 +1119,11 @@ class NaoqiBridge:
         if not await self._act(verb, lambda r: r.is_awake()):
             raise MotorsOffError(f"{verb}: the motors are off; call wake_up() first")
 
+    async def is_awake(self) -> bool:
+        """Whether the robot's motors are on, asked of the robot each time: it can go
+        to rest without the bridge (fall manager, chest button)."""
+        return await self._act("is_awake", lambda r: r.is_awake())
+
     async def set_tts_language(self, language: str) -> None:
         """Set the text-to-speech language (e.g. 'English', 'French')."""
         await self._act("set_tts_language", lambda r: r.set_language(language))

@@ -1,0 +1,16 @@
+{
+  "backend": "fake",
+  "robot": { "ip": "" },
+  "streams": {
+    "joints": { "enabled": true, "period_s": 0.2 },
+    "audio": { "enabled": true, "channel": "front" },
+    "cameras": {
+      "top": { "enabled": true, "resolution": "qvga", "fps": 10 },
+      "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
+    }
+  },
+  "perception": { "faces": { "enabled": true }, "people": { "enabled": true } },
+  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
+  "sim": { "spawn": "auto", "config": { "naoqi": { "version": "2.1" }, "viewer": { "headless": false }, "video_input": { "top": { "source": "render" } } } },
+  "viewer": { "enabled": false }
+}
