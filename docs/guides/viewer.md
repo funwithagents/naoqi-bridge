@@ -1,6 +1,6 @@
 # The viewer
 
-The bridge can open a [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window that mirrors the robot it drives: the NAO model, posed live from the robot's joint angles and torso pose, read over `qi`. It only reads; it never commands the robot. It lets you watch what an agent makes a Nao do, on a robot across the room or a headless sim, and, with the ghost on, see the commanded pose next to the measured one. The design is in [specs/viewer.md](../../specs/viewer.md).
+The bridge can open a [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window that mirrors the robot it drives: the robot's model, a Nao or a Pepper, posed live from the robot's joint angles and torso pose, read over `qi`. It only reads; it never commands the robot. It lets you watch what an agent makes a Nao do, on a robot across the room or a headless sim, and, with the ghost on, see the commanded pose next to the measured one. The design is in [specs/viewer.md](../../specs/viewer.md).
 
 ## Install
 
@@ -33,4 +33,4 @@ Where it opens, and where it doesn't:
 
 The two skips are warnings, not errors: the session is fine without the window. A viewer that can't launch (no display, no `mjpython`, the `aldebaran` variant without the meshes, a timeout) is a `ViewerError` from `start()`, with naoqi-viewer's message; the servers' CLIs exit 1 on it. The `real` example configs carry a disabled `viewer` block with the ghost on, ready to switch on.
 
-The viewer has run on 2.1 sims and a 2.1 robot. CI never opens it: GitHub's runners have no display; the live tier's viewer test runs locally with `NAOQI_E2E_VIEWER=1` ([testing.md](testing.md)).
+The viewer has run on 2.1 sims and a Nao v5; the bridge's viewer test hasn't run on a Pepper, which naoqi-viewer draws too. CI never opens it: GitHub's runners have no display; the live tier's viewer test runs locally with `NAOQI_E2E_VIEWER=1` ([testing.md](testing.md)).

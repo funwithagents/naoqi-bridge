@@ -1,44 +1,31 @@
 # naoqi-bridge
 
-A Python library that sits between a robot running [Naoqi](https://www.aldebaran.com/en), Aldebaran's robot OS, and whatever drives it: a script, a service, or an LLM agent. It hides Naoqi's `qi` session and services behind one async, intent-level API, `NaoqiBridge`, whose verbs speak in human terms (*say this, stand up, dance, react, run that app*) and whose streams bring the robot's touch, posture, joints, microphone and cameras back out. Two thin servers expose that one object to other clients, an **MCP server** for LLM agents and a **JSON WebSocket server** for custom applications. The same code runs unchanged on a real robot, on a simulated one the bridge starts itself (Aldebaran's NAOqi in Docker), or on an offline fake. It has been built and verified on a Nao, and runs a Pepper too: it reads which robot it drives from the robot itself.
+naoqi-bridge is a Python library to drive a Nao or a Pepper in human terms: *say this, stand up, dance, react, run that app*, and to get the robot's touch, posture, joints, microphone, cameras and perception back. It is one async object, `NaoqiBridge`, over [Naoqi](https://www.aldebaran.com/en), Aldebaran's robot OS.
 
-**Start here:** [docs/getting-started.md](docs/getting-started.md), your first application on the offline fake, then on a simulated or a real robot; [docs/index.md](docs/index.md), the documentation by task. The [quick start](#quick-start) below is the shortest program; [what the bridge gives you](#what-the-bridge-gives-you) is the feature list.
+The same code runs on a **real robot**, on a **simulated one** the bridge starts itself (Aldebaran's own NAOqi in Docker, through [naoqi-sim](https://github.com/funwithagents/naoqi-sim)), and on an **offline fake** that needs nothing, so you can write and test an application with no hardware.
 
-## Project status
+> [!IMPORTANT]
+> **Unofficial.** naoqi-bridge is an independent project. It is not affiliated with or endorsed by Aldebaran or Maxtronics; NAO, Pepper, NAOqi and Choregraphe are their trademarks. It ships none of their robot software: the simulator downloads Aldebaran's publicly available NAOqi to your machine.
 
-> [!WARNING]
-> - **Under development: the API may change.** The bridge is at version 0.1 and is shaped as it is used. Methods, config fields and module layout can change between commits, without a deprecation period. If you depend on it, pin a commit (`naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge@<sha>`).
-> - **Verified on a Nao v5 running NAOqi 2.1.4.13, and on simulated Naoqi robots: a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5.** Every live test has run on that robot, and the live tier runs on the three simulated versions in CI on every change. A real **Nao v6** (NAOqi 2.8) or a real **Pepper** has never been tried: the code paths are the 2.1 ones plus what the simulators needed, and nothing more is guaranteed. If you have one, a report of what works and what doesn't is the most useful thing you can send.
+## Supported robots
 
-> [!TIP]
-> **Feedback is welcome: open an issue.** Bug reports, questions, and what you would want the API or the config to do differently all go to [the issue tracker](https://github.com/funwithagents/naoqi-bridge/issues). The project is developed by one person and is not taking pull requests yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why and how to help anyway.
+| Robot | NAOqi | On the robot | On the simulator |
+|---|---|---|---|
+| Nao v5 | 2.1.4.13 | Verified: every live test | In CI, on every change |
+| Pepper 1.8a | 2.5.10.7 | Verified: the live tests, motion included. Its wheels and tablet have no verb | In CI, on every change (a Pepper 1.8) |
+| Nao v6 | 2.8.7.4 | **Untested**: the author has none. A report of what works is welcome | In CI, on every change |
 
-## Install
-
-Python 3.12 or later. The package is not on PyPI yet; add it from its git URL, or from a local checkout:
-
-```
-uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"
-uv add "naoqi-bridge[sim,test] @ git+https://github.com/funwithagents/naoqi-bridge"
-uv add "naoqi-bridge[sim,test] @ ../naoqi-bridge"   # a checkout next door
-```
-
-| Extra | Adds | You need it for |
-|---|---|---|
-| *(none)* | `qi` (where a wheel exists), `mcp`, `websockets`, `numpy`, `Pillow` | The `real` backend, the offline `fake`, both servers |
-| `sim` | `naoqi-sim[viewer]`, from its git pin | The `sim` backend: a simulated Naoqi robot in Docker, a Nao on NAOqi 2.1 or 2.8, a Pepper on 2.5 ([docs/guides/simulator.md](docs/guides/simulator.md)). Brings the viewer too |
-| `viewer` | `naoqi-viewer`, from its git pin | A window mirroring the robot the bridge drives ([docs/guides/viewer.md](docs/guides/viewer.md)) |
-| `test` | `pytest` | The shipped `naoqi_bridge.testing` harness for your live tests ([docs/guides/testing.md](docs/guides/testing.md)) |
-
-`uv` resolves the bridge's sources for you: `qi` comes from the [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) fork's package index (PyPI's `qi` is Aldebaran's older 3.1.5, which this project does not use), naoqi-sim and naoqi-viewer from GitHub. With pip, add `--extra-index-url https://funwithagents.github.io/libqi-python/simple/` for `qi`; the `sim` and `viewer` extras are uv-only, since pip ignores git sources.
-
-**Platforms.** `qi` is a compiled wheel, available for macOS arm64, Linux x86_64 and Windows x64. There, `uv add` installs it and all three backends run. On macOS Intel, Linux arm64 and Windows arm64 there is no wheel: the package installs, the `fake` backend runs, and `real` or `sim` fail with an explicit error, never a silent fallback. The sim needs Docker as well. Developed on macOS; CI runs the fast tests on Linux, macOS and Windows and the live tests on Linux against a headless simulator of each NAOqi version. The one table of what each backend needs and gives is [docs/reference/backends.md](docs/reference/backends.md).
-
-In a checkout, `uv sync --dev` installs everything, extras included, and the `naoqi-mcp-server` and `naoqi-websocket-server` commands.
+What each target offers, feature by feature, and what was measured on the robots: [docs/reference/backends.md](docs/reference/backends.md).
 
 ## Quick start
 
-Everything goes through `NaoqiBridge`, used as an async context manager. Nothing connects until you enter it; leaving it tears everything down. The `fake` backend needs no robot, no Docker and no extra:
+With [uv](https://docs.astral.sh/uv/), in a project of yours (Python 3.12 or later):
+
+```bash
+uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"
+```
+
+This program runs on the offline fake: no robot, no Docker.
 
 ```python
 import asyncio
@@ -59,90 +46,135 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-To drive a Naoqi, build the bridge from a config instead ([docs/reference/configuration.md](docs/reference/configuration.md)): `"backend": "real"` with the robot's address, or `"backend": "sim"` for a simulated robot the bridge starts for you.
+It prints the fake's dances, `['caravan-palace-se', 'eagle-dance', 'gangnam-style', 'thriller-dance']`, and takes a few seconds: nothing is heard and nothing moves, but the fake keeps the timing of speech and dances, so the program runs as it would on a robot.
+
+**Now on a robot.** Change one line; the rest of the program is the same:
 
 ```python
 async with NaoqiBridge.from_dict({"backend": "real", "robot": {"ip": "192.168.1.42"}}) as bridge:
     await bridge.say("Hello")  # the same program, on the robot
 ```
 
-`from_json(...)` and `from_json_file(...)` take the same config as a JSON string or file. The complete first application, with the streams, the lifecycle and an agent's tools, continues in [docs/getting-started.md](docs/getting-started.md).
+Press the robot's chest button to hear its address. The robot really moves: give it room.
 
-## What the bridge gives you
+**Or on a simulated robot**, with Docker running. Add the `sim` extra, build the simulator's images once (about 20 minutes), and name the backend:
 
-`qi` gives full, low-level access to Naoqi's services, and the bridge keeps it: `bridge.robot` is the connected robot. On top of it, the bridge adds what an interactive application otherwise builds itself, one feature per row.
-
-| Feature | What you get |
-|---|---|
-| **One async API in human terms** | A small set of `async` verbs: speech (`say`, `set_tts_language`), motors and postures (`wake_up`, `rest`, `stand_up`, `sit_down`), the eyes, breathing, basic awareness, any installed behavior by name; the same code on a robot, a simulator and an offline fake |
-| **A catalog of what's installed** | The robot's packages classified into dances, expressive reactions (17 types: `Happy`, `Surprised`, `Angry`, `Hey`, `HeadTouched`…), body actions and apps, each with an id, its names and description; `dance(id)`, `expressive_reaction(type)`, `body_action(id)`, `run_app(id)` play them and `current_*` says what is playing |
-| **Failures that say why** | A verb returns `None` or raises a typed error with a message an agent can act on: `MotorsOffError` (call `wake_up`), `BusyError` while an app or another behavior the config names plays alone, `ValueError` naming the known ids, `CommandFailedError` with Naoqi's error chained. Never a `bool` |
-| **Everything is cancellable** | Cancel the task awaiting `say`, a posture move, a dance or any behavior and the robot has stopped by the time the `CancelledError` reaches you, in bounded time, with the session ready for the next verb |
-| **Touch** | `on_touch` fires a `TouchEvent` for each of the head's tactile sensors, pressed or released, on your event loop. Always on, no config needed |
-| **Which robot** | `robot_info` says what the bridge drives: a Nao or a Pepper, its body version and the postures it has, read from the robot at start. A verb the robot can't do, such as sitting a Pepper, raises `NotSupportedError` naming why |
-| **Posture** | `posture` holds what Naoqi says the robot's posture is (`Stand`, `Sit`, `Crouch`, …) and whether a bridge verb is moving it and where to, so a program waits for a settled posture instead of guessing. Always on, no config needed |
-| **Joints** | `joints` holds the latest joint angles, sampled at the configured period: read it, wait for a condition, or follow its changes |
-| **Microphone** | `audio_input()` yields the microphone as int16 mono PCM at 16 kHz, to as many listeners as you start, each receiving the whole stream, with a pre-roll into the recent past for a recognizer woken by a wake word |
-| **Cameras** | `cameras["top"]` and `["bottom"]` hold the newest frame of each camera: BGR pixels (a numpy view), Naoqi's timestamp, the camera's pose in the robot frame and its field of view; sample it or follow it, latest-wins. A Pepper 1.8a's depth sensor beside them, `depth_camera`, in millimetres |
-| **Perception** | `faces`, `people` and `awareness` report the faces in view, the people present with each arrival and departure, and the person Naoqi's basic awareness follows, from the robot's own perception modules; switched on in the config or with a verb |
-| **One JSON configuration** | Backend, robot address, streams, simulator and viewer in one file, checked when it loads with the offending key named; changing `backend` moves it between the robot, the simulator and the fake |
-| **A simulated robot** | `"backend": "sim"` runs Aldebaran's own NAOqi in a local Docker container, a Nao on 2.1 or 2.8 or a Pepper on 2.5, through [naoqi-sim](https://github.com/funwithagents/naoqi-sim), with your loudspeaker, microphone and a rendered camera; the bridge starts it and stops it, or borrows the one you run |
-| **A window on the robot** | `"viewer": {"enabled": true}` opens a [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring the robot the bridge drives, the commanded pose as a ghost if you ask |
-| **An MCP server** | `naoqi-mcp-server`: the verbs as tools for an LLM agent, behaviors that return once started so the agent can still stop them, failures as readable answers ([docs/servers/mcp-server.md](docs/servers/mcp-server.md)) |
-| **A WebSocket server** | `naoqi-websocket-server`: a JSON protocol for a game engine, a web app or another language: commands in, results and touch, joints, audio, JPEG camera frames and depth frames out ([docs/servers/websocket-server.md](docs/servers/websocket-server.md)) |
-| **Testing, unit and live** | The `fake` backend records every command and keeps real timing, for unit tests with no robot. A shipped pytest harness runs live tests against the simulator or a robot, probes what the target can do and skips instead of failing |
-
-## The servers
-
-Both servers run from one config file with the bridge's config under `bridge` and theirs under `server`; ready-made files for the fake, the simulator and a robot are in [examples/configs/](examples/configs/).
-
-**MCP server** ([docs/servers/mcp-server.md](docs/servers/mcp-server.md)). An LLM agent drives the robot by calling tools: `say`, `wake_up`, `stand_up`, `get_dance_list` then `dance`, `expressive_reaction`, `run_app`, `get_running`, each `stop_*`. Plug it into any MCP client as a stdio server launched through `uv`; the page has the generic recipe and a Claude Desktop example.
-
-```
-uv run naoqi-mcp-server --config examples/configs/mcp-sim.json
+```bash
+uv add "naoqi-bridge[sim] @ git+https://github.com/funwithagents/naoqi-bridge"
+uv run naoqi-sim fetch-and-build-images --naoqi 2.1
 ```
 
-**WebSocket server** ([docs/servers/websocket-server.md](docs/servers/websocket-server.md)). A client sends `{"id": "Command", "data": {"commandUuid", "commandId": "Say", "commandData": {"text": "Hello"}}}` and receives a `CommandEnded` with the result or the reason it failed, while `Touch`, `Joints`, `Audio` and `Frame` messages stream the robot's data. One client at a time.
+```python
+SIM = {
+    "backend": "sim",
+    "sim": {"config": {"naoqi": {"version": "2.1"}, "viewer": {"headless": False}}},
+}
 
+async with NaoqiBridge.from_dict(SIM) as bridge:
+    await bridge.say("Hello")  # the same program, on a simulated Nao
 ```
-uv run naoqi-websocket-server --config examples/configs/websocket-fake.json
-```
 
-## Documentation
+The bridge starts a Nao v5 in a window, speaking on your loudspeaker, and stops it on the way out. `"2.8"` is a Nao v6, `"2.5"` a Pepper ([docs/guides/simulator.md](docs/guides/simulator.md)).
 
-Start at [docs/index.md](docs/index.md), the documentation by task. The pages a consumer uses most:
+[docs/getting-started.md](docs/getting-started.md) continues from here: the streams, the lifecycle, a config file, failures and cancellation.
+
+## The API at a glance
+
+**Verbs.** Each is an `async` method that returns when its effect on the robot has ended, and raises a typed error saying why when it couldn't: the motors are off, this dance is unknown and here are the known ones. Cancel the task awaiting one and the robot stops.
 
 | | |
 |---|---|
-| [docs/getting-started.md](docs/getting-started.md) | Your first application, on the fake, then on a sim or a robot; the lifecycle; the streams; driving it from an agent |
+| Speech | `say(text)`, `stop_say()`, `set_tts_language(language)` |
+| Motors and postures | `wake_up()`, `rest()`, `stand_up()`, `sit_down()` |
+| Expression | `change_eyes_color(color)`, `set_breathing_enabled(enabled, chain_name)` |
+| Dances | `get_dance_behaviors()`, `dance(dance_id)`, `stop_dance(dance_id)` |
+| Expressive reactions (`Happy`, `Surprised`, `Angry`…) | `get_expressive_reaction_types()`, `expressive_reaction(reaction_type)`, `stop_expressive_reaction(reaction_type)` |
+| Body actions | `get_body_action_behaviors()`, `body_action(body_action_id)`, `stop_body_action(body_action_id)` |
+| Apps | `get_app_behaviors()`, `run_app(app_id)`, `stop_app(app_id)` |
+| Any installed behavior | `run_behavior(behavior_name)`, `stop_behavior(behavior_name)` |
+| Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`, `start_awareness(...)`, `stop_awareness()` |
+
+Dances, reactions, body actions and apps are a catalog the bridge builds from the packages installed on the robot.
+
+**What comes back.** Touch and posture are always on; the others are enabled in the config.
+
+| | |
+|---|---|
+| Touch | `on_touch`: an event per head-sensor press and release |
+| Posture, joints | `posture`, `joints`: the latest value, readable and awaitable |
+| Microphone | `audio_input()`: 16 kHz mono PCM, any number of listeners |
+| Cameras | `cameras["top"]`, `cameras["bottom"]`: frames with the camera's pose; `depth_camera` on a Pepper 1.8a |
+| Perception | `faces`, `people`, `awareness`: the faces in view, the people present with each arrival and departure, the person the robot follows |
+| The robot | `robot_info`: its model, body version and postures |
+
+**Around it.** One JSON config holds the backend, the robot's address, the streams, the simulator and the viewer; changing `backend` moves a program between the robot, the simulator and the fake. The fake records every command for unit tests, and a shipped pytest harness runs live tests on a simulator or a robot.
+
+[docs/reference/api.md](docs/reference/api.md) is the full reference and [docs/features.md](docs/features.md) the full feature list.
+
+## From an LLM agent or another application
+
+The package also ships two servers over the same bridge, each started with a config file (`{ "bridge": { "backend": "real", "robot": { "ip": "192.168.1.42" } } }`), or with none for the fake:
+
+- **`naoqi-mcp-server`** exposes the verbs as [MCP](https://modelcontextprotocol.io) tools, for Claude Desktop or any MCP client: [docs/servers/mcp-server.md](docs/servers/mcp-server.md).
+- **`naoqi-websocket-server`** speaks JSON over a WebSocket, commands in and the robot's data out, for a game engine, a web app or another language: [docs/servers/websocket-server.md](docs/servers/websocket-server.md).
+
+```bash
+uv run naoqi-mcp-server --config my-robot.json
+uv run naoqi-websocket-server --config my-robot.json   # listens on port 8002
+```
+
+Ready-made config files for both, on the fake, a simulator and a robot, are in [examples/configs/](examples/configs/).
+
+## Install
+
+```bash
+uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"             # a robot, and the offline fake
+uv add "naoqi-bridge[sim] @ git+https://github.com/funwithagents/naoqi-bridge"        # plus the simulator
+uv add "naoqi-bridge[sim,test] @ git+https://github.com/funwithagents/naoqi-bridge"   # plus the live-test harness
+```
+
+The package is not on PyPI: it installs from GitHub.
+
+| Extra | Adds | You need it for |
+|---|---|---|
+| *(none)* | `qi` (where a wheel exists), `mcp`, `websockets`, `numpy`, `Pillow` | A real robot, the offline fake, both servers |
+| `sim` | [naoqi-sim](https://github.com/funwithagents/naoqi-sim), with its viewer | A simulated robot in Docker: a Nao on NAOqi 2.1 or 2.8, a Pepper on 2.5 ([docs/guides/simulator.md](docs/guides/simulator.md)) |
+| `viewer` | [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) | A window mirroring the robot the bridge drives ([docs/guides/viewer.md](docs/guides/viewer.md)) |
+| `test` | `pytest` | The shipped harness for your live tests ([docs/guides/testing.md](docs/guides/testing.md)) |
+
+- **Platforms.** `qi`, Naoqi's client library, is a compiled wheel for macOS on Apple silicon, Linux x86_64 and Windows x64: there, everything runs. On an Intel Mac, Linux arm64 or Windows arm64 the package installs and the fake runs; a robot or a simulator fails with an explicit error, never a silent fallback to the fake.
+- **uv, rather than pip.** uv finds `qi` on the [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) fork's package index (PyPI's `qi` is Aldebaran's older 3.1.5) and naoqi-sim and naoqi-viewer on GitHub, with nothing to declare on your side. pip needs `--extra-index-url https://funwithagents.github.io/libqi-python/simple/` and can't install the `sim` and `viewer` extras.
+- **The simulator** also needs Docker, and 7 to 11 GB of disk per NAOqi version.
+
+## Compatibility
+
+| naoqi-bridge | naoqi-sim | naoqi-viewer | Python | `qi` |
+|---|---|---|---|---|
+| 1.0 | 1.0 | 1.0 | 3.12 or later | 3.1.8 or later, from [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) |
+
+The robots and NAOqi versions are [above](#supported-robots).
+
+**What 1.0 means.** The names exported by `naoqi_bridge`, the config's JSON, the MCP tools and the WebSocket protocol change incompatibly only with a new major version; the WebSocket protocol carries its own version number besides. `bridge.robot`, the escape hatch to the robot layer, and the modules' internals can change in any release. naoqi-sim and naoqi-viewer come pinned to the commits the bridge is tested with.
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/getting-started.md](docs/getting-started.md) | Your first application, on the fake, then on a simulator or a robot; the lifecycle; the streams; an agent's tools |
+| [docs/features.md](docs/features.md) | Everything the bridge gives you |
+| [docs/guides/simulator.md](docs/guides/simulator.md) | The simulated robot: install, start or borrow it, what it offers |
+| [docs/guides/perception.md](docs/guides/perception.md) | Faces, people and basic awareness: greeting who arrives, following someone |
+| [docs/guides/viewer.md](docs/guides/viewer.md) | A window on the robot the bridge drives |
+| [docs/guides/testing.md](docs/guides/testing.md) | Unit tests on the fake, live tests with the shipped harness |
+| [docs/servers/mcp-server.md](docs/servers/mcp-server.md) | The MCP server, its tools, plugging it into a client |
+| [docs/servers/websocket-server.md](docs/servers/websocket-server.md) | The WebSocket server and its protocol |
 | [docs/reference/api.md](docs/reference/api.md) | Every verb, value and error; the catalog; the streams; cancellation |
 | [docs/reference/configuration.md](docs/reference/configuration.md) | Every config field and its default; the server configs; the CLIs |
-| [docs/reference/backends.md](docs/reference/backends.md) | The fake, the sim on 2.1, 2.5 (a Pepper) and 2.8, a Nao v5, a Nao v6 and a Pepper: what each offers, how far each is validated |
-| [docs/servers/](docs/servers/) | The MCP server and the WebSocket server |
-| [docs/guides/](docs/index.md#by-task) | The simulator, the viewer, testing your project |
-| [examples/configs/](examples/configs/) | A server config per setup |
+| [docs/reference/backends.md](docs/reference/backends.md) | The fake, the simulator and the robots: what each offers, how far each is validated |
+| [docs/reference/troubleshooting.md](docs/reference/troubleshooting.md) | The errors you may meet, and what to do |
 
-## How it is developed
-
-The bridge is a spec-driven project: every feature is designed before it is coded, pinned by tests at two levels, and checked by CI on every change.
-
-- **Specs first.** Each concept has one spec under [specs/](specs/_index.md), the normative design with its rationale and open questions; [specs/_overview.md](specs/_overview.md) is the architecture. Each spec names the code and test files it governs, and a test keeps that map and the statuses honest.
-- **Fast tests on the fake.** `tests/` covers the bridge and both servers against the offline `fake`, and the robot layer against a stub `qi`: no robot, no Docker, no network, deterministic.
-- **Live tests on a Naoqi.** `tests-e2e/` runs the verbs, the streams, cancellation and both servers against a simulated Naoqi robot, headless or in its window, or a real one, through the shipped harness; each test declares the capabilities it needs and skips where the target lacks them.
-- **CI on every change.** Lint, format and types; the fast tier on Linux, macOS and Windows, each with its own `qi` wheel; and the live tier on a headless simulator of each NAOqi version, 2.1, 2.5 and 2.8, whose images the runner builds and caches itself ([specs/ci.md](specs/ci.md)).
-- **[AGENTS.md](AGENTS.md) is the operating manual** for anyone, or any coding agent, working in the repo: the project map, the verification gate, how the specs and plans are kept in step with the code.
-
-The same gate, locally:
-
-```
-uv sync --dev
-uv run ruff check .
-uv run ruff format .
-uv run pyright
-uv run pytest                 # the fast tier, offline
-uv run pytest tests-e2e -rs   # the live tier, on a simulator the harness starts (Docker, the images built once)
-```
+[docs/index.md](docs/index.md) lists them by task. The design behind each page is in [specs/](specs/_index.md); feedback, pull requests and working on the bridge itself are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). The simulator's software keeps its own licenses, which [naoqi-sim](https://github.com/funwithagents/naoqi-sim#license) lists.

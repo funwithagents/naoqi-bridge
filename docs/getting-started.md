@@ -12,7 +12,7 @@ uv add "naoqi-bridge[sim] @ git+https://github.com/funwithagents/naoqi-bridge"  
 uv add "naoqi-bridge[sim,test] @ git+https://github.com/funwithagents/naoqi-bridge"  # plus the live-test harness
 ```
 
-The bridge is at version 0.1 and its API changes without a deprecation period, so pin a commit (`@<sha>` after the URL) and move it deliberately. `uv` resolves the bridge's own sources through it: `qi` comes from the libqi package index, naoqi-sim and naoqi-viewer from their git pins, nothing to declare on your side. The extras, what each adds and which platforms have `qi` are in the [README](../README.md#install). On a platform without a `qi` wheel (an Intel Mac, a Linux arm64 box), `uv add` succeeds and the `fake` backend is the one that runs.
+The bridge is at version 1.0: what it keeps stable is in the [README](../README.md#compatibility). `uv` resolves the bridge's own sources through it: `qi` comes from the libqi package index, naoqi-sim and naoqi-viewer from their git pins, nothing to declare on your side. The extras, what each adds and which platforms have `qi` are in the [README](../README.md#install). On a platform without a `qi` wheel (an Intel Mac, a Linux arm64 box), `uv add` succeeds and the `fake` backend is the one that runs.
 
 ## Your first application
 
@@ -107,7 +107,7 @@ Swap the dict for a config file and the same program drives a Naoqi. `NaoqiBridg
 }
 ```
 
-Changing `backend` is the whole move: the other blocks are checked on every backend and ignored where they don't apply (`robot` on the fake, `sim` on a robot), so one file serves the three. What each backend offers (a sim has no dances and no touch, a 2.8 sim sits slowly) and how far each has been validated is one table in [reference/backends.md](reference/backends.md). The ready-made files in [examples/configs/](../examples/configs/) are server configs: their `bridge` block is exactly this config, to copy out.
+Changing `backend` is the whole move: the other blocks are checked on every backend and ignored where they don't apply (`robot` on the fake, `sim` on a robot), so one file serves the three. What each backend offers (a sim has no dances, a 2.8 sim sits slowly, a Pepper doesn't sit) and how far each has been validated is one table in [reference/backends.md](reference/backends.md). The ready-made files in [examples/configs/](../examples/configs/) are server configs: their `bridge` block is exactly this config, to copy out.
 
 Two things a program notices when it moves off the fake. The catalog is the robot's: `get_dance_behaviors()` returns what is installed, which on a sim is nothing. And the robot really moves: give it room, and keep a hand near it the first time it stands.
 
@@ -126,7 +126,7 @@ One event loop owns a session: start it, await its verbs and stop it on the same
 
 ## The streams
 
-The robot's data comes back out through five streams, each with the shape its data calls for. Touch and posture are always on; joints, audio and the cameras are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise.
+The robot's data comes back out through its streams, each with the shape its data calls for. Touch and posture are always on; joints, audio, the cameras and a Pepper's depth camera are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise.
 
 | Stream | API | Shape |
 |---|---|---|
@@ -135,6 +135,8 @@ The robot's data comes back out through five streams, each with the shape its da
 | joints | `bridge.joints` | an observable `JointsState(names, angles, ts)` in radians, sampled every `period_s` |
 | audio | `bridge.audio_input()` | a **subscriber** over the one microphone feed: every chunk, in order, at its own pace, int16 LE mono at 16 kHz |
 | cameras | `bridge.cameras["top"]`, `["bottom"]` | a feed per camera: `latest()` is the newest `CameraFrame`, `frames()` follows them, latest-wins |
+| depth camera | `bridge.depth_camera` | the same feed, of `DepthFrame`s in millimetres: a Pepper 1.8a's depth sensor |
+| perception | `bridge.faces`, `bridge.people`, `bridge.awareness` | observables of the faces in view, the people present and the person the robot follows, switched on in the config's `perception` block or by a verb ([guides/perception.md](guides/perception.md)) |
 
 An observable is read (`.value`), waited on (`await .wait_for(predicate)`) or followed (`async for state in .changes()`, which skips to the latest when the consumer is slow). The audio subscribers each receive the whole stream; `preroll_s=` starts one in the past, as far as the feed's ring reaches, so a recognizer started by a wake word hears the sentence that woke it. A camera frame carries its pixels (`data`, BGR; `image`, a numpy view), Naoqi's timestamp, the camera's pose in the robot frame and its field of view. The values in full: [reference/api.md](reference/api.md#streams).
 
@@ -185,8 +187,11 @@ A dance can last minutes: a runtime that issues one tool call at a time starts i
 
 ## Where next
 
+- [features.md](features.md): everything the bridge gives you.
 - [reference/api.md](reference/api.md): every verb, value, error and contract.
 - [reference/configuration.md](reference/configuration.md): every config field.
 - [guides/simulator.md](guides/simulator.md): the simulator, a Nao on NAOqi 2.1 or 2.8, a Pepper on 2.5.
+- [guides/perception.md](guides/perception.md): faces, people and basic awareness.
 - [guides/viewer.md](guides/viewer.md): a window on the robot the bridge drives.
 - [guides/testing.md](guides/testing.md): unit tests on the fake, live tests with the shipped harness.
+- [reference/troubleshooting.md](reference/troubleshooting.md): the errors you may meet, and what to do.

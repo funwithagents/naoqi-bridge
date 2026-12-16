@@ -4,7 +4,7 @@
 
 ## Run it
 
-One option, `--config`: a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs-bridge--server)). The server streams to its client every stream the `bridge` block enables, touch always, so enable there what the client should receive.
+One option, `--config`: a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs)). The server streams to its client every stream the `bridge` block enables, touch always, so enable there what the client should receive.
 
 ```
 uv run naoqi-websocket-server --config examples/configs/websocket-fake.json   # the fake, every stream on
@@ -79,7 +79,7 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 
 Joints, frames and depth frames are latest-wins: a slow connection skips samples and frames rather than lagging. Audio is every chunk. A message that isn't JSON, isn't the envelope or names an unknown command is answered with an `ERROR` `Log` and the session continues; only the connection closing ends it.
 
-**The version.** `protocolVersion` is bumped on an incompatible change only (a message, command or field removed, renamed or changed in meaning); additions keep it, so a client ignores ids and fields it doesn't know and checks the version on `NaoqiState`. Version 2 renamed the first message from `NaoState` to `NaoqiState`; nothing else changed since 1.
+**The version.** `protocolVersion` is bumped on an incompatible change only (a message, command or field removed, renamed or changed in meaning); additions keep it, so a client ignores ids and fields it doesn't know and checks the version on `NaoqiState`. Version 2 renamed the first message from `NaoState` to `NaoqiState`; version 3, the current one, replaced `SetBasicAwarenessState` with `StartAwareness` and `StopAwareness`.
 
 ## An exchange
 

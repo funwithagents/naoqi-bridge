@@ -111,6 +111,6 @@ MicFeed()
 
 ## Open questions
 
-1. **Naoqi's chunk size at 16 kHz single-channel.** It has to be measured on the robot (`samples_per_channel` per `processRemote`); the fake's 1360 is a placeholder. The ring counts chunks, so this changes the ring's span in seconds, not its rules. If chunks are large, a ring sized in seconds (`ceil(2 s / chunk)`) may read better.
+1. **Naoqi's chunk size at 16 kHz single-channel.** Measured on a Nao v5 and a Pepper 1.8a: 1365 samples per channel (85.3 ms) per `processRemote`, on every channel. The fake still pushes 1360, to be aligned. The ring counts chunks, so this changes the ring's span in seconds, not its rules. If chunks are large, a ring sized in seconds (`ceil(2 s / chunk)`) may read better.
 2. **Multichannel capture.** Naoqi's all-microphones mode is 48 kHz, 4 interleaved channels. It would bring in a `mono=` option (downmix, the default) and a raw mode for direction-of-arrival. Deferred until a consumer needs it.
 3. **Strict continuity:** a way to surface a gap in the stream itself rather than only in the log, for a recorder. Deferred.

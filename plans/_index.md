@@ -51,6 +51,7 @@ Implementation plans for naoqi-bridge — each plan turns a settled part of a sp
 | [202612081413_depth-camera.md](202612081413_depth-camera.md) | The depth camera ([depth_camera.md](../specs/depth_camera.md)): `streams.depth_camera`, the seam over `ALVideoDevice` index 2, one generic pulled feed under `CameraFeed` and `DepthCameraFeed`, `bridge.depth_camera` refused on a robot without one, the fake's depth frames, the WebSocket `DepthFrame` message, the `depth_camera` capability and live test | Done |
 | [202612151455_naoqi-sim-1-0-pin.md](202612151455_naoqi-sim-1-0-pin.md) | naoqi-sim moved to 1.0.0 (several sims at once, a packages volume, `ALSystem` everywhere, the 2.1 sit-down fix, a Pepper's tablet), naoqi-viewer with it; no bridge change, the live tier on the rebuilt sims | Done |
 | [202612161013_exclusive-behaviors.md](202612161013_exclusive-behaviors.md) | Exclusive behaviors ([bridge.md](../specs/bridge.md), [config.md](../specs/config.md)): the `exclusive` block (kinds of the catalog, behaviors by Naoqi name), `BusyError` on the verbs that speak or move while an exclusive behavior plays, an exclusive item refused while something is in flight | Done |
+| [202612161419_docs-refresh-and-1-0.md](202612161419_docs-refresh-and-1-0.md) | README as the entry point, CONTRIBUTING open to pull requests, three new doc pages (features, perception, troubleshooting), stale statements fixed across `docs/` and the specs, version 1.0.0 with its stability promise, tests pinning the docs to the code | Done |
 
 ## Status legend
 

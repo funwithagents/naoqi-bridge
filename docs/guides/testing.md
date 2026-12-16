@@ -8,13 +8,13 @@ If your project depends on `naoqi-bridge`, test your robot code the way the brid
 |---|---|---|---|
 | Unit | `fake` | `naoqi-bridge` | nothing: offline, deterministic, every platform |
 | Live | `sim` | `naoqi-bridge[sim,test]` | Docker and the images ([simulator.md](simulator.md)); the harness starts the sim |
-| Live | `real` | `naoqi-bridge[test]` | your Nao on the network |
+| Live | `real` | `naoqi-bridge[test]` | your Nao or Pepper on the network |
 
 Keep the live tests in a directory your default `pytest` run doesn't collect (the bridge uses `tests-e2e/` and points `testpaths` at `tests/`), so the normal loop stays fast and robot-free.
 
 ## Unit tests: the `fake` backend
 
-`NaoqiBridge("fake")` needs nothing. The fake records every command on `robot.commands`, a list of `(method, arguments)` pairs in Naoqi's terms (`say`, `run_behavior`, `fade_eyes`), serves a fixed catalog (four dances, four apps, six body actions, the five reaction types), keeps the real timing of what spans time (a dance 5 s, a sentence 1 s, a posture move 2 s; set `behavior_duration_s`, `speech_duration_s` and `posture_duration_s` on the fake to shorten them) and starts with the motors off. Assert through the `bridge.robot` escape hatch, narrowed to `FakeNaoqiRobot` for the type checker:
+`NaoqiBridge("fake")` needs nothing. The fake records every command on `robot.commands`, a list of `(method, arguments)` pairs in Naoqi's terms (`say`, `run_behavior`, `fade_eyes`), serves a fixed catalog (four dances, four apps, six body actions, every reaction type), keeps the real timing of what spans time (a dance 5 s, a sentence 1 s, a posture move 2 s; set `behavior_duration_s`, `speech_duration_s` and `posture_duration_s` on the fake to shorten them) and starts with the motors off. Assert through the `bridge.robot` escape hatch, narrowed to `FakeNaoqiRobot` for the type checker:
 
 ```python
 import asyncio
@@ -45,7 +45,7 @@ def test_greet_speaks_then_reacts():
     assert "wake_up" in commands  # the reaction needs the motors on; without wake_up it raises
 ```
 
-The fake also lets a test drive the streams from the robot's side: `robot.touch("FrontTactilTouched", 1.0)` fires a touch event as Naoqi would, `robot.posture_event("PostureChanged", "Stand")` a posture event, `robot.emit_audio(channels, samples, buffer)` a microphone buffer; with the streams enabled it pushes silent audio every 85 ms and a test pattern on the cameras at the configured rate, and reports the joints of the posture it is in. `robot.posture_succeeds = False` makes a posture move fail, so the `CommandFailedError` path is testable too.
+The fake also lets a test drive the streams from the robot's side: `robot.touch("FrontTactilTouched", 1.0)` fires a touch event as Naoqi would, `robot.posture_event("PostureChanged", "Stand")` a posture event, `robot.people_event(...)` and `robot.emit_faces(...)` what Naoqi's perception would report ([perception.md](perception.md) has a complete example), `robot.emit_audio(channels, samples, buffer)` a microphone buffer; with the streams enabled it pushes silent audio every 85 ms and a test pattern on the cameras at the configured rate, and reports the joints of the posture it is in. `robot.posture_succeeds = False` makes a posture move fail, so the `CommandFailedError` path is testable too.
 
 The bridge's own fast tier drives coroutines with `asyncio.run` and needs no pytest-asyncio; use that plugin if you prefer `async def` tests.
 

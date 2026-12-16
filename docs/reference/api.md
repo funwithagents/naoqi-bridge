@@ -2,7 +2,7 @@
 
 The public surface of the bridge: what you import, construction and lifecycle, every verb, the behavior catalog, the streams and their values, the errors, and the cancellation contract. This page is the consumer's home for those contracts; the normative design, with its rationale, is in [specs/bridge.md](../../specs/bridge.md) and the specs it links.
 
-On this page: [Imports](#imports) · [Construction](#construction) · [Lifecycle](#lifecycle) · [Verbs](#verbs) · [The behavior catalog](#the-behavior-catalog) · [Streams](#streams) · [Errors](#errors) · [Cancellation](#cancellation) · [The escape hatch](#the-escape-hatch).
+On this page: [Imports](#imports) · [Construction](#construction) · [Lifecycle](#lifecycle) · [Verbs](#verbs) · [The behavior catalog](#the-behavior-catalog) · [Streams](#streams) · [Perception](#perception) · [Errors](#errors) · [Cancellation](#cancellation) · [The escape hatch](#the-escape-hatch).
 
 ## Imports
 
@@ -11,12 +11,13 @@ From `naoqi_bridge`:
 | Name | What it is |
 |---|---|
 | `NaoqiBridge` | The bridge: a session with verbs and streams |
-| `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `DepthCameraStream`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
-| `Backend`, `SimSpawn`, `CameraResolution`, `DepthCameraResolution`, `Camera`, `TouchPart` | The literal types of the config's words and the streams' keys |
+| `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `DepthCameraStream`, `PerceptionSettings`, `PerceptionModuleSettings`, `AwarenessSettings`, `ExclusiveSettings`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
+| `Backend`, `SimSpawn`, `CameraResolution`, `DepthCameraResolution`, `Camera`, `TouchPart`, `EngagementMode`, `TrackingMode`, `PerceptionSource`, `ExclusiveKind` | The literal types of the config's words and the streams' keys |
 | `BehaviorInfos`, `LocalizedString` | A catalog entry and its names |
 | `RobotInfo`, `RobotModel` | Which robot the bridge drives ([Lifecycle](#lifecycle)) |
 | `TouchEvent`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `DepthFrame` | The stream values |
-| `Event`, `Observable` | The types of `on_touch`, and of `posture` and `joints` |
+| `FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport` | The perception reports and what they hold ([Perception](#perception)) |
+| `Event`, `Observable`, `CHANGE_HISTORY` | The types of `on_touch`, and of `posture`, `joints` and the perception reports; how many changes a perception observable keeps |
 | `BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
 
 From `naoqi_bridge.fake_robot`: `FakeNaoqiRobot`, to narrow `bridge.robot` in a test. From `naoqi_bridge.testing`: the live-test harness ([../guides/testing.md](../guides/testing.md)).
@@ -119,7 +120,7 @@ The config's `exclusive` block names the behaviors that play alone, by kind of t
 
 ## Streams
 
-The robot's data comes back out through six streams, each in the shape its data calls for: an **event** for occurrences where every one matters (touch), an **observable** for a state where only the latest matters (posture, joints, camera and depth frames), a **subscriber ring** for a continuous signal every consumer needs whole (audio). Each has any number of consumers; none is a callback into Naoqi's threads. Touch and posture are always on; joints, audio, the cameras and the depth camera are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)).
+The robot's data comes back out through these streams, each in the shape its data calls for: an **event** for occurrences where every one matters (touch), an **observable** for a state where only the latest matters (posture, joints, camera and depth frames, the perception reports), a **subscriber ring** for a continuous signal every consumer needs whole (audio). Each has any number of consumers; none is a callback into Naoqi's threads. Touch and posture are always on; joints, audio, the cameras and the depth camera are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)).
 
 | Stream | Property | Type |
 |---|---|---|
@@ -201,7 +202,7 @@ class DepthFrame:
 
 ## Perception
 
-What the robot perceives of the people in front of it, from Naoqi's own modules running on the robot ([specs/perception.md](../../specs/perception.md)). The names are Naoqi's: a **face** is in the camera image now, a **person** is someone present with an id that lasts while they are perceived, an **identity** is who a face or person is when known.
+What the robot perceives of the people in front of it, from Naoqi's own modules running on the robot ([specs/perception.md](../../specs/perception.md)); [../guides/perception.md](../guides/perception.md) is the guide, with a complete program. The names are Naoqi's: a **face** is in the camera image now, a **person** is someone present with an id that lasts while they are perceived, an **identity** is who a face or person is when known.
 
 ```python
 bridge.faces.value        # FaceReport: faces (face_id, alpha, beta, size_x, size_y, distance, identity, score),
