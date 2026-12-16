@@ -16,6 +16,7 @@ from naoqi_bridge.config import (
     CameraStreams,
     ConfigError,
     DepthCameraStream,
+    ExclusiveSettings,
     JointsStream,
     JsonConfig,
     NaoqiBridgeConfig,
@@ -479,3 +480,71 @@ def test_websocket_examples_load_with_every_stream(name: str):
     assert streams.joints.enabled and streams.audio.enabled
     assert streams.cameras.top == CameraStream(enabled=True, resolution="qvga", fps=10)
     assert not streams.cameras.bottom.enabled
+
+
+# --- The exclusive block (specs/config.md "The `exclusive` block") ------------
+
+
+def test_nothing_is_exclusive_by_default():
+    exclusive = NaoqiBridgeConfig().exclusive
+    assert exclusive == ExclusiveSettings()
+    assert not exclusive.covers("app", "follow-me")
+    assert not exclusive.covers(None, "eagle-dance")
+
+
+def test_the_exclusive_block_names_whole_kinds_and_behaviors_by_naoqi_name():
+    config = NaoqiBridgeConfig.from_dict(
+        {
+            "exclusive": {
+                "kinds": ["app"],
+                "behaviors": [
+                    "eagle-dance",
+                    "dialog_move_arms",
+                    "animations/Stand/Laugh_1",
+                ],
+            }
+        }
+    )
+    exclusive = config.exclusive
+    assert exclusive.covers("app", "follow-me")  # the whole kind
+    assert exclusive.covers("dance", "eagle-dance")  # a behavior by its name
+    assert not exclusive.covers("dance", "gangnam-style")
+    # A package covers every behavior in it, run as a catalog item or not.
+    assert exclusive.covers("body_action", "dialog_move_arms/animations/UpLArm")
+    assert exclusive.covers(None, "dialog_move_arms/animations/UpLArm")
+    assert exclusive.covers(None, "animations/Stand/Laugh_1")
+    assert not exclusive.covers(None, "animations/Stand/Happy_1")  # not its package
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (
+            {"exclusive": {"kinds": ["apps"]}},
+            (
+                "exclusive.kinds[0] must be one of 'app', 'dance', 'reaction', "
+                "'body_action', got 'apps'"
+            ),
+        ),
+        ({"exclusive": {"kinds": "app"}}, "exclusive.kinds must be a list"),
+        (
+            {"exclusive": {"behaviors": "eagle-dance"}},
+            "exclusive.behaviors must be a list of strings",
+        ),
+        (
+            {"exclusive": {"behaviors": ["eagle-dance", 3]}},
+            "exclusive.behaviors[1] must be a string",
+        ),
+        (
+            {"exclusive": {"behaviors": [""]}},
+            "exclusive.behaviors[0] must not be empty",
+        ),
+        ({"exclusive": {"dances": []}}, "unknown key 'exclusive.dances'"),
+    ],
+)
+def test_a_malformed_exclusive_block_names_its_key(
+    data: dict[str, object], message: str
+):
+    with pytest.raises(ConfigError) as error:
+        NaoqiBridgeConfig.from_dict(data)
+    assert message in str(error.value)

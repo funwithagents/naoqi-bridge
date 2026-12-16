@@ -28,9 +28,10 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .awareness import Awareness, AwarenessReport
 from .camera import CameraFeed, DepthCameraFeed
-from .config import Backend, NaoqiBridgeConfig
+from .config import Backend, ExclusiveKind, NaoqiBridgeConfig
 from .errors import (
     BridgeError,
+    BusyError,
     CommandFailedError,
     MotorsOffError,
     NotPlayingError,
@@ -420,6 +421,22 @@ def build_catalog(packages: list[dict[str, Any]]) -> BehaviorCatalog:
 # endregion
 
 
+# The catalog's kinds, as the bridge tracks them, and as the `exclusive` block and a
+# message name them (specs/bridge.md "Exclusive behaviors").
+_EXCLUSIVE_KIND: dict[str, ExclusiveKind] = {
+    "app": "app",
+    "dance": "dance",
+    "reaction type": "reaction",
+    "body action": "body_action",
+}
+_KIND_WORD = {
+    "app": "app",
+    "dance": "dance",
+    "reaction type": "reaction",
+    "body action": "body action",
+}
+
+
 async def _owned(coro: Coroutine[Any, Any, None]) -> None:
     """Run ``coro`` to its end even if the caller is cancelled meanwhile; a cancel
     absorbed on the way is re-raised once it's done."""
@@ -500,6 +517,8 @@ class NaoqiBridge:
         self._running_behaviors: list[str] = []
         # behavior -> its robot call in flight, for the stop verbs to confirm the stop.
         self._behavior_runs: dict[str, asyncio.Future[Any]] = {}
+        # The bridge's own say calls in flight: an exclusive item doesn't start over them.
+        self._speaking = 0
 
     @classmethod
     def from_dict(cls, data: Any) -> Self:
@@ -603,7 +622,9 @@ class NaoqiBridge:
                     await feed.start(robot, settings)
             if streams.depth_camera.enabled:
                 await self._start_depth_camera(robot)
-            self._catalog = build_catalog(await asyncio.to_thread(robot.list_packages))
+            packages = await asyncio.to_thread(robot.list_packages)
+            self._catalog = build_catalog(packages)
+            self._warn_unknown_exclusive_names(packages)
             url = viewer_target(self._config, sim)
             if url is not None:
                 self._viewer = await open_viewer(self._config.viewer, url)
@@ -1000,6 +1021,98 @@ class NaoqiBridge:
                 STOP_ATTEMPTS,
             )
 
+    def _warn_unknown_exclusive_names(self, packages: list[dict[str, Any]]) -> None:
+        """Log the ``exclusive.behaviors`` names that match no behavior and no package
+        installed: one config serves several robots, so they are ignored, not refused."""
+        installed: set[str] = set()
+        for behavior in _parse_behaviors(packages):
+            installed.add(behavior.behavior_name)
+            installed.add(behavior.package_uuid)
+        unknown = [n for n in self._config.exclusive.behaviors if n not in installed]
+        if unknown:
+            logger.warning(
+                "exclusive.behaviors: not installed on this robot, ignored: %s",
+                ", ".join(unknown),
+            )
+
+    def is_exclusive(self, kind: ExclusiveKind, item_id: str) -> bool:
+        """Whether the catalog item ``item_id`` of ``kind`` plays alone (specs/bridge.md
+        "Exclusive behaviors"): its kind is exclusive, or its behavior is named. A
+        reaction type plays one of several behaviors, picked at random: it plays alone
+        when every one of them is named. ``False`` for an id the catalog doesn't hold."""
+        exclusive = self._config.exclusive
+        if kind in exclusive.kinds:
+            return True
+        catalog = self._catalog
+        if kind == "reaction":
+            behaviors = catalog.reactions.get(item_id) or []
+            return bool(behaviors) and all(
+                exclusive.names(b.behavior_name) for b in behaviors
+            )
+        entries: Mapping[str, BehaviorInfos] = {
+            "app": catalog.apps,
+            "dance": catalog.dances,
+            "body_action": catalog.body_actions,
+        }[kind]
+        entry = entries.get(item_id)
+        return entry is not None and exclusive.names(entry.behavior_name)
+
+    def _exclusive_playing(self) -> str | None:
+        """The exclusive behavior playing, as a message names it; ``None`` when none
+        is. A catalog item is named by its kind and id, any other behavior by its name."""
+        exclusive = self._config.exclusive
+        for (kind, item_id), behavior in self._running.items():
+            if exclusive.covers(_EXCLUSIVE_KIND[kind], behavior):
+                return f"{_KIND_WORD[kind]} '{item_id}'"
+        catalog_runs = set(self._running.values())
+        for behavior in self._running_behaviors:
+            if behavior not in catalog_runs and exclusive.covers(None, behavior):
+                return f"behavior '{behavior}'"
+        return None
+
+    def _in_flight(self) -> str | None:
+        """What the bridge has in flight that an exclusive item doesn't start over."""
+        if self._speaking:
+            return "the robot is speaking"
+        if self._move_run is not None and not self._move_run.done():
+            return "the robot is changing posture"
+        for kind, item_id in self._running:
+            return f"{_KIND_WORD[kind]} '{item_id}' is playing"
+        if self._running_behaviors:
+            return f"behavior '{self._running_behaviors[0]}' is running"
+        return None
+
+    def _require_free(self, verb: str) -> None:
+        """``BusyError`` while an exclusive item plays (specs/bridge.md "Exclusive
+        behaviors"). ``NotRunningError`` first while stopped."""
+        _ = self.robot
+        playing = self._exclusive_playing()
+        if playing is not None:
+            raise BusyError(
+                f"{verb}: {playing} is playing and runs alone; "
+                "stop it or wait for it to end"
+            )
+
+    def _require_alone(
+        self, verb: str, kind: str | None, item_id: str, behavior_name: str
+    ) -> None:
+        """``BusyError`` when the behavior ``behavior_name``, run as the catalog item
+        ``(kind, item_id)`` or outside the catalog (``kind`` ``None``), plays alone and
+        would start over something in flight."""
+        exclusive_kind = _EXCLUSIVE_KIND[kind] if kind is not None else None
+        if not self._config.exclusive.covers(exclusive_kind, behavior_name):
+            return
+        busy = self._in_flight()
+        if busy is not None:
+            what = (
+                f"{_KIND_WORD[kind]} '{item_id}'"
+                if kind is not None
+                else f"behavior '{behavior_name}'"
+            )
+            raise BusyError(
+                f"{verb}: {what} runs alone, and {busy}; start it once nothing else runs"
+            )
+
     async def _require_awake(self, verb: str) -> None:
         """``MotorsOffError`` unless the robot's motors are on. The robot is asked each
         time: it can go to rest without the bridge (fall manager, chest button)."""
@@ -1013,7 +1126,12 @@ class NaoqiBridge:
     async def say(self, text: str) -> None:
         """Make the robot say ``text`` (animated speech); returns once spoken.
         Cancelling it stops the speech."""
-        await self._span("say", lambda r: r.say(text), lambda r: r.stop_speech())
+        self._require_free("say")
+        self._speaking += 1
+        try:
+            await self._span("say", lambda r: r.say(text), lambda r: r.stop_speech())
+        finally:
+            self._speaking -= 1
 
     async def stop_say(self) -> None:
         """Stop the robot talking."""
@@ -1021,11 +1139,13 @@ class NaoqiBridge:
 
     async def wake_up(self) -> None:
         """Enable the robot motors."""
+        self._require_free("wake_up")
         await self._act("wake_up", lambda r: r.wake_up())
 
     async def rest(self) -> None:
         """Relax into a safe posture (Naoqi's choice: Crouch from Stand) and disable
         the robot motors."""
+        self._require_free("rest")
         await self._act("rest", lambda r: r.rest(), started=self._posture_move(None))
         await self._posture_settled()
 
@@ -1042,7 +1162,9 @@ class NaoqiBridge:
 
     async def _go_to_posture(self, verb: str, posture: str) -> None:
         self._require_posture(verb, posture)
+        self._require_free(verb)
         await self._require_awake(verb)
+        self._require_free(verb)  # again: an exclusive item may have started meanwhile
         reached = await self._span(
             verb,
             lambda r: r.go_to_posture(posture, POSTURE_SPEED, POSTURE_MAX_TRIES),
@@ -1066,6 +1188,7 @@ class NaoqiBridge:
 
     async def change_eyes_color(self, color: str) -> None:
         """Change the eyes color ('white', 'red', 'green', 'blue', 'yellow', 'magenta', 'cyan')."""
+        self._require_free("change_eyes_color")
         await self._act("change_eyes_color", lambda r: r.fade_eyes(color))
 
     async def start_awareness(
@@ -1102,6 +1225,7 @@ class NaoqiBridge:
             present = ", ".join(str(p.person_id) for p in people.people) or "nobody"
             raise ValueError(f"person {person_id} is not present; present: {present}")
         verb = "start_awareness"
+        self._require_free(verb)
         async with self._awareness_lock:
             current = self.awareness.value
             was_running = current.running
@@ -1155,6 +1279,7 @@ class NaoqiBridge:
         """Enable or disable breathing on a chain (e.g. 'Body'); enabling it needs the
         motors on."""
         if enabled:
+            self._require_free("set_breathing_enabled")
             await self._require_awake("set_breathing_enabled")
         await self._act(
             "set_breathing_enabled", lambda r: r.set_breathing(chain_name, enabled)
@@ -1163,7 +1288,12 @@ class NaoqiBridge:
     async def run_behavior(self, behavior_name: str) -> None:
         """Run an installed behavior (motors on); returns when it ends. Cancelling it
         stops the behavior."""
+        self._require_free("run_behavior")
+        self._require_alone("run_behavior", None, behavior_name, behavior_name)
         await self._require_awake("run_behavior")
+        # Again, right before it is tracked: something may have started meanwhile.
+        self._require_free("run_behavior")
+        self._require_alone("run_behavior", None, behavior_name, behavior_name)
         await self._run_behavior(behavior_name)
 
     async def _run_behavior(self, behavior_name: str) -> None:
@@ -1212,8 +1342,15 @@ class NaoqiBridge:
         self, verb: str, kind: str, item_id: str, behavior_name: str
     ) -> None:
         """Run ``behavior_name`` for the catalog item ``(kind, item_id)`` (motors on),
-        tracked as playing until it ends."""
+        tracked as playing until it ends. Refused while an exclusive item plays, and,
+        when it is exclusive itself, while anything is in flight; both checked again
+        right before it is tracked, with no await between (specs/bridge.md
+        "Exclusive behaviors")."""
+        self._require_free(verb)
+        self._require_alone(verb, kind, item_id, behavior_name)
         await self._require_awake(verb)
+        self._require_free(verb)
+        self._require_alone(verb, kind, item_id, behavior_name)
         key = (kind, item_id)
         self._running[key] = behavior_name
         try:

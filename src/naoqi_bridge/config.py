@@ -34,6 +34,7 @@ __all__ = [
     "CAMERA_RESOLUTIONS",
     "DEPTH_CAMERA_RESOLUTIONS",
     "ENGAGEMENT_MODES",
+    "EXCLUSIVE_KINDS",
     "SIM_SPAWNS",
     "TRACKING_MODES",
     "AudioChannel",
@@ -47,6 +48,8 @@ __all__ = [
     "DepthCameraResolution",
     "DepthCameraStream",
     "EngagementMode",
+    "ExclusiveKind",
+    "ExclusiveSettings",
     "JointsStream",
     "JsonConfig",
     "NaoqiBridgeConfig",
@@ -76,6 +79,10 @@ type CameraResolution = Literal["qqvga", "qvga", "vga", "4vga"]
 type DepthCameraResolution = Literal["qqvga", "qvga"]
 BACKENDS: tuple[Backend, ...] = ("real", "fake", "sim")
 AUDIO_CHANNELS: tuple[AudioChannel, ...] = ("front", "rear", "left", "right")
+# The catalog kinds an `exclusive` block can name whole (specs/bridge.md "Exclusive
+# behaviors").
+type ExclusiveKind = Literal["app", "dance", "reaction", "body_action"]
+EXCLUSIVE_KINDS: tuple[ExclusiveKind, ...] = ("app", "dance", "reaction", "body_action")
 
 # ALBasicAwareness's modes, by their Naoqi names (specs/awareness.md): how long it
 # stays on someone, and how it follows them.
@@ -440,6 +447,57 @@ class AwarenessSettings(JsonConfig):
         )
 
 
+def _as_str_tuple(value: Any, key: str) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"must be a list of strings, got {value!r}", key=key)
+    items: list[Any] = value
+    return tuple(as_str(item, f"{key}[{i}]") for i, item in enumerate(items))
+
+
+def _as_kinds(value: Any, key: str) -> tuple[ExclusiveKind, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"must be a list, got {value!r}", key=key)
+    items: list[Any] = value
+    read: Reader[ExclusiveKind] = as_choice(EXCLUSIVE_KINDS)
+    return tuple(read(item, f"{key}[{i}]") for i, item in enumerate(items))
+
+
+@dataclass(frozen=True)
+class ExclusiveSettings(JsonConfig):
+    """What plays alone (specs/config.md "The `exclusive` block"): whole kinds of the
+    catalog, and behaviors by the names Naoqi gives them, a behavior's own name
+    (``package/path``, or a package's root behavior) or a package's, which covers every
+    behavior in it. Empty by default: nothing is exclusive."""
+
+    kinds: tuple[ExclusiveKind, ...] = ()
+    behaviors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for i, kind in enumerate(self.kinds):
+            _require(
+                kind in EXCLUSIVE_KINDS,
+                f"kinds[{i}]",
+                f"must be one of {', '.join(map(repr, EXCLUSIVE_KINDS))}, got {kind!r}",
+            )
+        for i, name in enumerate(self.behaviors):
+            _require(bool(name.strip("/")), f"behaviors[{i}]", "must not be empty")
+
+    def names(self, behavior_name: str) -> bool:
+        """Whether ``behaviors`` names the behavior ``behavior_name``: by itself, or by
+        its package (the part before the first ``/``)."""
+        package = behavior_name.split("/", 1)[0]
+        return behavior_name in self.behaviors or package in self.behaviors
+
+    def covers(self, kind: ExclusiveKind | None, behavior_name: str) -> bool:
+        """Whether the behavior ``behavior_name``, run as a catalog item of ``kind`` (or
+        outside the catalog: ``None``), plays alone."""
+        return (kind is not None and kind in self.kinds) or self.names(behavior_name)
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(cls, data, path, kinds=_as_kinds, behaviors=_as_str_tuple)
+
+
 @dataclass(frozen=True)
 class PerceptionSettings(JsonConfig):
     """Which of Naoqi's perception modules the bridge subscribes to at ``start()``
@@ -579,6 +637,7 @@ class NaoqiBridgeConfig(JsonConfig):
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
+    exclusive: ExclusiveSettings = field(default_factory=ExclusiveSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
 
@@ -617,6 +676,7 @@ class NaoqiBridgeConfig(JsonConfig):
             streams=StreamSettings.parse,
             perception=PerceptionSettings.parse,
             awareness=AwarenessSettings.parse,
+            exclusive=ExclusiveSettings.parse,
             sim=SimSettings.parse,
             viewer=ViewerSettings.parse,
         )

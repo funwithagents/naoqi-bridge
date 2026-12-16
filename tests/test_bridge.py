@@ -14,6 +14,7 @@ import pytest
 
 from naoqi_bridge import (
     BridgeError,
+    BusyError,
     CommandFailedError,
     MotorsOffError,
     NotPlayingError,
@@ -31,6 +32,7 @@ from naoqi_bridge.bridge import (
 )
 from naoqi_bridge.config import (
     AudioStream,
+    ExclusiveSettings,
     JointsStream,
     NaoqiBridgeConfig,
     StreamSettings,
@@ -1389,3 +1391,295 @@ def test_audio_input_streams_the_robot_microphone_to_several_subscribers():
         return first, second, live, bridge.mic.latest() is None
 
     assert asyncio.run(run()) == (5, 5, True, True)
+
+
+# --- Exclusive behaviors (specs/bridge.md "Exclusive behaviors") --------------
+
+APPS_ALONE = NaoqiBridgeConfig(exclusive=ExclusiveSettings(kinds=("app",)))
+
+
+async def playing(
+    bridge: NaoqiBridge, start: Coroutine[Any, Any, None]
+) -> asyncio.Task[None]:
+    """Start a long catalog verb and return its task once the robot plays it."""
+    robot = fake(bridge)
+    robot.behavior_duration_s = 5.0
+    before = len(robot.running_behaviors)
+    task = asyncio.create_task(start)
+    await wait_until(lambda: len(robot.running_behaviors) > before)
+    return task
+
+
+def test_with_nothing_exclusive_speech_and_a_dance_run_together():
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            await bridge.wake_up()
+            dancing = await playing(bridge, bridge.dance("eagle-dance"))
+            await bridge.say("I dance and talk")
+            await bridge.stop_dance("eagle-dance")
+            await dancing
+            return command_names(fake(bridge))
+
+    assert "say" in asyncio.run(run())
+
+
+def test_an_exclusive_app_refuses_every_verb_that_speaks_or_moves():
+    async def run() -> tuple[list[str], list[str]]:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            await bridge.wake_up()
+            app = await playing(bridge, bridge.run_app("follow-me"))
+            sent = len(fake(bridge).commands)
+            refused: list[str] = []
+            attempts: dict[str, Callable[[], Coroutine[Any, Any, None]]] = {
+                "say": lambda: bridge.say("hello"),
+                "stand_up": bridge.stand_up,
+                "rest": bridge.rest,
+                "wake_up": bridge.wake_up,
+                "change_eyes_color": lambda: bridge.change_eyes_color("red"),
+                "start_awareness": bridge.start_awareness,
+                "set_breathing_enabled": lambda: bridge.set_breathing_enabled(
+                    True, "Body"
+                ),
+                "dance": lambda: bridge.dance("eagle-dance"),
+                "expressive_reaction": lambda: bridge.expressive_reaction("Happy"),
+                "run_behavior": lambda: bridge.run_behavior("animations/UpLArm"),
+            }
+            for verb, attempt in attempts.items():
+                with pytest.raises(BusyError, match="app 'follow-me' is playing"):
+                    await attempt()
+                refused.append(verb)
+            unsent = command_names(fake(bridge))[sent:]
+            await bridge.stop_app("follow-me")
+            await app
+            return refused, unsent
+
+    refused, unsent = asyncio.run(run())
+    assert len(refused) == 10
+    assert unsent == []  # nothing reached the robot
+
+
+def test_the_stop_verbs_and_the_settings_still_work_while_an_exclusive_app_plays():
+    async def run() -> list[str]:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            await bridge.wake_up()
+            app = await playing(bridge, bridge.run_app("follow-me"))
+            await bridge.set_tts_language("French")
+            await bridge.set_people_perception(True)
+            await bridge.set_breathing_enabled(False, "Body")
+            await bridge.stop_awareness()
+            await bridge.stop_say()
+            await bridge.stop_app("follow-me")
+            await app
+            return list(bridge.current_apps)
+
+    assert asyncio.run(run()) == []
+
+
+def test_once_the_exclusive_app_has_stopped_the_robot_does_everything_again():
+    async def run() -> list[str]:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            await bridge.wake_up()
+            app = await playing(bridge, bridge.run_app("follow-me"))
+            app.cancel()  # cancelling the verb that started it stops it
+            with pytest.raises(asyncio.CancelledError):
+                await app
+            await bridge.say("I'm back")
+            await bridge.change_eyes_color("blue")
+            return command_names(fake(bridge))[-2:]
+
+    assert asyncio.run(run()) == ["say", "fade_eyes"]
+
+
+def test_an_exclusive_app_is_refused_while_the_robot_speaks():
+    async def run() -> list[str]:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.speech_duration_s = 5.0
+            speaking = asyncio.create_task(bridge.say("let me tell you"))
+            await wait_until(lambda: "say" in command_names(robot))
+            with pytest.raises(
+                BusyError, match="runs alone, and the robot is speaking"
+            ):
+                await bridge.run_app("follow-me")
+            await bridge.stop_say()
+            await speaking
+            return robot.running_behaviors
+
+    assert asyncio.run(run()) == []
+
+
+def test_an_exclusive_app_is_refused_while_the_robot_changes_posture():
+    async def run() -> None:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.posture_duration_s = 5.0
+            standing = asyncio.create_task(bridge.stand_up())
+            await wait_until(lambda: "go_to_posture" in command_names(robot))
+            with pytest.raises(BusyError, match="the robot is changing posture"):
+                await bridge.run_app("follow-me")
+            standing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await standing
+
+    asyncio.run(run())
+
+
+def test_an_exclusive_app_is_refused_while_a_dance_plays():
+    async def run() -> None:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            await bridge.wake_up()
+            dancing = await playing(bridge, bridge.dance("eagle-dance"))
+            with pytest.raises(BusyError, match="dance 'eagle-dance' is playing"):
+                await bridge.run_app("follow-me")
+            await bridge.stop_dance("eagle-dance")
+            await dancing
+
+    asyncio.run(run())
+
+
+def test_a_behavior_named_makes_only_that_dance_exclusive():
+    config = NaoqiBridgeConfig(exclusive=ExclusiveSettings(behaviors=("eagle-dance",)))
+
+    async def run() -> None:
+        async with NaoqiBridge(config) as bridge:
+            await bridge.wake_up()
+            other = await playing(bridge, bridge.dance("gangnam-style"))
+            await bridge.say("this one lets me talk")
+            await bridge.stop_dance("gangnam-style")
+            await other
+            alone = await playing(bridge, bridge.dance("eagle-dance"))
+            with pytest.raises(BusyError, match="dance 'eagle-dance' is playing"):
+                await bridge.say("not over this one")
+            await bridge.stop_dance("eagle-dance")
+            await alone
+
+    asyncio.run(run())
+
+
+def test_a_package_named_covers_its_behaviors_whatever_verb_runs_them():
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(behaviors=("dialog_move_arms",))
+    )
+
+    async def run() -> None:
+        async with NaoqiBridge(config) as bridge:
+            await bridge.wake_up()
+            raised = await playing(bridge, bridge.body_action("UpLArm"))
+            with pytest.raises(BusyError, match="body action 'UpLArm' is playing"):
+                await bridge.say("hello")
+            await bridge.stop_body_action("UpLArm")
+            await raised
+            # Outside the catalog, by its Naoqi name: alone all the same.
+            raw = await playing(
+                bridge, bridge.run_behavior("dialog_move_arms/animations/UpRArm")
+            )
+            with pytest.raises(
+                BusyError,
+                match="behavior 'dialog_move_arms/animations/UpRArm' is playing",
+            ):
+                await bridge.change_eyes_color("red")
+            await bridge.stop_behavior("dialog_move_arms/animations/UpRArm")
+            await raw
+            # And it starts alone: refused over speech.
+            fake(bridge).speech_duration_s = 5.0
+            speaking = asyncio.create_task(bridge.say("let me finish"))
+            await wait_until(lambda: "say" in command_names(fake(bridge))[-1:])
+            with pytest.raises(
+                BusyError, match="runs alone, and the robot is speaking"
+            ):
+                await bridge.run_behavior("dialog_move_arms/animations/UpLArm")
+            await bridge.stop_say()
+            await speaking
+
+    asyncio.run(run())
+
+
+def test_is_exclusive_says_which_catalog_items_play_alone():
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(
+            kinds=("app",),
+            behaviors=(
+                "eagle-dance",
+                "dialog_move_arms",
+                "animations/Stand/Emotions/Positive/Proud_1",
+                "animations/Stand/Emotions/Positive/Happy_1",
+            ),
+        )
+    )
+
+    async def run() -> dict[str, bool]:
+        async with NaoqiBridge(config) as bridge:
+            return {
+                "app": bridge.is_exclusive("app", "follow-me"),
+                "named dance": bridge.is_exclusive("dance", "eagle-dance"),
+                "other dance": bridge.is_exclusive("dance", "gangnam-style"),
+                "by package": bridge.is_exclusive("body_action", "UpLArm"),
+                # Proud has one animation, named; Happy has three, one named.
+                "every reaction named": bridge.is_exclusive("reaction", "Proud"),
+                "some reactions named": bridge.is_exclusive("reaction", "Happy"),
+                "unknown": bridge.is_exclusive("dance", "macarena"),
+            }
+
+    assert asyncio.run(run()) == {
+        "app": True,
+        "named dance": True,
+        "other dance": False,
+        "by package": True,
+        "every reaction named": True,
+        "some reactions named": False,
+        "unknown": False,
+    }
+
+
+def test_two_exclusive_apps_started_at_once_only_one_plays():
+    async def run() -> tuple[int, list[str]]:
+        async with NaoqiBridge(APPS_ALONE) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.behavior_duration_s = 5.0
+            first = asyncio.create_task(bridge.run_app("follow-me"))
+            second = asyncio.create_task(bridge.run_app("presentation"))
+            await wait_until(lambda: bool(robot.running_behaviors))
+            await asyncio.sleep(0.05)
+            refused = [
+                t
+                for t in (first, second)
+                if t.done() and isinstance(t.exception(), BusyError)
+            ]
+            playing_now = list(bridge.current_apps)
+            for app in playing_now:
+                await bridge.stop_app(app)
+            await asyncio.gather(first, second, return_exceptions=True)
+            return len(refused), playing_now
+
+    refused, playing_now = asyncio.run(run())
+    assert refused == 1
+    assert len(playing_now) == 1
+
+
+def test_an_exclusive_name_not_installed_is_logged_at_start(
+    caplog: pytest.LogCaptureFixture,
+):
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(
+            behaviors=(
+                "follow-me",
+                "dialog_move_arms",
+                "dialog_move_arms/Up",
+                "karaoke",
+            )
+        )
+    )
+
+    async def run() -> None:
+        async with NaoqiBridge(config):
+            pass
+
+    with caplog.at_level("WARNING", logger="naoqi_bridge.bridge"):
+        asyncio.run(run())
+    assert (
+        "exclusive.behaviors: not installed on this robot, ignored: "
+        "dialog_move_arms/Up, karaoke"
+    ) in caplog.text

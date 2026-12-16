@@ -22,6 +22,8 @@ from .config import (
     ConfigError,
     DepthCameraResolution,
     DepthCameraStream,
+    ExclusiveKind,
+    ExclusiveSettings,
     JointsStream,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
@@ -34,6 +36,7 @@ from .config import (
 )
 from .errors import (
     BridgeError,
+    BusyError,
     CommandFailedError,
     MotorsOffError,
     NotPlayingError,
@@ -68,6 +71,7 @@ __all__ = [
     "Backend",
     "BehaviorInfos",
     "BridgeError",
+    "BusyError",
     "Camera",
     "CameraFrame",
     "CameraResolution",
@@ -80,6 +84,8 @@ __all__ = [
     "DepthFrame",
     "EngagementMode",
     "Event",
+    "ExclusiveKind",
+    "ExclusiveSettings",
     "Face",
     "FaceReport",
     "JointsState",

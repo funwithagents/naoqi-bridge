@@ -6,6 +6,7 @@ without importing each other.
 
 __all__ = [
     "BridgeError",
+    "BusyError",
     "CommandFailedError",
     "MotorsOffError",
     "NotPlayingError",
@@ -30,6 +31,12 @@ class NotPlayingError(BridgeError):
 
 class MotorsOffError(BridgeError):
     """A verb that moves the body while the robot's motors are off (call ``wake_up()``)."""
+
+
+class BusyError(BridgeError):
+    """A verb that speaks or moves while an exclusive catalog item plays, or an
+    exclusive item started while something else is in flight (specs/bridge.md
+    "Exclusive behaviors"). Nothing was sent to the robot."""
 
 
 class NotSupportedError(BridgeError):

@@ -80,6 +80,23 @@ The classifier doesn't mutate the parsed behaviors, and tolerates packages or be
 - **A catalog stop verb confirms the stop.** An item is tracked as playing from the moment the bridge hands its behavior to Naoqi, so a stop can land before Naoqi has started it; that first stop finds nothing, and the behavior then plays to its end. So the stop verb sends `stop_behavior`, and if the behavior's run hasn't returned `STOP_RETRY_S` later it sends it again, up to `STOP_ATTEMPTS` stops in all, as a cancelled verb does ("How a spanning verb stops"). It returns once the behavior has stopped, or after the last stop with a warning. A first `stop_behavior` that fails raises `CommandFailedError`; a later one that fails is logged as a warning and ends the wait. Found on Windows, where the thread running the behavior starts later than on Linux or macOS.
 - The stop verbs are meant to be called concurrently with the long-running verb they stop.
 
+### Exclusive behaviors
+
+A behavior may speak by itself, and often listens: an installed app above all. Anything a caller sends on top of it (speech, a posture, another behavior) collides with it on the one body and the one loudspeaker. So the config can name **exclusive** behaviors ([config.md](config.md), "The `exclusive` block"): while one plays, the robot does nothing else, and the caller can only wait for it to end or stop it.
+
+- **Which behaviors are exclusive** is config only, in two ways ([config.md](config.md), "The `exclusive` block"). Nothing is exclusive by default, so the bridge behaves as before until a config asks.
+  - **Whole kinds of the catalog** (`exclusive.kinds`: `app`, `dance`, `reaction`, `body_action`): every item the catalog classifies as such, when a catalog verb plays it.
+  - **Behaviors by the names Naoqi gives them** (`exclusive.behaviors`), the names a robot's owner knows from installing them: a behavior's own name (`package/path`, or the package's name for its root behavior), or a package's name, which covers every behavior in it. Matched on the behavior actually running, whichever verb started it: a catalog verb, or `run_behavior(name)`. Not by catalog id, since which kind the catalog puts a behavior in is the classifier's decision (a behavior tagged `dance` is a dance, not an app), which a user cannot be expected to predict.
+- **`is_exclusive(kind, item_id) -> bool`** says whether a catalog item plays alone, for a caller that shows or explains the catalog: its kind is exclusive, or its behavior is named. A reaction type plays one of several behaviors, picked at random: it plays alone when every one of them is named. `False` for an id the catalog doesn't hold.
+- **While an exclusive item plays, every verb that speaks or moves raises `BusyError`**, naming the item, before anything reaches the robot: `say`, `wake_up`, `rest`, `stand_up`, `sit_down`, `change_eyes_color`, `start_awareness`, `set_breathing_enabled(True, …)`, `run_behavior` and the four catalog verbs. `rest` is refused too: stopping the item is the way to end it.
+- **Allowed while one plays:** every stop verb (`stop_say`, `stop_behavior`, `stop_dance`, `stop_expressive_reaction`, `stop_body_action`, `stop_app`, `stop_awareness`), `set_breathing_enabled(False, …)`, and the verbs that change nothing on the body: `set_tts_language`, `set_face_detection`, `set_people_perception`. Cancelling the verb that started the item stops it, as for any spanning verb.
+- **An exclusive item starts alone.** Its verb (`run_behavior` included, for a behavior `exclusive.behaviors` names) raises `BusyError` when the bridge has something in flight: a `say`, a posture move (`stand_up`, `sit_down`, `rest`), or any behavior (`run_behavior`, a catalog verb). The caller decides what to do: stop what runs, or start the item once it has ended. It does not wait: a queued start would play at a moment the caller no longer chose.
+- **Order of the checks:** `NotRunningError`, then bad input (`ValueError` for an unknown id, `NotSupportedError` for a posture the robot lacks), then `BusyError`, then `MotorsOffError`, since waking the robot would not help.
+- **No race between two calls.** The check is made on the event loop, again right before the item is tracked as playing, with no `await` between the two: two verbs sent in the same instant cannot both pass.
+- **The messages say what to do**: `dance: app 'follow-me' is playing and runs alone; stop it or wait for it to end`, and for an exclusive start: `run_app: app 'follow-me' runs alone, and the robot is speaking; start it once nothing else runs`. A catalog item is named by its kind and id, any other behavior by its Naoqi name (`behavior 'dialog_move_arms/animations/UpLArm'`).
+- **What the bridge doesn't see** is not covered: a behavior another client, Choregraphe or Autonomous Life started, and basic awareness already running, which keeps turning the head during an exclusive item (a mode, not a call: `stop_awareness` first, when that matters).
+- **A name that matches nothing installed** (no behavior, no package of that name) can only be found at `start()`, once the packages are read: it is logged as a warning naming it, and ignored. Not an error: one config serves several robots.
+
 ### Cancellation
 
 Cancelling the task that awaits a verb is the one way to interrupt it, whether the cancel comes from `task.cancel()`, an `asyncio.timeout`, a `TaskGroup` unwinding, or a server dropping a client's request. Every verb honors it. **A cancelled verb guarantees three things:**
@@ -186,6 +203,7 @@ Defined in `errors.py`, so the bridge's modules share them; `bridge.py` doesn't 
 | `NotRunningError(BridgeError)` | A verb, `robot`, `audio_input()` or a camera feed's `frames()` on a bridge that isn't running. |
 | `NotPlayingError(BridgeError)` | A catalog stop verb for an item that isn't playing. |
 | `MotorsOffError(BridgeError)` | A verb that moves the body while the motors are off (see "Action verb contract"). |
+| `BusyError(BridgeError)` | A verb that speaks or moves while an exclusive item plays, or an exclusive item started while something else is in flight (see "Exclusive behaviors"). Nothing was sent. |
 | `NotSupportedError(BridgeError)` | A verb the robot can't do by its make: `sit_down()` on a robot without a Sit posture (a Pepper); `start()` with `streams.depth_camera` enabled on a robot without a depth camera (a NAO). |
 | `CommandFailedError(BridgeError)` | The robot failed a verb: a Naoqi exception (chained), or a posture not reached. |
 | `ViewerError(BridgeError)` | `start()` couldn't launch the viewer: naoqi-viewer's `LaunchError`, chained ([viewer.md](viewer.md), "Errors"). |
@@ -197,10 +215,10 @@ So `except (BridgeError, ValueError)` catches every expected verb failure, and t
 
 `from naoqi_bridge import NaoqiBridge` re-exports what a caller needs:
 - `NaoqiBridge`;
-- the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `DepthCameraStream`, `DepthCameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`);
+- the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `DepthCameraStream`, `DepthCameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `ExclusiveSettings`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`);
 - the stream values (`TouchEvent`, `TouchPart`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `Camera`, `DepthFrame`), the perception reports (`FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport`, `PerceptionSource`) and awareness's modes (`EngagementMode`, `TrackingMode`) and the `Event` / `Observable` types with `CHANGE_HISTORY`;
 - `BehaviorInfos`, `LocalizedString`, `RobotInfo`, `RobotModel`;
-- the errors (`BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.
+- the errors (`BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.
 
 ## Open questions
 

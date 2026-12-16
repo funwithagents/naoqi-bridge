@@ -107,6 +107,16 @@ class BehaviorInfos:
 
 **Stopping.** The stop verbs are meant to be called concurrently with the verb they stop, from another task. `stop_dance(id)` and its siblings raise `NotPlayingError` for an item that isn't playing; they return once the behavior has stopped, re-sending the stop if Naoqi hadn't started the behavior yet when the first one arrived.
 
+### Exclusive items
+
+The config's `exclusive` block names the behaviors that play alone, by kind of the catalog or by their Naoqi names, for a behavior that speaks by itself, such as an app ([configuration.md](configuration.md#exclusive-behaviors-that-play-alone)). Nothing is exclusive by default.
+
+- **While one plays**, every verb that speaks or moves raises `BusyError` naming it, before anything is sent: `dance: app 'follow-me' is playing and runs alone; stop it or wait for it to end`. That includes `rest`: stopping the item is how to end it.
+- **Still allowed**: every stop verb (`stop_app`, `stop_dance`, …, `stop_say`, `stop_behavior`, `stop_awareness`), `set_breathing_enabled(False, …)`, `set_tts_language`, `set_face_detection`, `set_people_perception`. Cancelling the task that started the item stops it too.
+- **It starts alone**: while the bridge has a `say`, a posture move or a behavior in flight, the item's verb raises `BusyError` (`run_app: app 'follow-me' runs alone, and the robot is speaking; start it once nothing else runs`). It never waits for its turn.
+- **`is_exclusive(kind, item_id)`** says whether a catalog item plays alone (`kind` one of `app`, `dance`, `reaction`, `body_action`), for showing the catalog. A reaction type plays alone when every behavior of it is named.
+- **Checks in order**: `NotRunningError`, then bad input (`ValueError`, `NotSupportedError`), then `BusyError`, then `MotorsOffError`.
+
 ## Streams
 
 The robot's data comes back out through six streams, each in the shape its data calls for: an **event** for occurrences where every one matters (touch), an **observable** for a state where only the latest matters (posture, joints, camera and depth frames), a **subscriber ring** for a continuous signal every consumer needs whole (audio). Each has any number of consumers; none is a callback into Naoqi's threads. Touch and posture are always on; joints, audio, the cameras and the depth camera are subscribed on the robot only when the config enables them, and their API raises `BridgeError` otherwise ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)).
@@ -228,6 +238,7 @@ async with NaoqiBridge(config) as bridge:
 | `BridgeError(RuntimeError)` | The base of the bridge's own errors; raised as such for a double `start()` and for a disabled stream's API |
 | `NotRunningError(BridgeError)` | A verb, `robot`, `audio_input()` or `frames()` on a bridge that isn't running |
 | `MotorsOffError(BridgeError)` | A verb that moves the body while the motors are off: call `wake_up()` first |
+| `BusyError(BridgeError)` | A verb that speaks or moves while an exclusive catalog item plays, or an exclusive item started while something else is in flight ([Exclusive items](#exclusive-items)). Nothing was sent |
 | `NotPlayingError(BridgeError)` | A catalog stop verb for an item that isn't playing |
 | `NotSupportedError(BridgeError)` | A verb the robot can't do by its make: `sit_down` on a Pepper, which has no Sit posture. Nothing was sent |
 | `CommandFailedError(BridgeError)` | The robot failed the command: Naoqi's exception, chained as `__cause__`; or a posture not reached |
