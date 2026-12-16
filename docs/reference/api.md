@@ -109,11 +109,12 @@ class BehaviorInfos:
 
 ### Exclusive items
 
-The config's `exclusive` block names catalog items that play alone, for a behavior that speaks by itself, such as an app ([configuration.md](configuration.md#exclusive-catalog-items-that-play-alone)). Nothing is exclusive by default.
+The config's `exclusive` block names the behaviors that play alone, by kind of the catalog or by their Naoqi names, for a behavior that speaks by itself, such as an app ([configuration.md](configuration.md#exclusive-behaviors-that-play-alone)). Nothing is exclusive by default.
 
 - **While one plays**, every verb that speaks or moves raises `BusyError` naming it, before anything is sent: `dance: app 'follow-me' is playing and runs alone; stop it or wait for it to end`. That includes `rest`: stopping the item is how to end it.
 - **Still allowed**: every stop verb (`stop_app`, `stop_dance`, …, `stop_say`, `stop_behavior`, `stop_awareness`), `set_breathing_enabled(False, …)`, `set_tts_language`, `set_face_detection`, `set_people_perception`. Cancelling the task that started the item stops it too.
 - **It starts alone**: while the bridge has a `say`, a posture move or a behavior in flight, the item's verb raises `BusyError` (`run_app: app 'follow-me' runs alone, and the robot is speaking; start it once nothing else runs`). It never waits for its turn.
+- **`plays_alone(kind, item_id)`** says whether a catalog item plays alone (`kind` one of `app`, `dance`, `reaction`, `body_action`), for showing the catalog. A reaction type plays alone when every behavior of it is named.
 - **Checks in order**: `NotRunningError`, then bad input (`ValueError`, `NotSupportedError`), then `BusyError`, then `MotorsOffError`.
 
 ## Streams

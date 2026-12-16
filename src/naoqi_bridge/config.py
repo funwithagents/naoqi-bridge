@@ -464,14 +464,13 @@ def _as_kinds(value: Any, key: str) -> tuple[ExclusiveKind, ...]:
 
 @dataclass(frozen=True)
 class ExclusiveSettings(JsonConfig):
-    """Which catalog items play alone (specs/config.md "The `exclusive` block"): whole
-    kinds, and single ids of each kind on top. Empty by default: nothing is exclusive."""
+    """What plays alone (specs/config.md "The `exclusive` block"): whole kinds of the
+    catalog, and behaviors by the names Naoqi gives them, a behavior's own name
+    (``package/path``, or a package's root behavior) or a package's, which covers every
+    behavior in it. Empty by default: nothing is exclusive."""
 
     kinds: tuple[ExclusiveKind, ...] = ()
-    apps: tuple[str, ...] = ()
-    dances: tuple[str, ...] = ()
-    reactions: tuple[str, ...] = ()
-    body_actions: tuple[str, ...] = ()
+    behaviors: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for i, kind in enumerate(self.kinds):
@@ -480,32 +479,23 @@ class ExclusiveSettings(JsonConfig):
                 f"kinds[{i}]",
                 f"must be one of {', '.join(map(repr, EXCLUSIVE_KINDS))}, got {kind!r}",
             )
+        for i, name in enumerate(self.behaviors):
+            _require(bool(name.strip("/")), f"behaviors[{i}]", "must not be empty")
 
-    def ids(self, kind: ExclusiveKind) -> tuple[str, ...]:
-        """The single ids named for ``kind``."""
-        return {
-            "app": self.apps,
-            "dance": self.dances,
-            "reaction": self.reactions,
-            "body_action": self.body_actions,
-        }[kind]
+    def names(self, behavior_name: str) -> bool:
+        """Whether ``behaviors`` names the behavior ``behavior_name``: by itself, or by
+        its package (the part before the first ``/``)."""
+        package = behavior_name.split("/", 1)[0]
+        return behavior_name in self.behaviors or package in self.behaviors
 
-    def covers(self, kind: ExclusiveKind, item_id: str) -> bool:
-        """Whether the catalog item ``item_id`` of ``kind`` plays alone."""
-        return kind in self.kinds or item_id in self.ids(kind)
+    def covers(self, kind: ExclusiveKind | None, behavior_name: str) -> bool:
+        """Whether the behavior ``behavior_name``, run as a catalog item of ``kind`` (or
+        outside the catalog: ``None``), plays alone."""
+        return (kind is not None and kind in self.kinds) or self.names(behavior_name)
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
-        return parse_block(
-            cls,
-            data,
-            path,
-            kinds=_as_kinds,
-            apps=_as_str_tuple,
-            dances=_as_str_tuple,
-            reactions=_as_str_tuple,
-            body_actions=_as_str_tuple,
-        )
+        return parse_block(cls, data, path, kinds=_as_kinds, behaviors=_as_str_tuple)
 
 
 @dataclass(frozen=True)

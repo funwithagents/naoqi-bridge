@@ -622,8 +622,9 @@ class NaoqiBridge:
                     await feed.start(robot, settings)
             if streams.depth_camera.enabled:
                 await self._start_depth_camera(robot)
-            self._catalog = build_catalog(await asyncio.to_thread(robot.list_packages))
-            self._warn_unknown_exclusive_ids()
+            packages = await asyncio.to_thread(robot.list_packages)
+            self._catalog = build_catalog(packages)
+            self._warn_unknown_exclusive_names(packages)
             url = viewer_target(self._config, sim)
             if url is not None:
                 self._viewer = await open_viewer(self._config.viewer, url)
@@ -1020,33 +1021,53 @@ class NaoqiBridge:
                 STOP_ATTEMPTS,
             )
 
-    def _warn_unknown_exclusive_ids(self) -> None:
-        """Log the ``exclusive`` ids this robot's catalog doesn't hold: one config
-        serves several robots, so they are ignored, not refused."""
-        exclusive = self._config.exclusive
-        catalog = self._catalog
-        for key, known in (
-            ("apps", catalog.apps),
-            ("dances", catalog.dances),
-            ("reactions", catalog.reactions),
-            ("body_actions", catalog.body_actions),
-        ):
-            unknown = [item for item in getattr(exclusive, key) if item not in known]
-            if unknown:
-                logger.warning(
-                    "exclusive.%s: not in this robot's catalog, ignored: %s",
-                    key,
-                    ", ".join(unknown),
-                )
+    def _warn_unknown_exclusive_names(self, packages: list[dict[str, Any]]) -> None:
+        """Log the ``exclusive.behaviors`` names that match no behavior and no package
+        installed: one config serves several robots, so they are ignored, not refused."""
+        installed: set[str] = set()
+        for behavior in _parse_behaviors(packages):
+            installed.add(behavior.behavior_name)
+            installed.add(behavior.package_uuid)
+        unknown = [n for n in self._config.exclusive.behaviors if n not in installed]
+        if unknown:
+            logger.warning(
+                "exclusive.behaviors: not installed on this robot, ignored: %s",
+                ", ".join(unknown),
+            )
 
-    def _is_exclusive(self, kind: str, item_id: str) -> bool:
-        return self._config.exclusive.covers(_EXCLUSIVE_KIND[kind], item_id)
+    def plays_alone(self, kind: ExclusiveKind, item_id: str) -> bool:
+        """Whether the catalog item ``item_id`` of ``kind`` plays alone (specs/bridge.md
+        "Exclusive behaviors"): its kind is exclusive, or its behavior is named. A
+        reaction type plays one of several behaviors, picked at random: it plays alone
+        when every one of them is named. ``False`` for an id the catalog doesn't hold."""
+        exclusive = self._config.exclusive
+        if kind in exclusive.kinds:
+            return True
+        catalog = self._catalog
+        if kind == "reaction":
+            behaviors = catalog.reactions.get(item_id) or []
+            return bool(behaviors) and all(
+                exclusive.names(b.behavior_name) for b in behaviors
+            )
+        entries: Mapping[str, BehaviorInfos] = {
+            "app": catalog.apps,
+            "dance": catalog.dances,
+            "body_action": catalog.body_actions,
+        }[kind]
+        entry = entries.get(item_id)
+        return entry is not None and exclusive.names(entry.behavior_name)
 
     def _exclusive_playing(self) -> str | None:
-        """The exclusive item playing, as a message names it; ``None`` when none is."""
-        for kind, item_id in self._running:
-            if self._is_exclusive(kind, item_id):
+        """The exclusive behavior playing, as a message names it; ``None`` when none
+        is. A catalog item is named by its kind and id, any other behavior by its name."""
+        exclusive = self._config.exclusive
+        for (kind, item_id), behavior in self._running.items():
+            if exclusive.covers(_EXCLUSIVE_KIND[kind], behavior):
                 return f"{_KIND_WORD[kind]} '{item_id}'"
+        catalog_runs = set(self._running.values())
+        for behavior in self._running_behaviors:
+            if behavior not in catalog_runs and exclusive.covers(None, behavior):
+                return f"behavior '{behavior}'"
         return None
 
     def _in_flight(self) -> str | None:
@@ -1072,16 +1093,24 @@ class NaoqiBridge:
                 "stop it or wait for it to end"
             )
 
-    def _require_alone(self, verb: str, kind: str, item_id: str) -> None:
-        """``BusyError`` when the exclusive item ``(kind, item_id)`` would start over
-        something in flight."""
-        if not self._is_exclusive(kind, item_id):
+    def _require_alone(
+        self, verb: str, kind: str | None, item_id: str, behavior_name: str
+    ) -> None:
+        """``BusyError`` when the behavior ``behavior_name``, run as the catalog item
+        ``(kind, item_id)`` or outside the catalog (``kind`` ``None``), plays alone and
+        would start over something in flight."""
+        exclusive_kind = _EXCLUSIVE_KIND[kind] if kind is not None else None
+        if not self._config.exclusive.covers(exclusive_kind, behavior_name):
             return
         busy = self._in_flight()
         if busy is not None:
+            what = (
+                f"{_KIND_WORD[kind]} '{item_id}'"
+                if kind is not None
+                else f"behavior '{behavior_name}'"
+            )
             raise BusyError(
-                f"{verb}: {_KIND_WORD[kind]} '{item_id}' runs alone, and {busy}; "
-                "start it once nothing else runs"
+                f"{verb}: {what} runs alone, and {busy}; start it once nothing else runs"
             )
 
     async def _require_awake(self, verb: str) -> None:
@@ -1260,8 +1289,11 @@ class NaoqiBridge:
         """Run an installed behavior (motors on); returns when it ends. Cancelling it
         stops the behavior."""
         self._require_free("run_behavior")
+        self._require_alone("run_behavior", None, behavior_name, behavior_name)
         await self._require_awake("run_behavior")
-        self._require_free("run_behavior")  # again, right before it is tracked
+        # Again, right before it is tracked: something may have started meanwhile.
+        self._require_free("run_behavior")
+        self._require_alone("run_behavior", None, behavior_name, behavior_name)
         await self._run_behavior(behavior_name)
 
     async def _run_behavior(self, behavior_name: str) -> None:
@@ -1315,10 +1347,10 @@ class NaoqiBridge:
         right before it is tracked, with no await between (specs/bridge.md
         "Exclusive behaviors")."""
         self._require_free(verb)
-        self._require_alone(verb, kind, item_id)
+        self._require_alone(verb, kind, item_id, behavior_name)
         await self._require_awake(verb)
         self._require_free(verb)
-        self._require_alone(verb, kind, item_id)
+        self._require_alone(verb, kind, item_id, behavior_name)
         key = (kind, item_id)
         self._running[key] = behavior_name
         try:

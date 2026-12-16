@@ -489,25 +489,31 @@ def test_nothing_is_exclusive_by_default():
     exclusive = NaoqiBridgeConfig().exclusive
     assert exclusive == ExclusiveSettings()
     assert not exclusive.covers("app", "follow-me")
-    assert not exclusive.covers("dance", "eagle-dance")
+    assert not exclusive.covers(None, "eagle-dance")
 
 
-def test_the_exclusive_block_names_whole_kinds_and_single_ids():
+def test_the_exclusive_block_names_whole_kinds_and_behaviors_by_naoqi_name():
     config = NaoqiBridgeConfig.from_dict(
         {
             "exclusive": {
                 "kinds": ["app"],
-                "dances": ["eagle-dance"],
-                "reactions": ["Laugh"],
+                "behaviors": [
+                    "eagle-dance",
+                    "dialog_move_arms",
+                    "animations/Stand/Laugh_1",
+                ],
             }
         }
     )
     exclusive = config.exclusive
     assert exclusive.covers("app", "follow-me")  # the whole kind
-    assert exclusive.covers("dance", "eagle-dance")  # one id of a kind not named whole
+    assert exclusive.covers("dance", "eagle-dance")  # a behavior by its name
     assert not exclusive.covers("dance", "gangnam-style")
-    assert exclusive.covers("reaction", "Laugh")
-    assert not exclusive.covers("body_action", "eagle-dance")  # ids are per kind
+    # A package covers every behavior in it, run as a catalog item or not.
+    assert exclusive.covers("body_action", "dialog_move_arms/animations/UpLArm")
+    assert exclusive.covers(None, "dialog_move_arms/animations/UpLArm")
+    assert exclusive.covers(None, "animations/Stand/Laugh_1")
+    assert not exclusive.covers(None, "animations/Stand/Happy_1")  # not its package
 
 
 @pytest.mark.parametrize(
@@ -522,14 +528,18 @@ def test_the_exclusive_block_names_whole_kinds_and_single_ids():
         ),
         ({"exclusive": {"kinds": "app"}}, "exclusive.kinds must be a list"),
         (
-            {"exclusive": {"dances": "eagle-dance"}},
-            "exclusive.dances must be a list of strings",
+            {"exclusive": {"behaviors": "eagle-dance"}},
+            "exclusive.behaviors must be a list of strings",
         ),
         (
-            {"exclusive": {"apps": ["follow-me", 3]}},
-            "exclusive.apps[1] must be a string",
+            {"exclusive": {"behaviors": ["eagle-dance", 3]}},
+            "exclusive.behaviors[1] must be a string",
         ),
-        ({"exclusive": {"names": []}}, "unknown key 'exclusive.names'"),
+        (
+            {"exclusive": {"behaviors": [""]}},
+            "exclusive.behaviors[0] must not be empty",
+        ),
+        ({"exclusive": {"dances": []}}, "unknown key 'exclusive.dances'"),
     ],
 )
 def test_a_malformed_exclusive_block_names_its_key(

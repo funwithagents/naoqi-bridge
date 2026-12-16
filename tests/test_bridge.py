@@ -1539,8 +1539,8 @@ def test_an_exclusive_app_is_refused_while_a_dance_plays():
     asyncio.run(run())
 
 
-def test_a_single_id_makes_only_that_dance_exclusive():
-    config = NaoqiBridgeConfig(exclusive=ExclusiveSettings(dances=("eagle-dance",)))
+def test_a_behavior_named_makes_only_that_dance_exclusive():
+    config = NaoqiBridgeConfig(exclusive=ExclusiveSettings(behaviors=("eagle-dance",)))
 
     async def run() -> None:
         async with NaoqiBridge(config) as bridge:
@@ -1556,6 +1556,81 @@ def test_a_single_id_makes_only_that_dance_exclusive():
             await alone
 
     asyncio.run(run())
+
+
+def test_a_package_named_covers_its_behaviors_whatever_verb_runs_them():
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(behaviors=("dialog_move_arms",))
+    )
+
+    async def run() -> None:
+        async with NaoqiBridge(config) as bridge:
+            await bridge.wake_up()
+            raised = await playing(bridge, bridge.body_action("UpLArm"))
+            with pytest.raises(BusyError, match="body action 'UpLArm' is playing"):
+                await bridge.say("hello")
+            await bridge.stop_body_action("UpLArm")
+            await raised
+            # Outside the catalog, by its Naoqi name: alone all the same.
+            raw = await playing(
+                bridge, bridge.run_behavior("dialog_move_arms/animations/UpRArm")
+            )
+            with pytest.raises(
+                BusyError,
+                match="behavior 'dialog_move_arms/animations/UpRArm' is playing",
+            ):
+                await bridge.change_eyes_color("red")
+            await bridge.stop_behavior("dialog_move_arms/animations/UpRArm")
+            await raw
+            # And it starts alone: refused over speech.
+            fake(bridge).speech_duration_s = 5.0
+            speaking = asyncio.create_task(bridge.say("let me finish"))
+            await wait_until(lambda: "say" in command_names(fake(bridge))[-1:])
+            with pytest.raises(
+                BusyError, match="runs alone, and the robot is speaking"
+            ):
+                await bridge.run_behavior("dialog_move_arms/animations/UpLArm")
+            await bridge.stop_say()
+            await speaking
+
+    asyncio.run(run())
+
+
+def test_plays_alone_says_which_catalog_items_play_alone():
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(
+            kinds=("app",),
+            behaviors=(
+                "eagle-dance",
+                "dialog_move_arms",
+                "animations/Stand/Emotions/Positive/Proud_1",
+                "animations/Stand/Emotions/Positive/Happy_1",
+            ),
+        )
+    )
+
+    async def run() -> dict[str, bool]:
+        async with NaoqiBridge(config) as bridge:
+            return {
+                "app": bridge.plays_alone("app", "follow-me"),
+                "named dance": bridge.plays_alone("dance", "eagle-dance"),
+                "other dance": bridge.plays_alone("dance", "gangnam-style"),
+                "by package": bridge.plays_alone("body_action", "UpLArm"),
+                # Proud has one animation, named; Happy has three, one named.
+                "every reaction named": bridge.plays_alone("reaction", "Proud"),
+                "some reactions named": bridge.plays_alone("reaction", "Happy"),
+                "unknown": bridge.plays_alone("dance", "macarena"),
+            }
+
+    assert asyncio.run(run()) == {
+        "app": True,
+        "named dance": True,
+        "other dance": False,
+        "by package": True,
+        "every reaction named": True,
+        "some reactions named": False,
+        "unknown": False,
+    }
 
 
 def test_two_exclusive_apps_started_at_once_only_one_plays():
@@ -1584,11 +1659,18 @@ def test_two_exclusive_apps_started_at_once_only_one_plays():
     assert len(playing_now) == 1
 
 
-def test_an_exclusive_id_the_catalog_lacks_is_logged_at_start(
+def test_an_exclusive_name_not_installed_is_logged_at_start(
     caplog: pytest.LogCaptureFixture,
 ):
     config = NaoqiBridgeConfig(
-        exclusive=ExclusiveSettings(apps=("follow-me", "karaoke"))
+        exclusive=ExclusiveSettings(
+            behaviors=(
+                "follow-me",
+                "dialog_move_arms",
+                "dialog_move_arms/Up",
+                "karaoke",
+            )
+        )
     )
 
     async def run() -> None:
@@ -1598,5 +1680,6 @@ def test_an_exclusive_id_the_catalog_lacks_is_logged_at_start(
     with caplog.at_level("WARNING", logger="naoqi_bridge.bridge"):
         asyncio.run(run())
     assert (
-        "exclusive.apps: not in this robot's catalog, ignored: karaoke" in caplog.text
-    )
+        "exclusive.behaviors: not installed on this robot, ignored: "
+        "dialog_move_arms/Up, karaoke"
+    ) in caplog.text
