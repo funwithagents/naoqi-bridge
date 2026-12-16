@@ -4,9 +4,13 @@ code:
   - src/naoqi_bridge/bridge.py
   - src/naoqi_bridge/naoqi_mcp_server.py
   - src/naoqi_bridge/naoqi_websocket_server.py
-  - examples/configs/mcp-real.json
-  - examples/configs/panel.json
-  - examples/configs/websocket-real.json
+  - examples/configs/fake.json
+  - examples/configs/real.json
+  - examples/configs/sim-nao.json
+  - examples/configs/sim-pepper.json
+  - examples/configs/full.json
+  - examples/server_configs/mcp-sim.json
+  - examples/server_configs/websocket-sim.json
 tests:
   - tests/test_config.py
   - tests/test_bridge.py
@@ -211,13 +215,17 @@ Each server has its own config object, wrapping a `NaoqiBridgeConfig` under `bri
 
 ### Example files
 
-`examples/configs/` holds ready-to-use files kept in sync with this spec:
-- `mcp-fake.json` and `mcp-real.json`
-- `websocket-fake.json` and `websocket-real.json` (every stream on, the top camera at `qvga` 10 fps; the bottom camera present and off)
-- `mcp-sim.json` and `websocket-sim.json` ([sim.md](sim.md), "Example files")
-- `mcp-real.json` and `websocket-real.json` carry a disabled `viewer` block with the ghost on ([viewer.md](viewer.md), "Example files")
+The bridge is the focus, so the examples are bridge configs, one per way of running it, and the servers get only what shows the wrapping.
 
-The MCP server page ([docs/servers/mcp-server.md](../docs/servers/mcp-server.md)) points its client setups' `--config` at them.
+`examples/configs/` holds a **profile** per setup, each a bare `NaoqiBridgeConfig` document, kept in sync with this spec:
+- `fake.json`: the fake.
+- `real.json`: a Nao or a Pepper on the network, `robot.ip` to edit, a disabled `viewer` block with the ghost on ([viewer.md](viewer.md), "Example files"). The robot's model is read at connect, so one file serves both.
+- `sim-nao.json` and `sim-pepper.json`: the sim on 2.1 and on 2.5 ([sim.md](sim.md), "Example files").
+- `full.json`: every field of the config, on the fake, with a `sim` block and a disabled `viewer` block; the control panel's default ([control_panel.md](control_panel.md)). A test fails when a field of the config is missing from it, so it stays the place to look a field up.
+
+Every profile but `full.json` streams the joints (0.2 s), the front microphone and the top camera (`qvga`, 10 fps; the bottom camera present and off), with faces and people perception on.
+
+`examples/server_configs/` holds two server configs on the simulated Nao: `mcp-sim.json` (no stream) and `websocket-sim.json` (the streams above). Another robot is a profile pasted as the `bridge` block; the server pages ([docs/servers/](../docs/servers/mcp-server.md)) show the real robot's.
 
 ## Open questions
 

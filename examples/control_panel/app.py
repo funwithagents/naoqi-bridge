@@ -49,11 +49,11 @@ from naoqi_bridge.robot import CAMERAS
 
 log = logging.getLogger(__name__)
 
-# The app's default config, which app-setup writes into an empty folder: the fake with
-# every stream the panel shows, perception on, and a sim block one word away
+# The app's default config, which app-setup writes into an empty folder: full.json, the
+# fake with every field, the streams the panel shows, perception on, a sim block one word away
 # (`backend: "sim"`). The app is bare: its folder's config.json, a --config file and this
 # default are the bridge's config document itself, with no section around it.
-DEFAULT_CONFIG_FILE = Path(__file__).parents[1] / "configs" / "panel.json"
+DEFAULT_CONFIG_FILE = Path(__file__).parents[1] / "configs" / "full.json"
 DEFAULT_CONFIG = json.loads(DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
 
 APP = App(

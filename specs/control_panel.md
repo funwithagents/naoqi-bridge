@@ -7,7 +7,7 @@ code:
   - examples/control_panel/app.py
   - examples/config_app/__init__.py
   - examples/config_app/__main__.py
-  - examples/configs/panel.json
+  - examples/configs/full.json
 tests:
   - tests/test_control_panel.py
 ---
@@ -39,7 +39,7 @@ examples/config_app/
   __init__.py      # open_model(argv), main(argv): one config file in the Setup tab, no session
   __main__.py      # `python -m examples.config_app`
 examples/configs/
-  panel.json       # the panel's default config: a bare bridge config
+  full.json        # the panel's default config: every field of the bridge config
 ```
 
 - **Layers, the lower ones without gradio.** `controller.py` imports the bridge, NumPy and the standard library only, so `tests/` exercise it on the `fake` backend without Gradio. `session.py` adds app-setup's model and still no Gradio. `app.py` is the Gradio wiring: it maps components to controller calls and adds nothing the controller cannot do.
@@ -52,14 +52,14 @@ examples/configs/
   ```
 
   `--folder` and `--config` are app-setup's `add_config_arguments` (one or the other), opened by its `open_source`. `--host` / `--port` place the web server (default `127.0.0.1:7860`).
-- **The app is bare: its config is the bridge's document.** `App(..., bare=True)`: the folder's `config.json`, a `--config` file, the config app's file and the default config each hold the bridge's config document itself, the object `NaoqiBridgeConfig.from_dict` reads, with no section around it. A server config (`{"bridge": …, "server": …}`, the other files of `examples/configs/`) is not one: its `bridge` block is.
-- **From its folder** (the default). The folder (app-setup's default, `~/.config/naoqi-bridge-control-panel`) holds the saved config (`config.json`), the `.env` and the launch choice (`launch.json`). An empty folder starts from the **default config**, [examples/configs/panel.json](../examples/configs/panel.json), which app-setup writes there at first launch:
+- **The app is bare: its config is the bridge's document.** `App(..., bare=True)`: the folder's `config.json`, a `--config` file, the config app's file and the default config each hold the bridge's config document itself, the object `NaoqiBridgeConfig.from_dict` reads, with no section around it. Every profile of `examples/configs/` is one, and runs as it is with `--config` ([config.md](config.md), "Example files"). A server config (`{"bridge": …, "server": …}`, `examples/server_configs/`) is not one: its `bridge` block is.
+- **From its folder** (the default). The folder (app-setup's default, `~/.config/naoqi-bridge-control-panel`) holds the saved config (`config.json`), the `.env` and the launch choice (`launch.json`). An empty folder starts from the **default config**, [examples/configs/full.json](../examples/configs/full.json), every field of the bridge config, which app-setup writes there at first launch:
   - `backend: "fake"`, so a first launch runs on any machine with nothing to install, and every control answers.
-  - Every stream the panel shows: joints every 0.2 s, audio, the top camera at QVGA 10 fps. The bottom camera is present but off, and the depth camera is absent (a NAO has none).
+  - Every stream the panel shows: joints every 0.2 s, audio, the top camera at QVGA 10 fps. The bottom camera is present but off, and so is the depth camera (a NAO has none).
   - Face detection and people perception on, awareness off (it moves the robot).
-  - A `sim` block for NAOqi 2.1 with naoqi-sim's window and the top camera rendered, and an empty `robot.ip`. Changing `backend` to `sim` runs the simulator. Changing it to `real` asks for the address, and `check_config` says so (`robot.ip is required for the real backend`).
+  - A `sim` block for NAOqi 2.1 with naoqi-sim's window and the top camera rendered, a disabled `viewer` block, nothing exclusive, and an empty `robot.ip`. Changing `backend` to `sim` runs the simulator. Changing it to `real` asks for the address, and `check_config` says so (`robot.ip is required for the real backend`).
 - **From a config file** (`--config FILE`). The file runs as it is: it is read, never written. The Setup tab shows it read-only (Check, Install, Prepare and Test still work, with no Save), and the file's directory is where its `.env` is. The session starts at launch unless `--no-start`, since naming a file to run is asking for it to run. A missing or unreadable file stops the launch with the reason (`parser.error`). The folder is not touched.
-- **A config app** (`examples/config_app/`). `python -m examples.config_app FILE` serves app-setup's `config_page` over the file: the panel's `APP`, `add_config_app_arguments`, `open_config_app`, and the Setup tab with Save writing the bare document back to the file, with no session. The file must exist (copy [examples/configs/panel.json](../examples/configs/panel.json)); a missing one is refused with the reason. `--port` defaults to Gradio's (the first free port from 7860), so it can run next to the panel.
+- **A config app** (`examples/config_app/`). `python -m examples.config_app FILE` serves app-setup's `config_page` over the file: the panel's `APP`, `add_config_app_arguments`, `open_config_app`, and the Setup tab with Save writing the bare document back to the file, with no session. The file must exist (copy a profile of [examples/configs/](../examples/configs/)); a missing one is refused with the reason. `--port` defaults to Gradio's (the first free port from 7860), so it can run next to the panel.
 - **The session starts at launch** (`App(autostart=True)`). From its folder, the folder's launch choice (the Setup tab's "Start the session when the app launches") decides, and `--start` / `--no-start` override it for one launch. From a file, it starts unless `--no-start`. `open_panel(argv)` does everything short of the web server: the options parsed, the source opened, the model built, the session started. Tests drive it with the fake. A saved config with blockers (its problems, a required item missing) starts nothing: the blockers are logged and shown on the Robot tab, which starts once they are fixed. Ctrl+C stops the server, then the session (which releases a sim the bridge started).
 - **No Secrets tab.** The bridge's config names no key (no `x-secret-env` field), so the tab would always be empty. The `.env` is still loaded (`--env`), for a later block that names one.
 - **Dependencies: the `demo` group.** `demo = ["gradio>=6,<7", "app-setup[ui]"]`, with app-setup pinned to a commit of `https://github.com/funwithagents/app-setup` in `[tool.uv.sources]`, as naoqi-sim is ([project.md](project.md)). The `sim` and `viewer` extras the panel can run are already in the `dev` group. `demo` is its own group so it can be left out (`uv sync --no-group demo`). It is in `[tool.uv] default-groups` next to `dev`, so a normal sync and every CI job have it: `ruff` and `pyright` cover `examples/` (pyright's `include`), and the fast tier runs the panel's tests and the setup contract's conformance check.
@@ -125,7 +125,7 @@ examples/configs/
 
 ### The UI
 
-`APP` declares the app to app-setup: `App(name="naoqi-bridge-control-panel", title="Naoqi control panel", host="naoqi-bridge", sections=(Section("naoqi", naoqi_bridge.setup, title="Naoqi robot"),), default_config=DEFAULT_CONFIG, autostart=True, bare=True)`, where `DEFAULT_CONFIG` is the document in `examples/configs/panel.json`. The host is the bridge itself, so "Install missing extras" installs its own extras (`sim`, `viewer`) from its lock. `build_page(model, session)` returns a `gr.Blocks` with two tabs: **Robot** first, then app-setup's **Setup** panel (`setup_panel(model)`). It opens on **Robot** when the session started at launch (`build_page(..., started_at_launch=True)`), with its blockers shown there if it could not start; otherwise it opens on **Setup**.
+`APP` declares the app to app-setup: `App(name="naoqi-bridge-control-panel", title="Naoqi control panel", host="naoqi-bridge", sections=(Section("naoqi", naoqi_bridge.setup, title="Naoqi robot"),), default_config=DEFAULT_CONFIG, autostart=True, bare=True)`, where `DEFAULT_CONFIG` is the document in `examples/configs/full.json`. The host is the bridge itself, so "Install missing extras" installs its own extras (`sim`, `viewer`) from its lock. `build_page(model, session)` returns a `gr.Blocks` with two tabs: **Robot** first, then app-setup's **Setup** panel (`setup_panel(model)`). It opens on **Robot** when the session started at launch (`build_page(..., started_at_launch=True)`), with its blockers shown there if it could not start; otherwise it opens on **Setup**.
 
 The Robot tab reads top to bottom:
 

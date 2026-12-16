@@ -128,7 +128,7 @@ The bridge's config has no field whose choices come from the machine, so `option
 
 ### The conformance check
 
-`tests/test_setup.py` runs app-setup's `check_contract(setup, examples)` over every config document the repo ships: the `bridge` block of each server config in `examples/configs/`, and each bare bridge config there (the control panel's). It checks the shape of every answer, the defaults and the schema against `check_config`. app-setup is in the `demo` dependency group ([control_panel.md](control_panel.md)), so the fast tier has it.
+`tests/test_setup.py` runs app-setup's `check_contract(setup, examples)` over every config document the repo ships: each profile in `examples/configs/`, and the `bridge` block of each server config in `examples/server_configs/`. It checks the shape of every answer, the defaults and the schema against `check_config`. app-setup is in the `demo` dependency group ([control_panel.md](control_panel.md)), so the fast tier has it.
 
 ## Open questions
 

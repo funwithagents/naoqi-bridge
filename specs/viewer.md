@@ -7,8 +7,8 @@ code:
   - src/naoqi_bridge/naoqi_mcp_server.py
   - src/naoqi_bridge/naoqi_websocket_server.py
   - pyproject.toml
-  - examples/configs/mcp-real.json
-  - examples/configs/websocket-real.json
+  - examples/configs/real.json
+  - examples/configs/full.json
 tests:
   - tests/test_viewer.py
   - tests/test_config.py
@@ -122,7 +122,7 @@ The bridge holds the `NaoqiViewer` for the session and exposes nothing of it: th
 
 ### Example files
 
-`mcp-real.json` and `websocket-real.json` gain `"viewer": { "enabled": false, "config": { "ghost": true } }`: the window is one switch away, and a server started from Claude Desktop doesn't open one unasked.
+`examples/configs/real.json` and `full.json` carry `"viewer": { "enabled": false, "config": { "ghost": true } }`: the window is one switch away, and a bridge doesn't open one unasked.
 
 ## Open questions
 

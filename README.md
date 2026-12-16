@@ -123,7 +123,7 @@ uv run naoqi-mcp-server --config my-robot.json
 uv run naoqi-websocket-server --config my-robot.json   # listens on port 8002
 ```
 
-Ready-made config files for both, on the fake, a simulator and a robot, are in [examples/configs/](examples/configs/).
+A bridge config per setup, the fake, a robot, a simulated Nao and a simulated Pepper, is in [examples/configs/](examples/configs/); a server config wraps one in its `bridge` block, as the two in [examples/server_configs/](examples/server_configs/) do.
 
 ## Install
 

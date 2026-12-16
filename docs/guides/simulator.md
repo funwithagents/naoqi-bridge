@@ -61,7 +61,7 @@ uv run naoqi-sim logs --follow
 uv run naoqi-sim cleanup                                       # after a run that died without stopping
 ```
 
-The servers take the same `sim` block: `examples/configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with its window and its top camera rendered (naoqi-sim's defaults are headless, with no camera source), `spawn: "auto"`.
+[examples/configs/](../../examples/configs/) has the block ready: `sim-nao.json` (2.1) and `sim-pepper.json` (2.5). The servers take the same `sim` block: `examples/server_configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with its window and its top camera rendered (naoqi-sim's defaults are headless, with no camera source), `spawn: "auto"`.
 
 ## What a sim offers
 

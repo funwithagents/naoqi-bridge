@@ -86,6 +86,7 @@ PAGES = [
     ROOT / "README.md",
     ROOT / "CONTRIBUTING.md",
     ROOT / "examples" / "configs" / "README.md",
+    ROOT / "examples" / "server_configs" / "README.md",
     *sorted((ROOT / "docs").rglob("*.md")),
 ]
 

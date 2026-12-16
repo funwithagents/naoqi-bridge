@@ -572,14 +572,14 @@ def test_a_bring_up_that_fails_is_a_reason_and_leaves_nothing_running(
     assert session.controller is None and session.status == "stopped"
 
 
-def test_the_default_config_is_the_panel_file_valid_and_started_at_launch(
+def test_the_default_config_is_the_full_profile_valid_and_started_at_launch(
     tmp_path: Path,
 ) -> None:
     model = _model(
         tmp_path, saved=None
     )  # an empty folder: app-setup writes the default
 
-    assert DEFAULT_CONFIG_FILE.name == "panel.json"
+    assert DEFAULT_CONFIG_FILE == EXAMPLES / "full.json"
     panel = json.loads(DEFAULT_CONFIG_FILE.read_text("utf-8"))
     assert APP.bare and APP.default_config == DEFAULT_CONFIG == panel
     assert json.loads((tmp_path / "config.json").read_text("utf-8")) == panel
@@ -643,8 +643,9 @@ def test_a_missing_config_file_stops_the_launch_with_the_reason(
     assert "nowhere.json" in capsys.readouterr().err
 
 
-def test_the_panels_config_file_is_one_the_panel_can_run() -> None:
-    source = ConfigFile(EXAMPLES / "panel.json")
+@pytest.mark.parametrize("profile", sorted(p.name for p in EXAMPLES.glob("*.json")))
+def test_every_profile_is_one_the_panel_can_run(profile: str) -> None:
+    source = ConfigFile(EXAMPLES / profile)
     model = AppModel(APP, source, SecretStore(source.env_path, {}))
     assert model.check_config(model.saved_config()) == []
 

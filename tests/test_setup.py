@@ -22,14 +22,14 @@ from app_setup.contract import check_contract, parse_description
 from naoqi_bridge import BridgeError, setup
 from naoqi_bridge.fake_robot import FakeNaoqiRobot
 
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "configs"
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
 def _shipped_configs() -> list[dict[str, Any]]:
-    """Every bridge config document in examples/configs/: a server config's `bridge`
-    block, or a bare one (the control panel's)."""
+    """Every bridge config document the repo ships: each profile of examples/configs/,
+    and the `bridge` block of each server config in examples/server_configs/."""
     documents = []
-    for path in sorted(EXAMPLES.glob("*.json")):
+    for path in sorted(EXAMPLES.glob("*configs/*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         documents.append(data.get("bridge", data))
     return documents

@@ -6,6 +6,8 @@ code:
   - src/naoqi_bridge/robot.py
   - src/naoqi_bridge/sim_robot.py
   - src/naoqi_bridge/qi_transport.py
+  - examples/configs/sim-nao.json
+  - examples/configs/sim-pepper.json
 tests:
   - tests/test_sim.py
   - tests/test_sim_robot.py
@@ -132,7 +134,7 @@ The sim is a desktop NAOqi with naoqi-sim's replacements; from the bridge's side
 
 ### Example files
 
-`examples/configs/mcp-sim.json` and `websocket-sim.json`: the `sim` backend on 2.1 with the sim window and its top camera rendered (naoqi-sim's defaults otherwise: speech on the loudspeaker), `spawn: "auto"`, so a user who already runs `naoqi-sim run` gets it borrowed.
+`examples/configs/sim-nao.json` (2.1, a Nao) and `sim-pepper.json` (2.5, a Pepper), and the server configs `examples/server_configs/mcp-sim.json` and `websocket-sim.json` (2.1): the `sim` backend with the sim window and its top camera rendered (naoqi-sim's defaults otherwise: speech on the loudspeaker), `spawn: "auto"`, so a user who already runs `naoqi-sim run` gets it borrowed.
 
 ## Open questions
 

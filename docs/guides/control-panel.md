@@ -12,7 +12,7 @@ From the repository root, after `uv sync` (the `demo` group, with Gradio and app
 uv run python -m examples.control_panel
 ```
 
-Open <http://127.0.0.1:7860>. The first launch writes the default config, [examples/configs/panel.json](../../examples/configs/panel.json), into the panel's folder (`~/.config/naoqi-bridge-control-panel`) and starts a session on the **offline fake**, so every button answers with nothing installed.
+Open <http://127.0.0.1:7860>. The first launch writes the default config, [examples/configs/full.json](../../examples/configs/full.json) (every field of the config), into the panel's folder (`~/.config/naoqi-bridge-control-panel`) and starts a session on the **offline fake**, so every button answers with nothing installed.
 
 | Option | What it does |
 |---|---|
@@ -21,7 +21,16 @@ Open <http://127.0.0.1:7860>. The first launch writes the default config, [examp
 | `--start` / `--no-start` | Start the session at launch, or not, for this launch only (otherwise the Setup tab's checkbox decides) |
 | `--host`, `--port` | Where the web server listens (default `127.0.0.1:7860`) |
 
-The panel's config is a bare bridge config, the object [configuration.md](../reference/configuration.md) describes, with no `server` block around it. A server config's `bridge` block is one.
+The panel runs from its folder: the Setup tab edits the folder's `config.json` and saves it there, and the next launch starts from it. `--config` runs a file instead, as it is: the Setup tab shows it and never writes it.
+
+The panel's config is a bare bridge config, the object [configuration.md](../reference/configuration.md) describes, with no `server` block around it. [examples/configs/](../../examples/configs/) has one per setup, to run as they are:
+
+```bash
+uv run python -m examples.control_panel --config examples/configs/sim-nao.json      # a simulated Nao, NAOqi 2.1
+uv run python -m examples.control_panel --config examples/configs/sim-pepper.json   # a simulated Pepper, NAOqi 2.5
+```
+
+For your robot, copy `real.json`, set `robot.ip`, and pass the copy.
 
 To edit a config file without running a session:
 

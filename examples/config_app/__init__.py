@@ -3,7 +3,7 @@ session (specs/control_panel.md "A config app").
 
     uv run python -m examples.config_app FILE [--env PATH] [--host ADDRESS] [--port N]
 
-The file is a bare bridge config document (as ``examples/configs/panel.json``); Save
+The file is a bare bridge config document (as any profile of ``examples/configs/``); Save
 writes it back.
 """
 

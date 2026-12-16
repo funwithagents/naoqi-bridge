@@ -47,7 +47,8 @@ Structure and tooling for the naoqi-bridge project itself: Python version, depen
   - `src/naoqi_bridge/` — the package, one module per core concept.
   - `specs/` — pre-implementation design docs, one per concept (this folder).
   - `plans/` — implementation plans turning settled specs into buildable steps.
-  - `examples/configs/` — ready-to-use server config files ([config.md](config.md)), and the control panel's default bare config.
+  - `examples/configs/` — a bridge config per setup, and `full.json`, every field ([config.md](config.md), "Example files").
+  - `examples/server_configs/` — two server configs on the simulated Nao ([config.md](config.md)).
   - `examples/control_panel/`, `examples/config_app/` — the control panel and the config app ([control_panel.md](control_panel.md)), run as modules from the repo root.
   - `README.md`, `CONTRIBUTING.md` and `docs/` — the landing page, how the project is run, and the consumer documentation: start pages (`getting-started.md`, `features.md`), `guides/`, `servers/` and `reference/`, entered through `docs/index.md`. Their runnable examples and the facts that drift (the exported names, the config's blocks, the protocol version) are checked by `tests/test_docs_examples.py`.
   - `tests/` at repo root, mirroring the `src/naoqi_bridge/` module structure.

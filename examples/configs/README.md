@@ -1,31 +1,24 @@
-# Example configs
+# Config profiles
 
-Ready-to-use server configs (see [specs/config.md](../../specs/config.md)). Each file has a `bridge` block (a `NaoqiBridgeConfig`) and a `server` block (that server's own settings).
+One bridge config per way of running the bridge: copy the one that matches what you have. Each is a bare `NaoqiBridgeConfig` document, every field of which is in [docs/reference/configuration.md](../../docs/reference/configuration.md). Use it from code, `NaoqiBridge(NaoqiBridgeConfig.from_json_file("sim-nao.json"))`, run it in the [control panel](../../docs/guides/control-panel.md), or edit a copy in the config app:
 
-| File | Server | Robot | Streams |
+```bash
+uv run python -m examples.control_panel --config examples/configs/sim-nao.json
+uv run python -m examples.config_app path/to/your-copy.json
+```
+
+| Profile | For | What differs | What the machine needs |
 |---|---|---|---|
-| `mcp-fake.json` | `naoqi-mcp-server` | fake | none |
-| `mcp-real.json` | `naoqi-mcp-server` | real (edit `robot.ip`) | none |
-| `websocket-fake.json` | `naoqi-websocket-server` | fake | joints, audio, top camera |
-| `websocket-real.json` | `naoqi-websocket-server` | real (edit `robot.ip`) | joints, audio, top camera |
-| `mcp-sim.json` | `naoqi-mcp-server` | sim, NAOqi 2.1 | none |
-| `websocket-sim.json` | `naoqi-websocket-server` | sim, NAOqi 2.1 | joints, audio, top camera |
+| [fake.json](fake.json) | development and tests, with no robot and no simulator | `fake` | nothing |
+| [real.json](real.json) | a Nao or a Pepper on the network: the bridge reads which one at connect | `real`, `robot.ip` to edit; a `viewer` block, off | libqi for this platform (in the base install); the robot reachable |
+| [sim-nao.json](sim-nao.json) | a simulated Nao v5, NAOqi 2.1, in the sim's window, its top camera rendered from a 3D scene | `sim`, `naoqi.version` `"2.1"` | the `naoqi-bridge[sim]` extra, Docker, the 2.1 images built once |
+| [sim-pepper.json](sim-pepper.json) | a simulated Pepper 1.8, NAOqi 2.5, as above | `sim`, `naoqi.version` `"2.5"` | as above, the 2.5 images |
+| [full.json](full.json) | looking up a field: every field the config has, kept complete by the tests; the control panel's default | `fake`, with a `sim` block ready, so `"backend": "sim"` is the one change to the simulator | nothing |
 
-Touch has no switch and is always on, so every file streams it.
+Every profile but `full.json` streams the joints, the front microphone and the top camera (`qvga`, 10 fps, the bottom camera present and off), and turns on both perceptions, faces and people; touch has no switch and is always on.
 
-`panel.json` is different: a bare bridge config (no `bridge` / `server` blocks), the [control panel](../../docs/guides/control-panel.md)'s default. It runs the fake with joints, audio, the top camera and both perceptions on, and holds a `sim` block, so `"backend": "sim"` is the one change to the simulator.
+**The sim profiles** start a naoqi-sim with the bridge and stop it with the bridge, or use the one `naoqi-sim run` already runs and leave it running (`"spawn": "auto"`). Build a version's images once per machine: `uv run naoqi-sim fetch-and-build-images --naoqi 2.1` (or `2.5`). For a Nao v6's NAOqi, set `"version"` to `"2.8"` in `sim-nao.json`: the 2.8 sim sits through Crouch, in 15 to 25 s. `sim.config` is a naoqi-sim config as it is ([docs/guides/simulator.md](../../docs/guides/simulator.md)).
 
-```bash
-uv run python -m examples.control_panel --config examples/configs/panel.json
-```
+**The viewer** ([docs/guides/viewer.md](../../docs/guides/viewer.md)): in `real.json`, set `"enabled": true` to open a window mirroring the robot, with the commanded pose as a ghost. It needs the `naoqi-bridge[viewer]` extra (or `[sim]`, which brings it) and a display; `uv run naoqi-viewer fetch-meshes` once per machine draws Aldebaran's meshes instead of the placeholder model.
 
-```bash
-uv run naoqi-mcp-server --config examples/configs/mcp-fake.json
-uv run naoqi-websocket-server --config examples/configs/websocket-real.json
-```
-
-To go from the robot to the fake, change `"backend"` to `"fake"`; the `robot` block can stay.
-
-The `sim` files run a simulated Naoqi robot ([specs/sim.md](../../specs/sim.md)): they need the `naoqi-bridge[sim]` extra, Docker and, once per machine, `uv run naoqi-sim fetch-and-build-images --naoqi 2.1`. `sim.config` is a naoqi-sim config as it is (here 2.1 with the sim window and its top camera rendered, naoqi-sim's defaults otherwise: speech on the loudspeaker). With `"spawn": "auto"` the server starts the sim and stops it when it ends, or uses the one `naoqi-sim run` already runs and leaves it running. Change `"version"` to `"2.8"` for a Nao v6's NAOqi (the 2.8 sim sits through Crouch, in 15 to 25 s) or to `"2.5"` for a Pepper, after building that version's images. Its touch input is naoqi-sim's own (its Python API and controls page); the bridge's live tier does not use it yet. More in [docs/guides/simulator.md](../../docs/guides/simulator.md).
-
-The `real` files carry a disabled `viewer` block ([specs/viewer.md](../../specs/viewer.md)): set `"enabled": true` to open a window mirroring the robot, with the commanded pose as a ghost. It needs the `naoqi-bridge[viewer]` extra (or `[sim]`, which brings it) and a display; `uv run naoqi-viewer fetch-meshes` once per machine draws Aldebaran's meshes instead of the placeholder model.
+The servers wrap a profile in a server config: [../server_configs/](../server_configs/).

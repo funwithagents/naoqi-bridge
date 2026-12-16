@@ -158,4 +158,6 @@ uv run naoqi-websocket-server --config path/to/websocket.json
 
 ## The example files
 
-[examples/configs/](../../examples/configs/) holds six server configs, kept in sync with the spec: `mcp-fake.json`, `mcp-real.json`, `mcp-sim.json`, `websocket-fake.json`, `websocket-real.json`, `websocket-sim.json`. The `real` files need `robot.ip` edited and carry a disabled `viewer` block; the `websocket-*` files enable joints, audio and the top camera; the `sim` files run NAOqi 2.1 with the sim's window and its top camera rendered, speech on the loudspeaker, `spawn: "auto"`. Change `"version"` to `"2.8"` for a Nao v6, or to `"2.5"` for a Pepper.
+[examples/configs/](../../examples/configs/) holds a bridge config per setup, kept in sync with the spec: `fake.json`, `real.json` (`robot.ip` to edit, a disabled `viewer` block), `sim-nao.json` (NAOqi 2.1) and `sim-pepper.json` (2.5), each streaming the joints, audio and the top camera with both perceptions on; and `full.json`, every field of the config, the control panel's default. The sim profiles run the sim's window with its top camera rendered, speech on the loudspeaker, `spawn: "auto"`; change `"version"` to `"2.8"` for a Nao v6.
+
+[examples/server_configs/](../../examples/server_configs/) holds two server configs on the simulated Nao, `mcp-sim.json` and `websocket-sim.json` (joints, audio, top camera). For another robot, paste a profile as the `bridge` block.
