@@ -10,7 +10,7 @@ Where things live. This is a coarse, module-level map — for the full file inve
 
 | Path | What's there |
 |---|---|
-| `README.md` | The landing page — what the bridge is, the fake quick start then a robot and a simulator, the servers in brief, the feature summary, install, the compatibility table (versions, robots, what 1.0 keeps stable) and the links into `docs/`; its quick start is executed by `tests/test_docs_examples.py` |
+| `README.md` | The landing page — what the Python bridge is, the supported robots and NAOqi versions, the fake quick start then a robot and a simulator, the API at a glance (verbs, streams), the two servers in brief, install, the compatibility table (versions, what 1.0 keeps stable) and the links into `docs/`; its quick start is executed by `tests/test_docs_examples.py` |
 | `CONTRIBUTING.md` | How the project is run — feedback through issues, pull requests welcome (an issue first beyond a small fix), how it is developed, working in a checkout |
 | `src/naoqi_bridge/` | The library itself — one module per core concept (see below) |
 | `specs/` | Pre-implementation design docs, one per concept, each with a `**Status:**` — indexed by [specs/_index.md](specs/_index.md) |

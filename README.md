@@ -1,27 +1,31 @@
 # naoqi-bridge
 
-naoqi-bridge lets a program, or an LLM agent, drive a Nao or a Pepper in human terms: *say this, stand up, dance, react, run that app*, and get the robot's touch, posture, joints, microphone, cameras and perception back. It is a Python library over [Naoqi](https://www.aldebaran.com/en), Aldebaran's robot OS, with three ways in:
-
-- **A Python API**: `NaoqiBridge`, one async object with intent-level verbs and streams.
-- **An MCP server**: the same verbs as tools for an LLM agent (Claude Desktop, or any MCP client).
-- **A JSON WebSocket server**: for a game engine, a web app or another language.
+naoqi-bridge is a Python library to drive a Nao or a Pepper in human terms: *say this, stand up, dance, react, run that app*, and to get the robot's touch, posture, joints, microphone, cameras and perception back. It is one async object, `NaoqiBridge`, over [Naoqi](https://www.aldebaran.com/en), Aldebaran's robot OS.
 
 The same code runs on a **real robot**, on a **simulated one** the bridge starts itself (Aldebaran's own NAOqi in Docker, through [naoqi-sim](https://github.com/funwithagents/naoqi-sim)), and on an **offline fake** that needs nothing, so you can write and test an application with no hardware.
 
 > [!IMPORTANT]
 > **Unofficial.** naoqi-bridge is an independent project. It is not affiliated with or endorsed by Aldebaran or Maxtronics; NAO, Pepper, NAOqi and Choregraphe are their trademarks. It ships none of their robot software: the simulator downloads Aldebaran's publicly available NAOqi to your machine.
 
+## Supported robots
+
+| Robot | NAOqi | On the robot | On the simulator |
+|---|---|---|---|
+| Nao v5 | 2.1.4.13 | Verified: every live test | In CI, on every change |
+| Pepper 1.8a | 2.5.10.7 | Verified: the live tests, motion included. Its wheels and tablet have no verb | In CI, on every change (a Pepper 1.8) |
+| Nao v6 | 2.8.7.4 | **Untested**: the author has none. A report of what works is welcome | In CI, on every change |
+
+What each target offers, feature by feature, and what was measured on the robots: [docs/reference/backends.md](docs/reference/backends.md).
+
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), which installs Python (3.12 or later) itself. This runs on the offline fake: no robot, no Docker.
+With [uv](https://docs.astral.sh/uv/), in a project of yours (Python 3.12 or later):
 
 ```bash
-# 1. A project of your own, with the bridge in it
-uv init my-robot-app && cd my-robot-app
 uv add "naoqi-bridge @ git+https://github.com/funwithagents/naoqi-bridge"
 ```
 
-Save this as `hello.py`:
+This program runs on the offline fake: no robot, no Docker.
 
 ```python
 import asyncio
@@ -40,11 +44,6 @@ async def main() -> None:
 
 
 asyncio.run(main())
-```
-
-```bash
-# 2. Run it
-uv run python hello.py
 ```
 
 It prints the fake's dances, `['caravan-palace-se', 'eagle-dance', 'gangnam-style', 'thriller-dance']`, and takes a few seconds: nothing is heard and nothing moves, but the fake keeps the timing of speech and dances, so the program runs as it would on a robot.
@@ -79,60 +78,52 @@ The bridge starts a Nao v5 in a window, speaking on your loudspeaker, and stops 
 
 [docs/getting-started.md](docs/getting-started.md) continues from here: the streams, the lifecycle, a config file, failures and cancellation.
 
-## Drive it from an LLM agent
+## The API at a glance
 
-`naoqi-mcp-server` exposes the verbs as [MCP](https://modelcontextprotocol.io) tools: `say`, `wake_up`, `stand_up`, `get_dance_list` then `dance`, `expressive_reaction`, `run_app`, `get_running`, each `stop_*`. In the project above:
-
-```bash
-uv run naoqi-mcp-server                          # the fake: every tool answers, nothing moves
-uv run naoqi-mcp-server --config my-robot.json   # a robot or a simulator
-```
-
-with `my-robot.json` holding the same config as the program, under `bridge`:
-
-```json
-{ "bridge": { "backend": "real", "robot": { "ip": "192.168.1.42" } } }
-```
-
-An MCP client launches it as a stdio server. For Claude Desktop, in `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "naoqi": {
-      "command": "uv",
-      "args": ["run", "--project", "/path/to/my-robot-app", "naoqi-mcp-server", "--config", "/path/to/my-robot.json"]
-    }
-  }
-}
-```
-
-Then ask it to make the robot wave, speak or dance. [docs/servers/mcp-server.md](docs/servers/mcp-server.md) has the tools, a prompt that works and what an agent gets on each backend.
-
-## Drive it from another application
-
-`naoqi-websocket-server` speaks JSON over a WebSocket: a client sends `{"id": "Command", "data": {"commandUuid": "1", "commandId": "Say", "commandData": {"text": "Hello"}}}` and receives a `CommandEnded` with the result or the reason it failed, while `Touch`, `Joints`, `Audio` and `Frame` messages stream the robot's data. One client at a time.
-
-```bash
-uv run naoqi-websocket-server --config my-robot.json   # listens on port 8002
-```
-
-[docs/servers/websocket-server.md](docs/servers/websocket-server.md) has the protocol. Ready-made config files for both servers, on the fake, a simulator and a robot, are in [examples/configs/](examples/configs/).
-
-## What you get
+**Verbs.** Each is an `async` method that returns when its effect on the robot has ended, and raises a typed error saying why when it couldn't: the motors are off, this dance is unknown and here are the known ones. Cancel the task awaiting one and the robot stops.
 
 | | |
 |---|---|
-| **Verbs in human terms** | Speech, motors and postures, the eyes, breathing, basic awareness, any installed behavior: a small set of `async` methods, the same on a Nao and a Pepper |
-| **A catalog of what the robot has** | Its installed packages sorted into dances, expressive reactions (`Happy`, `Surprised`, `Angry`…), body actions and apps, each playable by id |
-| **Failures that say why** | A verb returns `None` or raises a typed error with a message an agent can act on: the motors are off, this dance is unknown and here are the known ones |
-| **Everything is cancellable** | Cancel the task awaiting a sentence, a move or a dance and the robot has stopped by the time you hear about it |
-| **The robot's senses, as streams** | Touch, posture, joint angles, the microphone as 16 kHz PCM, camera frames with the camera's pose, a Pepper's depth sensor |
-| **Perception** | The faces in view, the people present with each arrival and departure, the person the robot's awareness follows, from Naoqi's own modules |
-| **One JSON config** | Backend, robot address, streams, simulator and viewer in one file; changing `backend` moves it between the robot, the simulator and the fake |
-| **Made to be tested** | The fake records every command for unit tests; a shipped pytest harness runs live tests on a simulator or a robot and skips what the target can't do |
+| Speech | `say(text)`, `stop_say()`, `set_tts_language(language)` |
+| Motors and postures | `wake_up()`, `rest()`, `stand_up()`, `sit_down()` |
+| Expression | `change_eyes_color(color)`, `set_breathing_enabled(enabled, chain_name)` |
+| Dances | `get_dance_behaviors()`, `dance(dance_id)`, `stop_dance(dance_id)` |
+| Expressive reactions (`Happy`, `Surprised`, `Angry`…) | `get_expressive_reaction_types()`, `expressive_reaction(reaction_type)`, `stop_expressive_reaction(reaction_type)` |
+| Body actions | `get_body_action_behaviors()`, `body_action(body_action_id)`, `stop_body_action(body_action_id)` |
+| Apps | `get_app_behaviors()`, `run_app(app_id)`, `stop_app(app_id)` |
+| Any installed behavior | `run_behavior(behavior_name)`, `stop_behavior(behavior_name)` |
+| Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`, `start_awareness(...)`, `stop_awareness()` |
 
-[docs/features.md](docs/features.md) is the full list.
+Dances, reactions, body actions and apps are a catalog the bridge builds from the packages installed on the robot.
+
+**What comes back.** Touch and posture are always on; the others are enabled in the config.
+
+| | |
+|---|---|
+| Touch | `on_touch`: an event per head-sensor press and release |
+| Posture, joints | `posture`, `joints`: the latest value, readable and awaitable |
+| Microphone | `audio_input()`: 16 kHz mono PCM, any number of listeners |
+| Cameras | `cameras["top"]`, `cameras["bottom"]`: frames with the camera's pose; `depth_camera` on a Pepper 1.8a |
+| Perception | `faces`, `people`, `awareness`: the faces in view, the people present with each arrival and departure, the person the robot follows |
+| The robot | `robot_info`: its model, body version and postures |
+
+**Around it.** One JSON config holds the backend, the robot's address, the streams, the simulator and the viewer; changing `backend` moves a program between the robot, the simulator and the fake. The fake records every command for unit tests, and a shipped pytest harness runs live tests on a simulator or a robot.
+
+[docs/reference/api.md](docs/reference/api.md) is the full reference and [docs/features.md](docs/features.md) the full feature list.
+
+## From an LLM agent or another application
+
+The package also ships two servers over the same bridge, each started with a config file (`{ "bridge": { "backend": "real", "robot": { "ip": "192.168.1.42" } } }`), or with none for the fake:
+
+- **`naoqi-mcp-server`** exposes the verbs as [MCP](https://modelcontextprotocol.io) tools, for Claude Desktop or any MCP client: [docs/servers/mcp-server.md](docs/servers/mcp-server.md).
+- **`naoqi-websocket-server`** speaks JSON over a WebSocket, commands in and the robot's data out, for a game engine, a web app or another language: [docs/servers/websocket-server.md](docs/servers/websocket-server.md).
+
+```bash
+uv run naoqi-mcp-server --config my-robot.json
+uv run naoqi-websocket-server --config my-robot.json   # listens on port 8002
+```
+
+Ready-made config files for both, on the fake, a simulator and a robot, are in [examples/configs/](examples/configs/).
 
 ## Install
 
@@ -161,13 +152,7 @@ The package is not on PyPI: it installs from GitHub.
 |---|---|---|---|---|
 | 1.0 | 1.0 | 1.0 | 3.12 or later | 3.1.8 or later, from [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python) |
 
-| Robot | NAOqi | On the robot | On the simulator |
-|---|---|---|---|
-| Nao v5 | 2.1.4.13 | Verified: every live test | In CI, on every change |
-| Pepper 1.8a | 2.5.10.7 | Verified: the live tests, motion included. Its wheels and tablet have no verb | In CI, on every change (a Pepper 1.8) |
-| Nao v6 | 2.8.7.4 | **Untested**: the author has none. A report of what works is welcome | In CI, on every change |
-
-What each target offers, feature by feature, and what was measured on the robots: [docs/reference/backends.md](docs/reference/backends.md).
+The robots and NAOqi versions are [above](#supported-robots).
 
 **What 1.0 means.** The names exported by `naoqi_bridge`, the config's JSON, the MCP tools and the WebSocket protocol change incompatibly only with a new major version; the WebSocket protocol carries its own version number besides. `bridge.robot`, the escape hatch to the robot layer, and the modules' internals can change in any release. naoqi-sim and naoqi-viewer come pinned to the commits the bridge is tested with.
 
