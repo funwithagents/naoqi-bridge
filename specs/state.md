@@ -19,7 +19,7 @@ tests:
 
 # The robot's state (`state` block, `bridge.read_state()`)
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -31,7 +31,8 @@ This spec gives the state one home:
 2. **Restoring after behaviors.** Before the first behavior starts, the bridge reads the state. When the last behavior ends (normally, failed or cancelled), the bridge sets back whatever differs. Its own verbs called meanwhile update what it will restore.
 3. **Restoring at `stop()`.** The bridge puts back the state it found at `start()`. This generalises today's rule for awareness ("A session's awareness ends with it", [awareness.md](awareness.md)).
 4. **`bridge.read_state()`** reads the state, for a caller that shows it or saves it.
-5. **Autonomous Life is off while the bridge runs.** `start()` disables it and `stop()` gives it back. It is read, never configured: the bridge owns the robot for the session ("Autonomous Life").
+5. **`bridge.apply_state(change)`** sets the block's fields at any moment of a session, for a caller (a WebSocket client, an agent) that chooses the robot's state itself.
+6. **Autonomous Life is off while the bridge runs.** `start()` disables it and `stop()` gives it back. It is read, never configured: the bridge owns the robot for the session ("Autonomous Life").
 
 ## Core concepts / Decided
 
@@ -61,7 +62,7 @@ Autonomous Life is NAOqi's own driver of the robot. In `solitary` and `interacti
 - **Disabled at `start()`.** Applying the state at start begins with `setState("disabled")` when Autonomous Life reads anything else, first in "The order of a change". NAOqi then rests the robot and stops basic awareness (measured below), and the block's other fields apply after it: a config that wants the robot up says `"awake": true` and a posture.
 - **Given back at `stop()`.** With `restore_at_stop`, the state found at `start()` is put back, Autonomous Life first: a robot found in `solitary` is handed back to it, which wakes it, and the other fields are then set where they still differ. With `restore_at_stop: false` it stays disabled.
 - **Disabled again after behaviors.** The state read before a behavior holds Autonomous Life disabled, so a behavior that turns it on has it disabled by the restore, with the rest of what it changed.
-- **Read, not configured.** `read_state()` reports it. The `state` block has no `autonomous_life` field, and there is no verb to set it: a session that hands the robot to Autonomous Life is not one the bridge can drive. `autonomous_life` in the block is an unknown key, a `ConfigError`.
+- **Read, not configured.** `read_state()` reports it. The `state` block, `apply_state` and the servers have no `autonomous_life` field, and there is no verb to set it: a session that hands the robot to Autonomous Life is not one the bridge can drive. `autonomous_life` in the block is an unknown key, a `ConfigError`.
 - **A failure is a warning**, as for every field at start: a robot that refuses to disable it is logged and still driven.
 - **Activities inside Autonomous Life** (an app launched with `switchFocus`, the bridge following the focused activity) are not the bridge's: open question 5.
 
@@ -107,7 +108,7 @@ The robot seam picks the call by which services the robot has, never by its mode
 
 ```python
 @dataclass(frozen=True)
-class StateSettings(JsonConfig):
+class StateChange(JsonConfig):    # the fields: what apply_state takes too
     awake: bool | None = None
     posture: str | None = None
     breathing: Mapping[BreathChain, bool] | None = None     # chains: Body, Arms, Head, LArm, RArm, Legs
@@ -116,6 +117,9 @@ class StateSettings(JsonConfig):
     leds: LedSettings = field(default_factory=LedSettings)  # eyes: str | None
     language: str | None = None
     volume: int | None = None                                # 0–100
+
+@dataclass(frozen=True)
+class StateSettings(StateChange):  # the block: the fields, and the two restore switches
     restore_after_behaviors: bool = True
     restore_at_stop: bool = True
 ```
@@ -124,6 +128,7 @@ class StateSettings(JsonConfig):
 - **`awareness`** keeps today's block, moved here: `enabled: true` starts awareness in the two modes; `enabled: false` now stops it at start and sets its two modes, which `ALBasicAwareness` keeps while stopped (before, the block could only start it); `null` leaves it. The top-level `awareness` block is gone (a `ConfigError` naming `state.awareness`). The bridge is 1.0 and has no client yet, so this break stays in 1.x.
 - **`breathing`** maps chains to switches, applied in the order given. So `{"Body": false, "Arms": true}` turns everything off, then the arms on.
 - **`posture` needs the motors on.** `"posture"` with `"awake": false` is a `ConfigError`. With `awake` left out, the posture is applied only when the robot is awake, otherwise logged and skipped. A posture the robot doesn't name (a Pepper's `Sit`) is logged and skipped too, since one config serves several robots.
+- **`StateChange` is the fields alone**, with their validation and their loaders (`from_dict`, `from_json`): what `apply_state` takes ("Verbs"). The block is a `StateChange` and its two restore switches.
 - **Validation:** an unknown key (`autonomous_life` among them: "Autonomous Life"), an unknown chain, ability, LED part or mode, a volume outside 0–100, or `posture` with `awake: false` is a `ConfigError` naming the key. A colour name and the language are NAOqi's to check, at start.
 
 ### At `start()`
@@ -149,7 +154,7 @@ Applying the config, restoring after behaviors and restoring at stop all set fie
 
 - **The behaviors that count:** those the bridge starts, with `run_behavior` or a catalog verb (`dance`, `expressive_reaction`, `body_action`, `run_app`). Not `say` or the posture verbs: their effects are what the caller asked for.
 - **Read when the first starts.** When a behavior is about to start and none is in flight, the bridge reads the state before handing the behavior to NAOqi: the state to restore. Behaviors started while others play don't read it again, so with overlapping behaviors the state is the one from before the first.
-- **The bridge's own verbs update it.** A verb that sets a field while behaviors play (`start_awareness` / `stop_awareness`, `set_breathing_enabled`, `change_eyes_color`, `set_tts_language`, `set_volume`, `set_autonomous_ability`, `wake_up` / `rest`, `stand_up` / `sit_down`) writes its value into the state to restore. So a caller who stops awareness during a dance finds it stopped after the dance, not restarted. A restore that begins while such a verb is in flight waits for it to end, so the change it writes is in the state put back. Breathing set on a chain the state doesn't read (a Pepper's `Leg`) is sent but not written: there is nothing to compare it with.
+- **The bridge's own verbs update it.** A verb that sets a field while behaviors play (`start_awareness` / `stop_awareness`, `set_breathing_enabled`, `change_eyes_color`, `set_tts_language`, `set_volume`, `set_autonomous_ability`, `wake_up` / `rest`, `stand_up` / `sit_down`, `apply_state`) writes its value into the state to restore. So a caller who stops awareness during a dance finds it stopped after the dance, not restarted. A restore that begins while such a verb is in flight waits for it to end, so the change it writes is in the state put back. Breathing set on a chain the state doesn't read (a Pepper's `Leg`) is sent but not written: there is nothing to compare it with.
 - **Restored when the last ends**, whether it ended on its own, failed or was cancelled: the bridge reads the state again and sets back only the fields that differ, in "The order of a change". A behavior that changed nothing costs one read and moves nothing.
 - **The verb waits for the restore.** The verb whose behavior was the last returns (or raises, or re-raises the `CancelledError`) once the restore is done, so a caller who awaits a dance and then sends the next verb finds the robot settled. A cancel arriving during the restore doesn't interrupt it: like `rest`, a half-applied restore would leave the state unknown.
 - **Verbs during a restore wait for it.** A verb that speaks or moves, sent by another caller while a restore runs, waits for it to end, then runs. A restore is bounded: each field's call is one NAOqi call, and the slowest, waking a Pepper, takes under 20 s.
@@ -169,6 +174,7 @@ With `restore_at_stop: false`, `stop()` leaves the robot as it is, Autonomous Li
 
 ```python
 await bridge.read_state() -> RobotState
+await bridge.apply_state(change: StateChange) -> None
 await bridge.set_volume(volume: int)                          # 0–100
 await bridge.set_autonomous_ability(ability: Ability, enabled: bool)
 ```
@@ -194,6 +200,20 @@ class RobotState:
 - **No verb sets Autonomous Life** ("Autonomous Life"); `read_state()` reports it.
 - The existing verbs keep their contracts; those listed under "The bridge's own verbs update it" also update the state to restore.
 
+### `apply_state`
+
+`apply_state(change)` is the `state` block applied at any moment of a running session: the same fields, the same validation (`StateChange.from_dict`, a `ConfigError` naming the key), the same order ("The order of a change"), and each field set only when it differs from what the robot reads (the eyes, which can't be read, whenever named). A field the change leaves `None` is left as it is. A `StateSettings` is a `StateChange`: its two restore switches are the config's, and the verb ignores them.
+
+- **Checked before anything is sent**, in the bridge's order ([bridge.md](bridge.md) "Exclusive behaviors"):
+  1. `NotRunningError` while stopped;
+  2. `NotSupportedError` for a posture the robot doesn't name (a Pepper's `Sit`), or for awareness on a robot without basic awareness. One config serves several robots, so the block skips these; a caller of the verb asked for this robot;
+  3. `BusyError` while an exclusive item plays, when the change sets a field whose own verb is refused then: the motors, the posture, the eyes, breathing turned on, awareness started, an ability turned on. A change of the volume, the language, breathing turned off, awareness stopped or abilities turned off is allowed, as their verbs are;
+  4. `MotorsOffError` when the change sets a posture or turns breathing on, the motors are off, and the change doesn't set `awake: true` itself (which comes first in the order).
+- **A field that fails doesn't stop the others.** The verb applies the whole change, then raises `CommandFailedError` naming the fields not set, the first failure chained. An ability the robot lacks fails so (NAOqi 2.1 has no blinking): one change can then serve several robots, and the caller reads which field didn't hold.
+- **An instant verb, owned past a cancel**, as a restore is: a half-applied change would leave the state unknown, so a cancel waits for its end. It waits for a restore in flight, and a restore that begins while it runs waits for it, as for any verb that changes the state.
+- **The restore keeps it.** During behaviors, the fields it set are written into the state to restore ("The bridge's own verbs update it"), as read once the change is done, so a field that failed keeps its earlier value there. At `stop()` the state found at `start()` is put back, as for every verb: a change belongs to its session.
+- **An empty change** sends nothing.
+
 ### The seam ([robot.md](robot.md))
 
 ```python
@@ -215,10 +235,11 @@ class NaoqiRobot(Protocol):
 
 - the block parsed, every field optional, the defaults setting nothing; each validation error naming its key; the top-level `awareness` block refused, naming `state.awareness`;
 - `start()` applying the fields in order, skipping (and logging) a posture the robot lacks, an ability it lacks, a failing call;
-- Autonomous Life: disabled at `start()` when found otherwise (and not touched when found disabled), before the block's fields, so `awake: true` wakes the robot it rested; given back at `stop()`, or left disabled with `restore_at_stop: false`; disabled again after a behavior that turned it on; `autonomous_life` refused in the block; a failing `setState` logged while `start()` goes on;
+- Autonomous Life: disabled at `start()` when found otherwise (and not touched when found disabled), before the block's fields, so `awake: true` wakes the robot it rested; given back at `stop()`, or left disabled with `restore_at_stop: false`; disabled again after a behavior that turned it on; `autonomous_life` refused in the block and in `apply_state`; a failing `setState` logged while `start()` goes on;
 - a behavior that changes breathing, awareness, the motors, the posture, Autonomous Life (disabled again), the LEDs the bridge set, the volume and the language, restored once it ends, once it's cancelled, once it fails; two overlapping behaviors restoring once, after the last; a bridge verb during a behavior kept by the restore; the verb returning only after the restore; a verb sent during a restore waiting for it; nothing restored with `restore_after_behaviors: false`;
 - `stop()` restoring the state found at start, or not with `restore_at_stop: false`;
-- the new verbs, their errors, their place under exclusivity; the eyes' colour set by `change_eyes_color` during a behavior kept by the restore;
+- the new verbs, their errors, their place under exclusivity;
+- `apply_state`: the fields set in order and only where they differ; each refusal, with nothing sent; a field that fails reported while the others are set; its change kept by the restore after behaviors and undone at `stop()`; the eyes' colour set by `change_eyes_color` during a behavior kept by the restore;
 - the real robot: the abilities through `ALAutonomousLife` or `ALAutonomousMoves` by what the stub offers.
 
 **Live tier** (on each sim): a behavior started, a field changed through the raw robot meanwhile (as the behavior would), the behavior stopped, and the field read back as it was; the config's state applied at start and put back at stop; Autonomous Life set to `solitary` through the raw robot before `start()`, read `disabled` once started, and `solitary` again after `stop()`.
@@ -234,7 +255,7 @@ class NaoqiRobot(Protocol):
 ## Open questions
 
 1. **More LEDs.** The eyes only for now. Measured on the sims, other parts would join `leds` as: `ears` (`EarLeds`, blue only: an intensity 0.0–1.0), `chest` (`ChestLeds`: a Nao's chest button, a Pepper's shoulders), and on a Nao only `feet` (`FeetLeds`) and `head` (`BrainLeds`, blue only), with a `set_leds(part, value)` verb, a part the robot lacks refused. Then `#RRGGBB` colours (the `fadeRGB` overload taking an integer), the left and right eye separately, and **animations**: NAOqi's own (`rasta`, `rotateEyes`, `randomEyes`, `fadeListRGB`) can't be stopped (on the 2.1, 2.5 and 2.8 sims, a cancel, a `reset` or a `fadeRGB` left each running its full 5 s), so a stoppable `play_leds` would have to be a bridge task sending short fades.
-2. **The servers.** WebSocket commands and MCP tools for the new verbs, and `read_state()` on the WebSocket protocol, follow once the design is settled here.
+2. **The servers.** The WebSocket server and the MCP server reach the state through `read_state` and `apply_state` ([naoqi-websocket-server.md](naoqi-websocket-server.md), [naoqi-mcp-server.md](naoqi-mcp-server.md)); the single-field verbs (`set_volume`, …) are not exposed on their own.
 3. **The voice's speed and pitch** (`ALTextToSpeech.setParameter`): left out until needed.
 4. **Reading the LEDs on a robot.** A real robot may publish its LED values in ALMemory, which would make `leds` readable there; the sims don't.
 5. **Activities inside Autonomous Life.** A mode where the robot keeps living on its own and the bridge launches apps through `ALAutonomousLife.switchFocus`, following the focused activity (`focusedActivity`, `ActivityStarted` / `ActivityFinished`), instead of disabling it. The bridge's direct verbs (`say`, the postures, awareness) would then need an activity with focus to run in, which means installing a package on the robot, out of scope ([_overview.md](_overview.md)). Deferred until a client wants the robot autonomous between commands.

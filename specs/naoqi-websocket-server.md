@@ -8,7 +8,7 @@ tests:
 
 # Naoqi WebSocket server
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -89,10 +89,14 @@ Every message, both directions, is `{"id": <string>, "data": <object>}`.
 | `StopAwareness` | `{}` | — |
 | `SetBreathingEnabled` | `{enabled, chainName}` | — |
 | `RunBehavior` / `StopBehavior` | `{name}` | — |
+| `ReadState` | `{}` | the robot's state, `read_state()` in camelCase: `{autonomousLife, awake, posture, postureFamily, breathing: {Head, LArm, RArm, Legs}, awareness: {running, engagementMode, trackingMode} \| null, abilities: {blinking, backgroundMovement, listeningMovement, speakingMovement}, leds: {eyes}, language, volume}`, `null` where NAOqi couldn't read a field ([state.md](state.md) "Verbs"). An addition: the version stays 3 |
+| `ApplyState` | the fields of a `state` block, in camelCase, each optional: `{awake?, posture?, breathing?: {<chain>: bool}, awareness?: {enabled?, engagementMode?, trackingMode?}, abilities?: {blinking?, backgroundMovement?, listeningMovement?, speakingMovement?}, leds?: {eyes?}, language?, volume?}`; a field left out or `null` is left as it is | — (`apply_state`, [state.md](state.md) "`apply_state`"). An addition: the version stays 3 |
 
 A verb that returns maps to `Success`, one that raises to `Error`; payloads use **camelCase** keys (unlike the MCP server's snake_case JSON).
 
-**`commandData` is checked, not coerced.** A string field must be a JSON string, `enabled` a JSON boolean, `personId` an integer (not a boolean); a field of the wrong type is an `Error` naming it, before anything reaches the bridge. The values themselves (a mode, a chain, a colour) are the bridge's to check. Extra fields are ignored.
+**`commandData` is checked, not coerced.** A string field must be a JSON string, `enabled` a JSON boolean, `personId` an integer (not a boolean); a field of the wrong type is an `Error` naming it, before anything reaches the bridge. The values themselves (a mode, a chain, a colour) are the bridge's to check. Extra fields are ignored, except in `ApplyState`.
+
+**`ApplyState` is checked as the config's `state` block is** (`StateChange.from_dict`): a field it doesn't know (`autonomousLife` among them: the bridge disables Autonomous Life for the session, [state.md](state.md) "Autonomous Life"), an unknown chain, mode or ability, a volume outside 0–100 or `posture` with `awake: false` is an `Error` naming the field in camelCase (`unknown key 'commandData.abilities.blinkng'; expected one of: blinking, backgroundMovement, …`, `commandData.volume must be an integer from 0 to 100, got 101`), before anything reaches the bridge. An unknown field is refused there, not ignored: a misspelt one would otherwise leave the robot as it is without a word. The chain names (`Body`, `LArm`, …) are NAOqi's, kept as they are. The switches `restoreAfterBehaviors` and `restoreAtStop` are the config's, not a change's, and are refused as unknown.
 
 ### Protocol version
 
