@@ -65,6 +65,28 @@ Each robot has its own LED groups. Listed on the 2.1 and 2.5 sims (`ALLeds.listG
 - **The LEDs can't be read.** `ALLeds.getIntensity` on a group answers "not implemented in this version" on all three sims, and the per-LED ALMemory keys are missing on a desktop NAOqi. So a part's state is the last value the bridge set (from the config or a verb), or `None` when it set none. A restore re-applies a known value, and leaves the part alone otherwise.
 - `change_eyes_color(color)` stays, as `set_leds("eyes", color)`.
 
+### LED animations
+
+A part can also play an animation: a pulse, a blink, colours in turn, the eyes rotating. That's not state, so it's not in the config: it's a **spanning verb** ([bridge.md](bridge.md) "Cancellation"), with a stop.
+
+```python
+await bridge.play_leds(part, animation, *, colors=("white",), period_s=1.0, duration_s=None)
+await bridge.stop_leds(part)
+```
+
+| Animation | What it does | Parts |
+|---|---|---|
+| `pulse` | fades between off and the colour (or full intensity), once a period | every part |
+| `blink` | the colour on, then off, once a period | every part |
+| `cycle` | each colour of `colors` in turn, one a period, with a fade | the colour parts |
+| `rotate` | one LED of eight lit in turn, around each eye | `eyes` |
+
+- **The bridge runs it, not NAOqi.** NAOqi has animations of its own (`ALLeds.rasta`, `rotateEyes`, `randomEyes`, `fadeListRGB`), on all three versions, but none can be stopped: libqi reports "Remote end does not support cancelable calls", and a `reset` or a `fadeRGB` on the same group doesn't end it (measured on the 2.1, 2.5 and 2.8 sims: each call ran its full 5 s). A verb on them couldn't keep the cancel guarantee. So an animation is a task of the bridge's sending short fades (`fadeRGB` / `fade` on the part's group, or on groups of its LEDs for `rotate`, made with `ALLeds.createGroup`), and it stops between two of them: within one step, a tenth of a period at most.
+- **It lasts `duration_s`**, or until stopped (`None`). `play_leds` returns when it ends: on its own, by `stop_leds(part)`, or cancelled. Then the part goes back to its value in the state (the last one the bridge set), or stays as the animation left it when the bridge set none.
+- **One animation per part.** A second on the same part replaces the first: the first's `play_leds` returns. `set_leds` on a part that animates stops the animation first. `stop_leds` on a part that doesn't animate raises `NotPlayingError`.
+- **Under exclusivity** it's refused with `BusyError`, as `set_leds` is; `stop_leds` is allowed. No motors check: LEDs aren't motors.
+- **A behavior that plays its own LEDs** while an animation runs: both send fades to the same LEDs, and the last fade wins, step by step. The restore after the behavior then sets the part back.
+
 ### Autonomous abilities
 
 NAOqi 2.5 and 2.8 run the robot's small autonomous moves as **abilities** of `ALAutonomousLife`: `getAutonomousAbilityEnabled(name)` / `setAutonomousAbilityEnabled(name, on)`, with the names `AutonomousBlinking`, `BackgroundMovement`, `ListeningMovement`, `SpeakingMovement` (and `BasicAwareness`, which the `awareness` field covers through `ALBasicAwareness`, so it's not one of the bridge's abilities). NAOqi 2.1 has no abilities: it has `ALAutonomousMoves`, with two switches.
@@ -209,7 +231,7 @@ class NaoqiRobot(Protocol):
 - `start()` applying the fields in order, skipping (and logging) a posture the robot lacks, an ability it lacks, a failing call;
 - a behavior that changes breathing, awareness, the motors, the posture, Autonomous Life, the LEDs the bridge set, the volume and the language, restored once it ends, once it's cancelled, once it fails; two overlapping behaviors restoring once, after the last; a bridge verb during a behavior kept by the restore; the verb returning only after the restore; a verb sent during a restore waiting for it; nothing restored with `restore_after_behaviors: false`;
 - `stop()` restoring the state found at start, or not with `restore_at_stop: false`;
-- the new verbs, their errors, their place under exclusivity; an LED part a Pepper lacks refused, skipped from the config;
+- the new verbs, their errors, their place under exclusivity; an animation stopped within a step by `stop_leds`, by a cancel, by another animation or `set_leds` on its part, the part then back to its value; an LED part a Pepper lacks refused, skipped from the config;
 - the real robot: the abilities through `ALAutonomousLife` or `ALAutonomousMoves` by what the stub offers.
 
 **Live tier** (on each sim): a behavior started, a field changed through the raw robot meanwhile (as the behavior would), the behavior stopped, and the field read back as it was; the config's state applied at start and put back at stop.
@@ -218,13 +240,13 @@ class NaoqiRobot(Protocol):
 
 - **[config.md](config.md):** the `state` block replaces `awareness`.
 - **[awareness.md](awareness.md):** the `awareness` field of the block; "A session's awareness ends with it" becomes `restore_at_stop`.
-- **[bridge.md](bridge.md):** the step in `start()` / `stop()`, the new verbs, the restore around behaviors, the third guarantee of "Cancellation".
+- **[bridge.md](bridge.md):** the step in `start()` / `stop()`, the new verbs (`play_leds` a spanning verb), the restore around behaviors, the third guarantee of "Cancellation".
 - **[robot.md](robot.md):** the seam's new calls (`fade_eyes` folds into `set_leds`); the fake's state, its LED groups a Nao's, a Pepper's with `PEPPER`.
 - **[control_panel.md](control_panel.md):** the panel shows `read_state()` and offers the new verbs.
 
 ## Open questions
 
-1. **Finer LEDs.** One value per part for now: the left and right eye (`LeftFaceLeds`, `RightFaceLeds`) or ear separately, a foot alone, and animations (`ALLeds.rasta`, `rotateEyes`) wait for a need.
+1. **Finer LEDs.** One value per part for now: the left and right eye (`LeftFaceLeds`, `RightFaceLeds`) or ear separately, a foot alone, wait for a need. So does an ear as a gauge (`ALLeds.earLedsSetAngle`, which lights the ear's LEDs up to an angle), and animations of the caller's own (a list of colours and times).
 2. **The servers.** WebSocket commands and MCP tools for the new verbs, and `read_state()` on the WebSocket protocol, follow once the design is settled here.
 3. **The voice's speed and pitch** (`ALTextToSpeech.setParameter`): left out until needed.
 4. **Reading the LEDs on a robot.** A real robot may publish its LED values in ALMemory, which would make `leds` readable there; the sims don't.
