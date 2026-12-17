@@ -897,6 +897,7 @@ class NaoqiBridge:
     async def _stop_down(self, robot: NaoqiRobot) -> None:
         """Undo ``start()``'s steps, putting back the state found first: every one
         runs, even when one fails."""
+        await self._stop_in_flight(robot)
         await self._restored.wait()  # a restore after behaviors ends first
         found, self._found = self._found, None
         self._target = None
@@ -921,6 +922,21 @@ class NaoqiBridge:
             await self._guarded(step.__name__, asyncio.to_thread(step))
         self._running.clear()
         self._running_behaviors.clear()
+
+    async def _stop_in_flight(self, robot: NaoqiRobot) -> None:
+        """Stop the behaviors and the speech still running, as their stop verbs do:
+        their verbs then return as after a stop verb (specs/bridge.md "Construction
+        and lifecycle")."""
+        for name, run in list(self._behavior_runs.items()):
+            if not run.done():
+                await self._guarded(
+                    f"stop {name}",
+                    self._stop_span(
+                        f"stop {name}", robot, run, lambda r, n=name: r.stop_behavior(n)
+                    ),
+                )
+        if self._speaking:
+            await self._guarded("stop speech", asyncio.to_thread(robot.stop_speech))
 
     @staticmethod
     async def _guarded(what: str, step: Coroutine[Any, Any, object]) -> None:

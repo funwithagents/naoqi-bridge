@@ -701,20 +701,31 @@ def test_on_a_fresh_fake_behaviors_run_until_stopped():
     assert elapsed < 1.0  # ended by the stop, not by the 5 s
 
 
-def test_stop_releases_long_running_behaviors_and_clears_tracking():
-    async def run() -> tuple[bool, tuple[str, ...]]:
+def test_stop_stops_what_still_runs_and_clears_tracking():
+    # As the stop verbs do: the behavior and the speech end on the robot, and
+    # their verbs return.
+    async def run() -> tuple[bool, tuple[str, ...], list[str], list[str]]:
         bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
         await bridge.start()
         await bridge.wake_up()
-        fake(bridge).behavior_duration_s = 5.0
+        robot.behavior_duration_s = 5.0
+        robot.speech_duration_s = 5.0
         app = asyncio.create_task(bridge.run_app("follow-me"))
         await wait_until(lambda: bridge.current_apps == ("follow-me",))
+        speech = asyncio.create_task(bridge.say("a long sentence"))
+        await wait_until(lambda: "say" in command_names(robot))
         await bridge.stop()
         async with asyncio.timeout(1.0):
-            await app
-        return bridge.running, bridge.current_apps
+            await asyncio.gather(app, speech)
+        commands = command_names(robot)
+        await bridge.disconnect()
+        return bridge.running, bridge.current_apps, robot.running_behaviors, commands
 
-    assert asyncio.run(run()) == (False, ())
+    running, apps, on_robot, commands = asyncio.run(run())
+    assert (running, apps, on_robot) == (False, (), [])
+    assert {"stop_behavior", "stop_speech"} <= set(commands)
 
 
 # --- Cancellation -------------------------------------------------------------
