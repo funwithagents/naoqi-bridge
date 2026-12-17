@@ -16,8 +16,10 @@ import base64
 import io
 import json
 import logging
+import os
 import signal
 import socket
+import sys
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import suppress
@@ -701,12 +703,25 @@ async def _until_ended() -> None:
             ended.set_result(None)
 
     def read_stdin() -> None:
+        # os.read, not input(): a thread blocked in sys.stdin's buffered read holds
+        # its lock, and the interpreter aborts when it closes stdin at exit.
         try:
-            input("Press Enter to end...\n")
-        except (EOFError, OSError):
-            logger.info("No terminal on stdin: running until Ctrl-C or SIGTERM")
-            return
-        loop.call_soon_threadsafe(end)
+            fd = sys.stdin.fileno()
+        except (AttributeError, OSError, ValueError):  # no stdin at all
+            fd = None
+        if fd is not None:
+            print("Press Enter to end...", flush=True)
+            while True:
+                try:
+                    chunk = os.read(fd, 1024)
+                except OSError:
+                    break
+                if not chunk:  # end of file
+                    break
+                if b"\n" in chunk:
+                    loop.call_soon_threadsafe(end)
+                    return
+        logger.info("No terminal on stdin: running until Ctrl-C or SIGTERM")
 
     task = asyncio.current_task()
     handles_sigterm = False

@@ -541,14 +541,14 @@ def test_a_stream_that_fails_is_reported_and_the_session_goes_on(
         "log": "The top camera stream stopped: ValueError('bad frame')",
         "logLevel": "ERROR",
     }
-    socket = MemorySocket([], until=lambda s: report in s.of("Log"))
+    # Open until the report and the answer to a command sent after it have come.
+    socket = MemorySocket([], answers=1, until=lambda s: report in s.of("Log"))
 
     async def run() -> None:
         async with connected(config) as bridge:
             serving = asyncio.create_task(ClientSession(bridge, config, socket).serve())
             await wait_until(lambda: report in socket.of("Log"))
             socket.push(command("c1", "Say", text="still here"))
-            socket.answers = 1
             await serving
 
     asyncio.run(run())
@@ -951,10 +951,16 @@ class Cli:
             assert time.monotonic() < deadline, "".join(self.lines)
             time.sleep(0.05)
 
+    def wait_for_exit_lines(self) -> None:
+        """Every line the process wrote, once it has exited."""
+        self._reader.join(timeout=5)
+
     def end(self, signum: int) -> int:
+        """Send ``signum`` and wait for the exit; the server's output if it fails."""
         self.process.send_signal(signum)
         code = self.process.wait(timeout=15)
         self._reader.join(timeout=5)
+        assert code == 0, f"exit {code}:\n" + "".join(self.lines)
         return code
 
 
@@ -995,4 +1001,16 @@ def test_the_cli_without_stdin_runs_until_a_signal(cli: Callable[[int], Cli]):
     time.sleep(0.3)
     assert server.process.poll() is None  # still serving, not dead of an EOFError
     assert server.end(signal.SIGTERM) == 0
+    assert any("Stopping the WebSocket server" in line for line in server.lines)
+
+
+def test_the_cli_stops_the_server_cleanly_on_enter(cli: Callable[[int], Cli]):
+    server = cli(subprocess.PIPE)
+    server.wait_for("WebSocket server listening on")
+    stdin = server.process.stdin
+    assert stdin is not None
+    stdin.write("\n")
+    stdin.flush()
+    assert server.process.wait(timeout=15) == 0, "".join(server.lines)
+    server.wait_for_exit_lines()
     assert any("Stopping the WebSocket server" in line for line in server.lines)
