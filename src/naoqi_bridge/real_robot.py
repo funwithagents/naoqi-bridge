@@ -15,7 +15,14 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
-from .config import AudioChannel, CameraResolution, DepthCameraResolution
+from .config import (
+    ABILITIES,
+    BREATH_LEAVES,
+    AudioChannel,
+    CameraResolution,
+    DepthCameraResolution,
+)
+from .errors import NotSupportedError
 from .qi_transport import (
     CAPABILITIES_VARIABLE,
     METAOBJECT_CACHE,
@@ -57,6 +64,7 @@ from .robot import (
     RobotCapability,
     RobotConnectionError,
     RobotRead,
+    StateRead,
     TouchCallback,
 )
 
@@ -66,6 +74,15 @@ logger = logging.getLogger(__name__)
 
 # How often a pending connect checks its cancel event.
 CONNECT_POLL_S = 0.05
+
+# The bridge's abilities by ALAutonomousLife's names, on NAOqi 2.5 and 2.8
+# (specs/state.md "Autonomous abilities").
+_LIFE_ABILITIES = {
+    "blinking": "AutonomousBlinking",
+    "background_movement": "BackgroundMovement",
+    "listening_movement": "ListeningMovement",
+    "speaking_movement": "SpeakingMovement",
+}
 
 
 class _AudioSink:
@@ -432,11 +449,101 @@ class RealNaoqiRobot:
     def fade_eyes(self, color: str) -> None:
         self._service("ALLeds").fadeRGB("FaceLeds", color, 0)
 
-    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
+    # region The state (specs/state.md "The seam")
+
+    def read_state(self) -> StateRead:
+        def read[T](what: str, call: Callable[[], T]) -> T | None:
+            try:
+                return call()
+            except Exception:
+                logger.debug("Reading %s failed", what, exc_info=True)
+                return None
+
+        motion = lambda: self._service("ALMotion")  # noqa: E731
+        posture = read("the posture", self.get_posture)
+        return StateRead(
+            autonomous_life=read(
+                "Autonomous Life",
+                lambda: str(self._service("ALAutonomousLife").getState()),
+            ),
+            awake=read("the motors", self.is_awake),
+            posture=posture[0] if posture else None,
+            posture_family=posture[1] if posture else None,
+            breathing={
+                leaf: read(
+                    f"breathing on {leaf}",
+                    lambda leaf=leaf: bool(motion().getBreathEnabled(leaf)),
+                )
+                for leaf in BREATH_LEAVES
+            },
+            awareness=read("basic awareness", self.read_awareness),
+            abilities={
+                ability: read(
+                    f"the {ability} ability",
+                    lambda ability=ability: self._read_ability(ability),
+                )
+                for ability in ABILITIES
+            },
+            language=read(
+                "the language",
+                lambda: str(self._service("ALTextToSpeech").getLanguage()),
+            ),
+            volume=read(
+                "the volume",
+                lambda: int(self._service("ALAudioDevice").getOutputVolume()),
+            ),
+        )
+
+    def _life_abilities(self) -> Any:
+        """ALAutonomousLife when it runs abilities (NAOqi 2.5, 2.8), else ``None``:
+        chosen by what the robot offers, never by its version."""
+        life = self._service("ALAutonomousLife")
+        try:
+            getattr(life, "getAutonomousAbilityEnabled")  # noqa: B009
+        except AttributeError:
+            return None
+        return life
+
+    def _read_ability(self, ability: str) -> bool | None:
+        life = self._life_abilities()
+        if life is not None:
+            return bool(life.getAutonomousAbilityEnabled(_LIFE_ABILITIES[ability]))
+        moves = self._service("ALAutonomousMoves")
+        if ability == "background_movement":
+            return str(moves.getBackgroundStrategy()) != "none"
+        if ability == "listening_movement":
+            return bool(moves.getExpressiveListeningEnabled())
+        return None  # NAOqi 2.1 has no blinking or speaking ability
+
+    def set_ability(self, ability: str, enabled: bool) -> None:
+        life = self._life_abilities()
+        if life is not None:
+            life.setAutonomousAbilityEnabled(_LIFE_ABILITIES[ability], enabled)
+            return
+        moves = self._service("ALAutonomousMoves")
+        if ability == "background_movement":
+            moves.setBackgroundStrategy("backToNeutral" if enabled else "none")
+        elif ability == "listening_movement":
+            moves.setExpressiveListeningEnabled(enabled)
+        else:
+            raise NotSupportedError(f"this robot has no {ability} ability")
+
+    def set_autonomous_life(self, state: str) -> None:
+        self._service("ALAutonomousLife").setState(state)
+
+    def set_volume(self, volume: int) -> None:
+        self._service("ALAudioDevice").setOutputVolume(volume)
+
+    # endregion
+
+    def set_awareness_modes(self, engagement_mode: str, tracking_mode: str) -> None:
         awareness = self._service("ALBasicAwareness")
         awareness.setEngagementMode(engagement_mode)
         awareness.setTrackingMode(tracking_mode)
-        awareness.startAwareness()
+
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
+        self.set_awareness_modes(engagement_mode, tracking_mode)
+        self._service("ALBasicAwareness").startAwareness()
 
     def stop_awareness(self) -> None:
         self._service("ALBasicAwareness").stopAwareness()

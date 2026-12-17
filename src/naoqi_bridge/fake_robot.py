@@ -15,7 +15,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .config import AudioChannel, CameraResolution, DepthCameraResolution
+from .config import (
+    ABILITIES,
+    BREATH_LEAVES,
+    AudioChannel,
+    CameraResolution,
+    DepthCameraResolution,
+)
+from .errors import NotSupportedError
 from .robot import (
     AUDIO_SAMPLE_RATE,
     CAPABILITIES,
@@ -35,6 +42,7 @@ from .robot import (
     RobotCapability,
     RobotConnectionError,
     RobotRead,
+    StateRead,
     TouchCallback,
     TouchPart,
 )
@@ -244,6 +252,7 @@ POSTURE_FAMILIES: dict[str, str] = {
     "Crouch": "Standing",
     "Stand": "Standing",
     "Sit": "Sitting",
+    "SitRelax": "Sitting",  # no angles: a test sets it, as a behavior would leave it
 }
 
 # Which robot the fake is (``FakeNaoqiRobot.ROBOT``): a NAO V5, as a Nao's NAOqi 2.1
@@ -405,6 +414,9 @@ class FakeNaoqiRobot:
     # A test sets it on the class, independently of ROBOT, to add the depth camera
     # (a Pepper 1.8a's) or take a module away.
     CAPABILITIES: frozenset[RobotCapability] = CAPABILITIES - {"depth_camera"}
+    # The autonomous abilities it has (specs/state.md): all four, as NAOqi 2.5 and 2.8;
+    # a test sets fewer on the class for a NAOqi 2.1 (no blinking, no speaking).
+    ABILITIES: frozenset[str] = frozenset(ABILITIES)
 
     def __init__(self) -> None:
         self.commands: list[tuple[str, dict[str, Any]]] = []
@@ -435,6 +447,13 @@ class FakeNaoqiRobot:
         self.people: dict[int, PersonRead] = {}
         # Basic awareness, stopped at boot with Naoqi's default modes.
         self.awareness = AwarenessRead(False, "Unengaged", "Head")
+        # The rest of the state (specs/state.md), as the sims answer at boot: a test
+        # changes a field directly, as a behavior would on the robot.
+        self.autonomous_life = "disabled"
+        self.breathing: dict[str, bool] = dict.fromkeys(BREATH_LEAVES, False)
+        self.abilities: dict[str, bool] = dict.fromkeys(self.ABILITIES, False)
+        self.language = "English"
+        self.volume = 50
 
     def _record(self, method: str, **args: Any) -> None:
         self.commands.append((method, args))
@@ -506,6 +525,7 @@ class FakeNaoqiRobot:
 
     def set_language(self, language: str) -> None:
         self._record("set_language", language=language)
+        self.language = language
 
     def say(self, text: str) -> None:
         self._record("say", text=text)
@@ -564,6 +584,47 @@ class FakeNaoqiRobot:
 
     def set_breathing(self, chain_name: str, enabled: bool) -> None:
         self._record("set_breathing", chain_name=chain_name, enabled=enabled)
+        leaves = {"Body": BREATH_LEAVES, "Arms": ("LArm", "RArm")}.get(
+            chain_name, (chain_name,)
+        )
+        for leaf in leaves:
+            if leaf in self.breathing:
+                self.breathing[leaf] = enabled
+
+    def read_state(self) -> StateRead:
+        posture, family = self.get_posture()
+        return StateRead(
+            autonomous_life=self.autonomous_life,
+            awake=self.awake,
+            posture=posture,
+            posture_family=family,
+            breathing=dict(self.breathing),
+            awareness=self.awareness,
+            abilities={a: self.abilities.get(a) for a in ABILITIES},
+            language=self.language,
+            volume=self.volume,
+        )
+
+    def set_autonomous_life(self, state: str) -> None:
+        """As measured on the sims: ``solitary`` and ``interactive`` wake the robot,
+        ``disabled`` rests it."""
+        self._record("set_autonomous_life", state=state)
+        self.autonomous_life = state
+        if state in ("solitary", "interactive"):
+            self.awake = True
+        elif state == "disabled" and self.awake:
+            self.awake = False
+            self._settle_in(REST_POSTURE)
+
+    def set_ability(self, ability: str, enabled: bool) -> None:
+        self._record("set_ability", ability=ability, enabled=enabled)
+        if ability not in self.abilities:
+            raise NotSupportedError(f"this robot has no {ability} ability")
+        self.abilities[ability] = enabled
+
+    def set_volume(self, volume: int) -> None:
+        self._record("set_volume", volume=volume)
+        self.volume = volume
 
     def fade_eyes(self, color: str) -> None:
         self._record("fade_eyes", color=color)
@@ -575,6 +636,17 @@ class FakeNaoqiRobot:
             tracking_mode=tracking_mode,
         )
         self.awareness = AwarenessRead(True, engagement_mode, tracking_mode)
+
+    def set_awareness_modes(self, engagement_mode: str, tracking_mode: str) -> None:
+        # Kept while stopped, as ALBasicAwareness keeps them.
+        self._record(
+            "set_awareness_modes",
+            engagement_mode=engagement_mode,
+            tracking_mode=tracking_mode,
+        )
+        self.awareness = AwarenessRead(
+            self.awareness.running, engagement_mode, tracking_mode
+        )
 
     def stop_awareness(self) -> None:
         self._record("stop_awareness")

@@ -78,11 +78,13 @@ _RAW_BLOCKS: dict[str, tuple[str, str, bool]] = {
         ),
         False,
     ),
-    "awareness": (
-        "Basic awareness",
+    "state": (
+        "Robot state",
         (
-            "Whether the robot turns toward people from the start (enabled), and how: "
-            "engagement_mode, tracking_mode; as JSON."
+            "What the bridge sets at start, each field null to leave it: "
+            "autonomous_life, awake, posture, breathing (per chain), awareness "
+            "(enabled, engagement_mode, tracking_mode), abilities, leds (eyes), "
+            "language, volume; and restore_after_behaviors, restore_at_stop; as JSON."
         ),
         False,
     ),

@@ -55,7 +55,7 @@ The sections come in the order you use them, each in a frame of its own:
 2. **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
 3. **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
 4. **Speak and play**: Say and Stop; a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop; any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
-5. **Settings**, folded: the speech language, the eyes' colour, breathing on or off per chain.
+5. **Robot state and settings**, folded: the speech language, the eyes' colour, breathing on or off per chain; Autonomous Life's state, the autonomous abilities on or off, the volume; **Read the state** shows the whole state as the robot answers it (Autonomous Life, motors, posture, breathing, awareness, abilities, the eyes, language, volume).
 6. **Logs**, folded: each verb's outcome; the events (arrivals, departures, touches, posture changes, awareness changes); the joints in degrees.
 
 Every button that starts something lasting has a Stop beside it. Stop cancels the verb, and the bridge stops the effect on the robot before the verb returns ([api.md](../reference/api.md#cancellation)).

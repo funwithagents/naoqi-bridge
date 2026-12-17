@@ -28,7 +28,15 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .awareness import Awareness, AwarenessReport
 from .camera import CameraFeed, DepthCameraFeed
-from .config import Backend, ExclusiveKind, NaoqiBridgeConfig
+from .config import (
+    ABILITIES,
+    AUTONOMOUS_LIFE_STATES,
+    Ability,
+    AutonomousLifeState,
+    Backend,
+    ExclusiveKind,
+    NaoqiBridgeConfig,
+)
 from .errors import (
     BridgeError,
     BusyError,
@@ -50,6 +58,7 @@ from .robot import (
     POSTURE_KEYS,
     TOUCH_KEYS,
     TRACKING_MODES,
+    AwarenessRead,
     Camera,
     EngagementMode,
     NaoqiRobot,
@@ -61,6 +70,13 @@ from .robot import (
     build_robot,
 )
 from .sim import SimLease, acquire_sim
+from .state import (
+    POSTURE_MAX_TRIES,
+    POSTURE_SPEED,
+    RobotState,
+    StateTarget,
+    apply_state,
+)
 from .viewer import close_viewer, open_viewer, viewer_target
 
 if TYPE_CHECKING:
@@ -83,9 +99,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-POSTURE_SPEED = 0.8
-POSTURE_MAX_TRIES = 3
 
 # A cancelled spanning verb, or a catalog stop verb, re-sends its stop when the robot
 # call hasn't returned STOP_RETRY_S after it (the stop may have beaten the command to
@@ -511,8 +524,23 @@ class NaoqiBridge:
         self._perception = Perception(on_people_left=self._awareness.people_left)
         # One awareness verb at a time: each reads the state the previous one left.
         self._awareness_lock = asyncio.Lock()
-        # This session started awareness (it wasn't running before): stop() stops it.
-        self._awareness_owned = False
+        # The robot's state (specs/state.md): the eyes' colour the bridge last set (the
+        # LEDs can't be read); the state found at start(), put back at stop(); the state
+        # to put back once the bridge's behaviors end, read before the first, and that
+        # read while in flight; the behaviors counted; no restore running when set.
+        self._eyes: str | None = None
+        self._found: StateTarget | None = None
+        self._target: StateTarget | None = None
+        self._target_read: asyncio.Future[None] | None = None
+        self._behaviors_in_flight = 0
+        self._restored = asyncio.Event()
+        self._restored.set()
+        # The session a late piece of work belongs to: bumped at each start().
+        self._session = 0
+        # The verbs changing the state in flight, which a restore waits for.
+        self._changes = 0
+        self._changes_idle = asyncio.Event()
+        self._changes_idle.set()
         self._mic = MicFeed()
         cameras = config.streams.cameras
         self._cameras: dict[Camera, CameraFeed] = {
@@ -698,9 +726,9 @@ class NaoqiBridge:
                 )
 
     async def _start_up(self, robot: NaoqiRobot) -> None:
-        """Subscribe touch and posture, follow awareness, subscribe perception, start
-        the configured awareness and the enabled streams, skipping what the robot
-        doesn't offer; a failure undoes what came up."""
+        """Subscribe touch and posture, follow awareness, subscribe perception, apply
+        the config's state, start the enabled streams, skipping what the robot doesn't
+        offer; a failure undoes what came up."""
         streams = self._config.streams
         offered = self._capabilities
         try:
@@ -728,8 +756,7 @@ class NaoqiBridge:
                     ),
                 ),
             )
-            if "awareness" in offered:
-                await self._start_configured_awareness(robot)
+            await self._start_state(robot)
             if streams.audio.enabled:
                 await self._mic.start(robot, streams.audio.channel)
             for camera, feed in self._cameras.items():
@@ -823,8 +850,9 @@ class NaoqiBridge:
                     "people perception (ALPeoplePerception)",
                 ),
                 (
-                    "awareness",
-                    self._config.awareness.enabled,
+                    "state.awareness",
+                    self._config.state.awareness is not None
+                    and self._config.state.awareness.enabled,
                     "awareness",
                     "basic awareness (ALBasicAwareness)",
                 ),
@@ -867,33 +895,56 @@ class NaoqiBridge:
             await self._drop_connection(robot)
 
     async def _stop_down(self, robot: NaoqiRobot) -> None:
-        """Undo ``start()``'s steps: every one runs, even when one fails."""
+        """Undo ``start()``'s steps, putting back the state found first: every one
+        runs, even when one fails."""
+        await self._stop_in_flight(robot)
+        await self._restored.wait()  # a restore after behaviors ends first
+        found, self._found = self._found, None
+        self._target = None
+        if found is not None and self._config.state.restore_at_stop:
+            # Before anything is unsubscribed: the observables follow it.
+            await self._guarded(
+                "restore at stop", self._apply_state(robot, found, "restore at stop")
+            )
         self._end_posture()
         if self._joints_task is not None:
             self._joints_task.cancel()
             await asyncio.gather(self._joints_task, return_exceptions=True)
             self._joints_task = None
             self._joints.set(None)
-        if self._awareness_owned:
-            # This session started it: it doesn't outlive the session.
-            self._awareness_owned = False
-            try:
-                await asyncio.to_thread(robot.stop_awareness)
-            except Exception:
-                logger.warning("Stopping basic awareness failed", exc_info=True)
-        await self._perception.stop()
-        await self._awareness.stop()
-        await self._depth_camera.stop()
-        for feed in self._cameras.values():
-            await feed.stop()
-        await self._mic.stop()
+        await self._guarded("stop perception", self._perception.stop())
+        await self._guarded("stop awareness", self._awareness.stop())
+        await self._guarded("stop the depth camera", self._depth_camera.stop())
+        for camera, feed in self._cameras.items():
+            await self._guarded(f"stop the {camera} camera", feed.stop())
+        await self._guarded("stop the microphone", self._mic.stop())
         for step in (robot.unsubscribe_touch, robot.unsubscribe_posture):
-            try:
-                await asyncio.to_thread(step)
-            except Exception:
-                logger.exception("Teardown step %s failed", step.__name__)
+            await self._guarded(step.__name__, asyncio.to_thread(step))
         self._running.clear()
         self._running_behaviors.clear()
+
+    async def _stop_in_flight(self, robot: NaoqiRobot) -> None:
+        """Stop the behaviors and the speech still running, as their stop verbs do:
+        their verbs then return as after a stop verb (specs/bridge.md "Construction
+        and lifecycle")."""
+        for name, run in list(self._behavior_runs.items()):
+            if not run.done():
+                await self._guarded(
+                    f"stop {name}",
+                    self._stop_span(
+                        f"stop {name}", robot, run, lambda r, n=name: r.stop_behavior(n)
+                    ),
+                )
+        if self._speaking:
+            await self._guarded("stop speech", asyncio.to_thread(robot.stop_speech))
+
+    @staticmethod
+    async def _guarded(what: str, step: Coroutine[Any, Any, object]) -> None:
+        """Run a teardown step; a failure is logged and the teardown goes on."""
+        try:
+            await step
+        except Exception:
+            logger.exception("Teardown step %s failed", what)
 
     async def _drop_connection(self, robot: NaoqiRobot) -> None:
         """Close the connection and release the sim; the bridge is disconnected."""
@@ -929,22 +980,220 @@ class NaoqiBridge:
         if viewer is not None:
             await close_viewer(viewer)
 
-    async def _start_configured_awareness(self, robot: NaoqiRobot) -> None:
-        """Start basic awareness in the config's modes when it asks; a failure is
-        logged and leaves awareness as it was."""
-        settings = self._config.awareness
-        if not settings.enabled:
-            return
-        was_running = self._awareness.report.value.running
+    # region State (specs/state.md)
+
+    async def _start_state(self, robot: NaoqiRobot) -> None:
+        """Read the state found, which ``restore_at_stop`` puts back, then apply the
+        config's ``state`` block; a field that fails is logged and skipped."""
+        self._session += 1
+        self._eyes = None
+        self._target = None
+        self._behaviors_in_flight = 0
         try:
-            await asyncio.to_thread(
-                robot.start_awareness, settings.engagement_mode, settings.tracking_mode
-            )
+            read = await asyncio.to_thread(robot.read_state)
         except Exception:
-            logger.warning("Starting basic awareness failed", exc_info=True)
+            logger.warning("Reading the robot's state failed", exc_info=True)
+            self._found = None
+        else:
+            self._found = StateTarget.from_read(read, eyes=None)
+        target = StateTarget.from_settings(self._config.state)
+        if not target.is_empty():
+            await self._apply_state(robot, target, "state")
+
+    async def _apply_state(
+        self, robot: NaoqiRobot, target: StateTarget, what: str
+    ) -> None:
+        """Reach ``target`` (in a thread, to its end past a cancel), then bring the eyes,
+        the awareness and posture observables up to date. Awareness the robot lacks is
+        left out (warned about at ``connect()``)."""
+        postures = self._robot_info.postures
+        if target.awareness is not None and "awareness" not in self._capabilities:
+            target = replace(target, awareness=None)
+
+        async def apply() -> None:
+            try:
+                changed = await asyncio.to_thread(
+                    apply_state, robot, target, postures, what=what
+                )
+            except Exception:
+                logger.warning(
+                    "%s: reading the robot's state failed", what, exc_info=True
+                )
+                return
+            if "eyes" in changed:
+                self._eyes = target.eyes
+            if changed & {"autonomous_life", "awake", "posture"}:
+                await self._reread_posture(robot)
+            if changed & {"autonomous_life", "awareness"}:
+                await self._awareness.refresh(None)
+
+        await _owned(apply())
+
+    async def _reread_posture(self, robot: NaoqiRobot) -> None:
+        if self._posture_names is None:
             return
-        self._awareness_owned = not was_running
-        await self._awareness.refresh(None)
+        try:
+            names = await asyncio.to_thread(robot.get_posture)
+        except Exception:
+            logger.debug("Reading the posture failed", exc_info=True)
+            return
+        if self._posture_names is not None:
+            self._posture_names = names
+            self._publish_posture()
+
+    async def _settled(self) -> None:
+        """Wait for a restore after behaviors to end: a verb that changes the robot
+        doesn't run over one."""
+        await self._restored.wait()
+
+    @contextlib.asynccontextmanager
+    async def _changing(self) -> AsyncIterator[None]:
+        """A verb that changes the state: it waits for a restore in flight, and a
+        restore that begins while it runs waits for its end, so the change it notes is
+        in the state put back (specs/state.md "The bridge's own verbs update it")."""
+        await self._settled()
+        self._changes += 1
+        self._changes_idle.clear()
+        try:
+            yield
+        finally:
+            self._changes -= 1
+            if self._changes == 0:
+                self._changes_idle.set()
+
+    def _note(self, **fields: object) -> None:
+        """A bridge verb set these fields while behaviors play: the restore keeps them
+        (specs/state.md "The bridge's own verbs update it")."""
+        target = self._target
+        if target is not None:
+            for name, value in fields.items():
+                setattr(target, name, value)
+
+    async def _before_behavior(self) -> None:
+        """Before a behavior starts: read the state to put back, unless a behavior in
+        flight already did. Several starting at once share one read."""
+        if self._target is not None:
+            return
+        read = self._target_read
+        if read is None:
+            robot = self.robot
+            read = self._target_read = asyncio.ensure_future(self._read_target(robot))
+        await asyncio.shield(read)
+
+    async def _read_target(self, robot: NaoqiRobot) -> None:
+        session = self._session
+        try:
+            state = await asyncio.to_thread(robot.read_state)
+        except Exception:
+            logger.warning(
+                "Reading the robot's state before a behavior failed; it won't be "
+                "restored",
+                exc_info=True,
+            )
+        else:
+            if self._started and self._session == session:  # not a stopped session's
+                self._target = StateTarget.from_read(state, eyes=self._eyes)
+        finally:
+            self._target_read = None
+
+    async def _after_behaviors(self) -> None:
+        """The last behavior ended: put back the state read before the first. Owned
+        past a cancel, and the verbs that change the robot wait for it."""
+        robot = self._robot
+        if robot is None or not self._started:  # stop() puts back its own state
+            self._target = None
+            return
+        session = self._session
+        self._restored.clear()
+
+        async def restore() -> None:
+            try:
+                read = self._target_read
+                if read is not None:
+                    await asyncio.wait({read})
+                await self._changes_idle.wait()  # the verbs in flight note first
+                target, self._target = self._target, None
+                if target is not None and self._started and self._session == session:
+                    await self._apply_state(robot, target, "restore after behaviors")
+            finally:
+                self._restored.set()
+
+        await _owned(restore())
+
+    async def read_state(self) -> RobotState:
+        """The robot's state, as NAOqi answers it, and the eyes' colour the bridge last
+        set (specs/state.md). A read: no motors needed, never ``BusyError``."""
+        read = await self._act("read_state", lambda r: r.read_state())
+        return RobotState.from_read(read, self._eyes)
+
+    async def set_volume(self, volume: int) -> None:
+        """Set the robot's output volume, 0 to 100."""
+        self._running_robot()  # NotRunningError while stopped, before the value
+        if (
+            isinstance(volume, bool)
+            or not isinstance(volume, int)
+            or not (0 <= volume <= 100)
+        ):
+            raise ValueError(f"volume must be an integer from 0 to 100, got {volume!r}")
+        async with self._changing():
+            await self._act("set_volume", lambda r: r.set_volume(volume))
+            self._note(volume=volume)
+
+    async def set_autonomous_life(self, state: AutonomousLifeState) -> None:
+        """Set Autonomous Life's state; ``solitary`` and ``interactive`` wake the robot,
+        ``disabled`` rests it (as NAOqi does)."""
+        robot = self._running_robot()  # NotRunningError while stopped, before the value
+        if state not in AUTONOMOUS_LIFE_STATES:
+            raise ValueError(
+                f"unknown Autonomous Life state {state!r}; "
+                f"choose from {', '.join(AUTONOMOUS_LIFE_STATES)}"
+            )
+        verb = "set_autonomous_life"
+        self._require_free(verb)
+        async with self._changing():
+            self._require_free(verb)
+            await self._act(verb, lambda r: r.set_autonomous_life(state))
+            await self._reread_posture(robot)
+            await self._awareness.refresh(None)  # setState ends an engagement
+            if self._target is not None:
+                # setState woke or rested the robot: the restore keeps that too.
+                try:
+                    read = await asyncio.to_thread(robot.read_state)
+                except Exception:
+                    logger.debug(
+                        "Reading the state after setState failed", exc_info=True
+                    )
+                    self._note(autonomous_life=state)
+                else:
+                    self._note(
+                        autonomous_life=state,
+                        awake=read.awake,
+                        posture=read.posture,
+                        posture_family=read.posture_family,
+                        awareness=read.awareness,
+                    )
+
+    async def set_autonomous_ability(self, ability: Ability, enabled: bool) -> None:
+        """Turn an autonomous ability on or off (blinking, background_movement,
+        listening_movement, speaking_movement). ``NotSupportedError`` for one the
+        robot lacks (NAOqi 2.1 has no blinking or speaking)."""
+        self._running_robot()  # NotRunningError while stopped, before the value
+        if ability not in ABILITIES:
+            raise ValueError(
+                f"unknown ability {ability!r}; choose from {', '.join(ABILITIES)}"
+            )
+        verb = "set_autonomous_ability"
+        if enabled:
+            self._require_free(verb)
+        async with self._changing():
+            if enabled:
+                self._require_free(verb)
+            await self._act(verb, lambda r: r.set_ability(ability, enabled))
+            target = self._target
+            if target is not None:
+                target.abilities[ability] = enabled
+
+    # endregion
 
     async def __aenter__(self) -> Self:
         await self.start()
@@ -1178,6 +1427,8 @@ class NaoqiBridge:
         except asyncio.CancelledError:
             run.add_done_callback(_drop_outcome)  # the caller gets the cancel only
             raise
+        except BridgeError:  # the seam's own verdict (NotSupportedError)
+            raise
         except Exception as e:
             raise CommandFailedError(f"{verb} failed: {e or type(e).__name__}") from e
 
@@ -1344,11 +1595,16 @@ class NaoqiBridge:
 
     async def set_tts_language(self, language: str) -> None:
         """Set the text-to-speech language (e.g. 'English', 'French')."""
-        await self._act("set_tts_language", lambda r: r.set_language(language))
+        self._running_robot()  # NotRunningError while stopped
+        async with self._changing():
+            await self._act("set_tts_language", lambda r: r.set_language(language))
+            self._note(language=language)
 
     async def say(self, text: str) -> None:
         """Make the robot say ``text`` (animated speech); returns once spoken.
         Cancelling it stops the speech."""
+        self._require_free("say")
+        await self._settled()
         self._require_free("say")
         self._speaking += 1
         try:
@@ -1363,14 +1619,22 @@ class NaoqiBridge:
     async def wake_up(self) -> None:
         """Enable the robot motors."""
         self._require_free("wake_up")
-        await self._act("wake_up", lambda r: r.wake_up())
+        async with self._changing():
+            self._require_free("wake_up")
+            await self._act("wake_up", lambda r: r.wake_up())
+            self._note(awake=True)
 
     async def rest(self) -> None:
         """Relax into a safe posture (Naoqi's choice: Crouch from Stand) and disable
         the robot motors."""
         self._require_free("rest")
-        await self._act("rest", lambda r: r.rest(), started=self._posture_move(None))
-        await self._posture_settled()
+        async with self._changing():
+            self._require_free("rest")
+            await self._act(
+                "rest", lambda r: r.rest(), started=self._posture_move(None)
+            )
+            self._note(awake=False)
+            await self._posture_settled()
 
     def _require_posture(self, verb: str, posture: str) -> None:
         """``NotSupportedError`` when the robot names its postures and ``posture`` isn't
@@ -1384,20 +1648,27 @@ class NaoqiBridge:
             )
 
     async def _go_to_posture(self, verb: str, posture: str) -> None:
+        self._running_robot()  # NotRunningError while stopped, before the posture
         self._require_posture(verb, posture)
         self._require_free(verb)
-        await self._require_awake(verb)
-        self._require_free(verb)  # again: an exclusive item may have started meanwhile
-        reached = await self._span(
-            verb,
-            lambda r: r.go_to_posture(posture, POSTURE_SPEED, POSTURE_MAX_TRIES),
-            lambda r: r.stop_posture(),
-            started=self._posture_move(posture),
-        )
-        await self._posture_settled()
-        if not reached:
-            raise CommandFailedError(
-                f"{verb} failed: the robot did not reach the {posture} posture"
+        async with self._changing():
+            await self._require_awake(verb)
+            self._require_free(verb)  # again: an exclusive item may have started
+            reached = await self._span(
+                verb,
+                lambda r: r.go_to_posture(posture, POSTURE_SPEED, POSTURE_MAX_TRIES),
+                lambda r: r.stop_posture(),
+                started=self._posture_move(posture),
+            )
+            await self._posture_settled()
+            if not reached:
+                raise CommandFailedError(
+                    f"{verb} failed: the robot did not reach the {posture} posture"
+                )
+            names = self._posture_names
+            self._note(
+                posture=posture,
+                posture_family=names[1] if names is not None else None,
             )
 
     async def stand_up(self) -> None:
@@ -1412,7 +1683,11 @@ class NaoqiBridge:
     async def change_eyes_color(self, color: str) -> None:
         """Change the eyes color ('white', 'red', 'green', 'blue', 'yellow', 'magenta', 'cyan')."""
         self._require_free("change_eyes_color")
-        await self._act("change_eyes_color", lambda r: r.fade_eyes(color))
+        async with self._changing():
+            self._require_free("change_eyes_color")
+            await self._act("change_eyes_color", lambda r: r.fade_eyes(color))
+            self._eyes = color
+            self._note(eyes=color)
 
     async def start_awareness(
         self,
@@ -1429,6 +1704,8 @@ class NaoqiBridge:
         to automatic from an engaged person restarts awareness. Whom awareness then
         follows is ``bridge.awareness.value.tracked_person_id``. ``ValueError`` for an
         unknown mode, or a person ``bridge.people`` doesn't hold while it runs."""
+        verb = "start_awareness"
+        self._running_robot()  # NotRunningError while stopped, before the values
         if engagement_mode not in ENGAGEMENT_MODES:
             raise ValueError(
                 f"unknown engagement_mode {engagement_mode!r}; "
@@ -1447,22 +1724,19 @@ class NaoqiBridge:
         ):
             present = ", ".join(str(p.person_id) for p in people.people) or "nobody"
             raise ValueError(f"person {person_id} is not present; present: {present}")
-        verb = "start_awareness"
-        self._running_robot()  # NotRunningError while stopped
         self._require_capability(
             verb, "awareness", "basic awareness (ALBasicAwareness)"
         )
         self._require_free(verb)
-        async with self._awareness_lock:
+        async with self._changing(), self._awareness_lock:
+            self._require_free(verb)
             current = self.awareness.value
-            was_running = current.running
             if person_id is None and current.engaged_person_id is not None:
                 await self._act(verb, lambda r: r.stop_awareness())
             await self._act(
                 verb, lambda r: r.start_awareness(engagement_mode, tracking_mode)
             )
-            if not was_running:
-                self._awareness_owned = True
+            self._note(awareness=AwarenessRead(True, engagement_mode, tracking_mode))
             if person_id is not None:
                 # Naoqi's answer is no verdict: a Nao answers True, the 2.1 and 2.8
                 # sims False with no reason logged, and both engage the person. The
@@ -1474,9 +1748,17 @@ class NaoqiBridge:
 
     async def stop_awareness(self) -> None:
         """Stop basic awareness; ``bridge.awareness`` then follows nobody."""
-        async with self._awareness_lock:
+        self._running_robot()  # NotRunningError while stopped
+        async with self._changing(), self._awareness_lock:
             await self._act("stop_awareness", lambda r: r.stop_awareness())
-            self._awareness_owned = False
+            current = self.awareness.value
+            self._note(
+                awareness=AwarenessRead(
+                    False,
+                    current.engagement_mode or "Unengaged",
+                    current.tracking_mode or "Head",
+                )
+            )
             await self._awareness.refresh(None)
 
     async def set_face_detection(self, enabled: bool) -> None:
@@ -1522,34 +1804,65 @@ class NaoqiBridge:
         motors on."""
         if enabled:
             self._require_free("set_breathing_enabled")
-            await self._require_awake("set_breathing_enabled")
-        await self._act(
-            "set_breathing_enabled", lambda r: r.set_breathing(chain_name, enabled)
-        )
+        else:
+            self._running_robot()  # NotRunningError while stopped
+        async with self._changing():
+            if enabled:
+                await self._require_awake("set_breathing_enabled")
+                self._require_free("set_breathing_enabled")  # again, after the awaits
+            await self._act(
+                "set_breathing_enabled",
+                lambda r: r.set_breathing(chain_name, enabled),
+            )
+            target = self._target
+            if target is not None:
+                target.set_breathing(chain_name, enabled)
 
     async def run_behavior(self, behavior_name: str) -> None:
         """Run an installed behavior (motors on); returns when it ends. Cancelling it
         stops the behavior."""
         self._require_free("run_behavior")
         self._require_alone("run_behavior", None, behavior_name, behavior_name)
+        await self._settled()
         await self._require_awake("run_behavior")
-        # Again, right before it is tracked: something may have started meanwhile.
-        self._require_free("run_behavior")
-        self._require_alone("run_behavior", None, behavior_name, behavior_name)
-        await self._run_behavior(behavior_name)
 
-    async def _run_behavior(self, behavior_name: str) -> None:
+        def ready() -> None:
+            # Again, right before it is tracked: something may have started meanwhile.
+            self._running_robot()  # the session may have stopped during the read
+            self._require_free("run_behavior")
+            self._require_alone("run_behavior", None, behavior_name, behavior_name)
+
+        await self._run_behavior(behavior_name, ready)
+
+    async def _run_behavior(
+        self, behavior_name: str, ready: Callable[[], None] | None = None
+    ) -> None:
         """Run a behavior, tracked in ``current_behaviors`` until it ends (or, when
-        cancelled, until it has stopped)."""
-        self._running_behaviors.append(behavior_name)
+        cancelled, until it has stopped). With ``restore_after_behaviors``, the state is
+        read before the first behavior and put back after the last, which this verb
+        waits for (specs/state.md "Restoring after behaviors"). ``ready`` runs once
+        the state is read, right before the behavior is tracked and sent, with no
+        await between: tracked means sent."""
         runs = self._behavior_runs
         run: asyncio.Future[Any] | None = None
+        tracked = False
+        session = self._session
+        restoring = self._config.state.restore_after_behaviors
+        if restoring:
+            self._behaviors_in_flight += 1
 
         def started(future: asyncio.Future[Any]) -> None:
             nonlocal run
             run = runs[behavior_name] = future
 
         try:
+            if restoring:
+                await self._settled()  # a restore in flight ends before the read
+                await self._before_behavior()
+            if ready is not None:
+                ready()
+            self._running_behaviors.append(behavior_name)
+            tracked = True
             await self._span(
                 "run_behavior",
                 lambda r: r.run_behavior(behavior_name),
@@ -1557,10 +1870,14 @@ class NaoqiBridge:
                 started,
             )
         finally:
-            if behavior_name in self._running_behaviors:
+            if tracked and behavior_name in self._running_behaviors:  # stop() clears it
                 self._running_behaviors.remove(behavior_name)
             if run is not None and runs.get(behavior_name) is run:
                 del runs[behavior_name]
+            if restoring and self._session == session:  # a later session restarts it
+                self._behaviors_in_flight -= 1
+                if self._behaviors_in_flight == 0:
+                    await self._after_behaviors()
 
     async def stop_behavior(self, behavior_name: str) -> None:
         """Stop a running behavior."""
@@ -1590,15 +1907,23 @@ class NaoqiBridge:
         "Exclusive behaviors")."""
         self._require_free(verb)
         self._require_alone(verb, kind, item_id, behavior_name)
+        await self._settled()
         await self._require_awake(verb)
-        self._require_free(verb)
-        self._require_alone(verb, kind, item_id, behavior_name)
         key = (kind, item_id)
-        self._running[key] = behavior_name
+        tracked = False
+
+        def track() -> None:
+            nonlocal tracked
+            self._running_robot()  # the session may have stopped during the read
+            self._require_free(verb)
+            self._require_alone(verb, kind, item_id, behavior_name)
+            self._running[key] = behavior_name
+            tracked = True
+
         try:
-            await self._run_behavior(behavior_name)
+            await self._run_behavior(behavior_name, track)
         finally:
-            if self._running.get(key) == behavior_name:
+            if tracked and self._running.get(key) == behavior_name:
                 del self._running[key]
 
     async def _stop(self, kind: str, known: Mapping[str, object], item_id: str) -> None:

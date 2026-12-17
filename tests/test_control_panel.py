@@ -33,6 +33,7 @@ from examples.control_panel.app import (  # noqa: E402
     DEFAULT_CONFIG_FILE,
     NO_SESSION,
     Launch,
+    awareness_modes,
     build_page,
     faces_markdown,
     open_panel,
@@ -58,6 +59,7 @@ from examples.control_panel.controller import (  # noqa: E402
     describe_touch,
     draw_faces,
     mirrored,
+    state_markdown,
 )
 from examples.control_panel.session import RobotSession  # noqa: E402
 from naoqi_bridge import (  # noqa: E402
@@ -202,6 +204,29 @@ def test_instant_verbs_dispatch_and_their_errors_reach_the_caller() -> None:
         )
         controller.rest()
         assert not controller.is_awake()
+
+
+def test_the_state_controls_set_the_robot_and_the_table_reads_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        FakeNaoqiRobot,
+        "ABILITIES",
+        frozenset({"background_movement", "listening_movement"}),
+    )
+    with ControlPanelController(PANEL) as controller:
+        controller.set_volume(35)
+        controller.set_autonomous_life("solitary")
+        controller.set_autonomous_ability("background_movement", True)
+        controller.set_eyes("blue")
+        with pytest.raises(NotSupportedError):
+            controller.set_autonomous_ability("blinking", True)
+        table = state_markdown(controller.read_state())
+    assert "| **volume** | 35 |" in table
+    assert "| **Autonomous Life** | solitary |" in table
+    assert "| **motors** | on |" in table  # solitary woke it, as NAOqi does
+    assert "background_movement on" in table and "blinking —" in table
+    assert "| **eyes** | blue |" in table
 
 
 def test_sit_is_refused_on_a_pepper_and_its_postures_say_why(
@@ -530,14 +555,20 @@ def test_a_session_starts_from_the_saved_config_and_locks_it_until_stopped(
     session = RobotSession()
     model = _model(tmp_path, session)
     model.save(
-        {"naoqi": {"backend": "fake", "awareness": {"engagement_mode": "SemiEngaged"}}}
+        {
+            "naoqi": {
+                "backend": "fake",
+                "state": {"awareness": {"engagement_mode": "SemiEngaged"}},
+            }
+        }
     )
 
     assert session.start(model) == []
     try:
         controller = session.require()
         assert controller.running
-        assert controller.bridge.config.awareness.engagement_mode == "SemiEngaged"
+        awareness = controller.bridge.config.state.awareness
+        assert awareness is not None and awareness.engagement_mode == "SemiEngaged"
         assert session.start(model) == [] and session.require() is controller
         with pytest.raises(RuntimeError):
             model.save(FAKE)  # in use: refused
@@ -785,3 +816,11 @@ def test_the_person_id_field_is_empty_for_automatic_and_a_whole_number_otherwise
     assert person_id(" 4 ") == 4
     with pytest.raises(ValueError, match="person id must be a whole number"):
         person_id("four")
+
+
+def test_the_awareness_controls_start_fully_engaged_unless_the_config_says() -> None:
+    assert awareness_modes(NaoqiBridgeConfig()) == ("FullyEngaged", "Head")
+    config = NaoqiBridgeConfig.from_dict(
+        {"state": {"awareness": {"engagement_mode": "SemiEngaged"}}}
+    )
+    assert awareness_modes(config) == ("SemiEngaged", "Head")

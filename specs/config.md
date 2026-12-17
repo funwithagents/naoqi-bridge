@@ -24,7 +24,7 @@ tests:
 
 One declarative description of *which robot and what to stream*. A `NaoqiBridge` is built from it, and each server wraps it in its own config. Today the same facts are spread over `NaoqiBridge` keyword arguments, server arguments and CLI flags. A config file makes a setup reproducible: switching from the robot to the fake becomes a one-word change in one file.
 
-It covers the **backend**, the **robot connection**, the **sim** a `sim` backend runs ([sim.md](sim.md)), the **streams** and the **viewer** ([viewer.md](viewer.md)). Other blocks are open questions below.
+It covers the **backend**, the **robot connection**, the **sim** a `sim` backend runs ([sim.md](sim.md)), the **streams**, **perception** ([perception.md](perception.md)), the robot's **state** ([state.md](state.md)), the **exclusive** behaviors ([bridge.md](bridge.md) "Exclusive behaviors") and the **viewer** ([viewer.md](viewer.md)). Other blocks are open questions below.
 
 ## Core concepts / Decided
 
@@ -47,7 +47,11 @@ It covers the **backend**, the **robot connection**, the **sim** a `sim` backend
     "faces": { "enabled": false },
     "people": { "enabled": false }
   },
-  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
+  "state": {
+    "awake": true,
+    "posture": "Stand",
+    "awareness": { "enabled": true, "engagement_mode": "SemiEngaged", "tracking_mode": "Head" }
+  },
   "exclusive": {
     "kinds": ["app"],
     "behaviors": ["taichi-dance-free"]
@@ -72,7 +76,7 @@ class NaoqiBridgeConfig:
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
-    awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
+    state: StateSettings = field(default_factory=StateSettings)
     exclusive: ExclusiveSettings = field(default_factory=ExclusiveSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
@@ -96,7 +100,21 @@ class PerceptionSettings:
     people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)  # enabled: bool = False
 
 @dataclass
-class AwarenessSettings:   # awareness.md "Config: the `awareness` block"
+class StateSettings:       # state.md "The `state` block": every field None leaves it as found
+    autonomous_life: AutonomousLifeState | None = None   # "disabled" | "solitary" | "interactive" | "safeguard"
+    awake: bool | None = None
+    posture: str | None = None
+    breathing: Mapping[BreathChain, bool] | None = None   # Body, Arms, Head, LArm, RArm, Legs; applied in order
+    awareness: AwarenessSettings | None = None
+    abilities: AbilitySettings = field(default_factory=AbilitySettings)  # blinking, background_movement, listening_movement, speaking_movement: bool | None
+    leds: LedSettings = field(default_factory=LedSettings)              # eyes: str | None
+    language: str | None = None
+    volume: int | None = None                              # 0–100
+    restore_after_behaviors: bool = True
+    restore_at_stop: bool = True
+
+@dataclass
+class AwarenessSettings:   # awareness.md "Config: `state.awareness`"
     enabled: bool = False
     engagement_mode: EngagementMode = "Unengaged"   # "Unengaged" | "SemiEngaged" | "FullyEngaged"
     tracking_mode: TrackingMode = "Head"            # "Head" | "BodyRotation" | "WholeBody" | "MoveContextually"
@@ -118,6 +136,7 @@ class ViewerSettings:
 ```
 
 - Every block is optional. Missing blocks and fields take the defaults above. **A default is declared once**, on the dataclass field; the loaders read it from there (`dataclasses.fields`), so a default can't drift between direct construction and JSON.
+- **The default config moves nothing.** Every field of `state` is `None` by default, "leave it as found" ([state.md](state.md)); the top-level `awareness` block of 1.0 is now `state.awareness`, and the old key is a `ConfigError` naming it.
 - **The default backend is `fake`.** A real Nao has no usable default address, so `NaoqiBridgeConfig()` is valid and offline. A real robot always means an explicit config with `robot.ip`; a simulated one, `backend: "sim"`.
 
 ### The `exclusive` block
@@ -165,7 +184,7 @@ The callbacks (`on_touch`, `on_joints`, `on_audio`) are **removed**. The config 
 | audio | `streams.audio.enabled`, `channel` | `bridge.audio_input(preroll_s=0.0)` and `bridge.mic` | [microphone.md](microphone.md): one feed, a ring, any number of subscribers |
 | cameras | `streams.cameras.top` / `.bottom`: `enabled`, `resolution`, `fps` | `bridge.cameras["top"]` / `["bottom"]`: `latest()`, `frames()`, `wait_for` | [camera.md](camera.md): one feed per camera, pulled at `fps`, the newest frame with the camera's pose on an `Observable` |
 | depth camera | `streams.depth_camera`: `enabled`, `resolution`, `fps` | `bridge.depth_camera`: `latest()`, `frames()`, `wait_for` | [depth_camera.md](depth_camera.md): the colour feeds' pull, `DepthFrame`s in millimetres; a robot without one fails `connect()` with `NotSupportedError` |
-| perception | `perception.faces.enabled`, `perception.people.enabled`; `bridge.awareness`: none, always on; awareness itself started by `awareness.enabled` ([awareness.md](awareness.md)) | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
+| perception | `perception.faces.enabled`, `perception.people.enabled`; `bridge.awareness`: none, always on; awareness itself started or stopped by `state.awareness` ([awareness.md](awareness.md), [state.md](state.md)) | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
 
 - **Posture has no switch either**, for the same reason: two `ALMemory` subscribers on Naoqi's posture events and a read at `start()` ([bridge.md](bridge.md), "Posture").
 - **Touch has no switch.** It is three `ALMemory` subscribers that fire only when a sensor changes: no task, no bandwidth, nothing to save by leaving it off. `start()` subscribes it on every backend, so `on_touch` emits without configuration, and a handler that never fires means the sensor wasn't pressed, not a forgotten flag. `streams.touch` is an unknown key, so a config from before this rule fails at load, naming it.
@@ -229,4 +248,4 @@ Every profile but `full.json` streams the joints (0.2 s), the front microphone a
 
 ## Open questions
 
-1. **More blocks.** Motion (posture speed and tries), session state (what the robot does at start/stop: eye colors, wake up, breathing, TTS language) and catalog rules (reaction tags, system packages, for other robots or Naoqi versions) are candidates for optional blocks. Deferred until needed; adding one doesn't break existing files.
+1. **More blocks.** Motion (posture speed and tries) and catalog rules (reaction tags, system packages, for other robots or Naoqi versions) are candidates for optional blocks. Deferred until needed; adding one doesn't break existing files.

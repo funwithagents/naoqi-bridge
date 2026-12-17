@@ -276,7 +276,7 @@ def test_fake_camera_repeats_a_frame_within_its_period_and_moves_on_after():
     robot.subscribe_camera("top", "qqvga", 20)  # a 50 ms period
     first = robot.read_camera("top")
     assert robot.read_camera("top") is first  # the same frame again, as Naoqi does
-    time.sleep(0.06)
+    time.sleep(0.08)  # past one period, short of two: margin for coarse clocks
     second = robot.read_camera("top")
     assert first is not None and second is not None
     assert second.naoqi_ts == pytest.approx(first.naoqi_ts + 0.05)

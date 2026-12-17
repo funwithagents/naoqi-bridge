@@ -59,7 +59,7 @@ def test_the_schema_has_the_backend_field_and_the_blocks_as_raw_json() -> None:
         "robot",
         "streams",
         "perception",
-        "awareness",
+        "state",
         "sim",
         "exclusive",
         "viewer",
@@ -342,7 +342,7 @@ def test_the_probe_connects_reads_the_robot_and_disconnects_quietly(
     config = {
         "streams": {"audio": {"enabled": True}, "cameras": {"top": {"enabled": True}}},
         "perception": {"faces": {"enabled": True}},
-        "awareness": {"enabled": True},
+        "state": {"awake": True, "awareness": {"enabled": True}},
     }
     outcome = setup.probe(config)
     assert outcome["ok"] is True

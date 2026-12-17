@@ -40,10 +40,25 @@
       "enabled": true
     }
   },
-  "awareness": {
-    "enabled": false,
-    "engagement_mode": "Unengaged",
-    "tracking_mode": "Head"
+  "state": {
+    "autonomous_life": null,
+    "awake": null,
+    "posture": null,
+    "breathing": null,
+    "awareness": null,
+    "abilities": {
+      "blinking": null,
+      "background_movement": null,
+      "listening_movement": null,
+      "speaking_movement": null
+    },
+    "leds": {
+      "eyes": null
+    },
+    "language": null,
+    "volume": null,
+    "restore_after_behaviors": true,
+    "restore_at_stop": true
   },
   "exclusive": {
     "kinds": [],

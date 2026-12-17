@@ -13,9 +13,13 @@ from .bridge import (
 )
 from .camera import CameraFrame, DepthFrame
 from .config import (
+    Ability,
+    AbilitySettings,
     AudioStream,
+    AutonomousLifeState,
     AwarenessSettings,
     Backend,
+    BreathChain,
     CameraResolution,
     CameraStream,
     CameraStreams,
@@ -25,12 +29,14 @@ from .config import (
     ExclusiveKind,
     ExclusiveSettings,
     JointsStream,
+    LedSettings,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
     RobotSettings,
     SimSettings,
     SimSpawn,
+    StateSettings,
     StreamSettings,
     ViewerSettings,
 )
@@ -57,6 +63,7 @@ from .perception import (
     PersonDeparture,
 )
 from .robot import (
+    AwarenessRead,
     Camera,
     EngagementMode,
     RobotCapability,
@@ -64,14 +71,20 @@ from .robot import (
     TouchPart,
     TrackingMode,
 )
+from .state import RobotState
 
 __all__ = [
     "CHANGE_HISTORY",
+    "Ability",
+    "AbilitySettings",
     "AudioStream",
+    "AutonomousLifeState",
+    "AwarenessRead",
     "AwarenessReport",
     "AwarenessSettings",
     "Backend",
     "BehaviorInfos",
+    "BreathChain",
     "BridgeError",
     "BusyError",
     "Camera",
@@ -92,6 +105,7 @@ __all__ = [
     "FaceReport",
     "JointsState",
     "JointsStream",
+    "LedSettings",
     "LocalizedString",
     "MicChunk",
     "MotorsOffError",
@@ -114,8 +128,10 @@ __all__ = [
     "RobotInfo",
     "RobotModel",
     "RobotSettings",
+    "RobotState",
     "SimSettings",
     "SimSpawn",
+    "StateSettings",
     "StreamSettings",
     "TouchEvent",
     "TouchPart",

@@ -10,7 +10,7 @@ recording every command. ``build_robot`` selects one from the bridge config.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -66,6 +66,7 @@ __all__ = [
     "PostureKey",
     "RobotConnectionError",
     "RobotRead",
+    "StateRead",
     "TouchCallback",
     "TouchPart",
     "TrackingMode",
@@ -251,6 +252,23 @@ class AwarenessRead:
     tracking_mode: str
 
 
+@dataclass(frozen=True)
+class StateRead:
+    """The robot's state as NAOqi answers it (specs/state.md "The seam"): every field
+    ``None`` when its read failed; an ability ``None`` when the robot lacks it. The
+    LEDs can't be read, so they're not here."""
+
+    autonomous_life: str | None
+    awake: bool | None
+    posture: str | None
+    posture_family: str | None
+    breathing: Mapping[str, bool | None]  # the leaves: Head, LArm, RArm, Legs
+    awareness: AwarenessRead | None
+    abilities: Mapping[str, bool | None]  # blinking, background_movement, …
+    language: str | None
+    volume: int | None
+
+
 class RobotConnectionError(RuntimeError):
     """The robot could not be reached, or the real backend lacks the ``qi`` package."""
 
@@ -275,6 +293,11 @@ class NaoqiRobot(Protocol):
     def unsubscribe_posture(self) -> None: ...
     def set_breathing(self, chain_name: str, enabled: bool) -> None: ...
     def fade_eyes(self, color: str) -> None: ...
+    def read_state(self) -> StateRead: ...
+    def set_autonomous_life(self, state: str) -> None: ...
+    def set_ability(self, ability: str, enabled: bool) -> None: ...
+    def set_volume(self, volume: int) -> None: ...
+    def set_awareness_modes(self, engagement_mode: str, tracking_mode: str) -> None: ...
     def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None: ...
     def stop_awareness(self) -> None: ...
     def read_awareness(self) -> AwarenessRead: ...

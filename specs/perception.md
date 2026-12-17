@@ -155,7 +155,7 @@ class PerceptionSettings(JsonConfig):
 
 - Off by default: subscribing makes the robot process its camera, which the default config never asks for.
 - A block of its own, beside `streams`, because its switches also have verbs and because each one starts processing on the robot, where a stream only reads what NAOqi already produces.
-- Awareness, which moves the robot, has a block of its own ([awareness.md](awareness.md) "Config: the `awareness` block").
+- Awareness, which moves the robot, is part of the robot's state, not a `perception` switch: `state.awareness` ([awareness.md](awareness.md) "Config: `state.awareness`").
 
 ### Lifecycle
 

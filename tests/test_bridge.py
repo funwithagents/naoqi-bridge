@@ -41,6 +41,7 @@ from naoqi_bridge.config import (
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
+    StateSettings,
     StreamSettings,
 )
 from naoqi_bridge.fake_robot import (
@@ -700,20 +701,31 @@ def test_on_a_fresh_fake_behaviors_run_until_stopped():
     assert elapsed < 1.0  # ended by the stop, not by the 5 s
 
 
-def test_stop_releases_long_running_behaviors_and_clears_tracking():
-    async def run() -> tuple[bool, tuple[str, ...]]:
+def test_stop_stops_what_still_runs_and_clears_tracking():
+    # As the stop verbs do: the behavior and the speech end on the robot, and
+    # their verbs return.
+    async def run() -> tuple[bool, tuple[str, ...], list[str], list[str]]:
         bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
         await bridge.start()
         await bridge.wake_up()
-        fake(bridge).behavior_duration_s = 5.0
+        robot.behavior_duration_s = 5.0
+        robot.speech_duration_s = 5.0
         app = asyncio.create_task(bridge.run_app("follow-me"))
         await wait_until(lambda: bridge.current_apps == ("follow-me",))
+        speech = asyncio.create_task(bridge.say("a long sentence"))
+        await wait_until(lambda: "say" in command_names(robot))
         await bridge.stop()
         async with asyncio.timeout(1.0):
-            await app
-        return bridge.running, bridge.current_apps
+            await asyncio.gather(app, speech)
+        commands = command_names(robot)
+        await bridge.disconnect()
+        return bridge.running, bridge.current_apps, robot.running_behaviors, commands
 
-    assert asyncio.run(run()) == (False, ())
+    running, apps, on_robot, commands = asyncio.run(run())
+    assert (running, apps, on_robot) == (False, (), [])
+    assert {"stop_behavior", "stop_speech"} <= set(commands)
 
 
 # --- Cancellation -------------------------------------------------------------
@@ -1169,7 +1181,15 @@ def test_stop_after_connect_keeps_the_connection_for_the_next_session():
         "unsubscribe_touch",
         "unsubscribe_posture",
     ]
-    assert commands == ["connect", *session, *session[:3], "wake_up", *session[3:]]
+    # The second session found the robot at rest: stop() rests it again.
+    assert commands == [
+        "connect",
+        *session,
+        *session[:3],
+        "wake_up",
+        "rest",
+        *session[3:],
+    ]
     assert not robot.connected and not connected
 
 
@@ -1412,7 +1432,7 @@ def test_perception_and_awareness_the_robot_lacks_are_skipped_with_a_warning(
             faces=PerceptionModuleSettings(enabled=True),
             people=PerceptionModuleSettings(enabled=True),
         ),
-        awareness=AwarenessSettings(enabled=True),
+        state=StateSettings(awareness=AwarenessSettings(enabled=True)),
     )
 
     async def run() -> list[str]:
@@ -1432,7 +1452,7 @@ def test_perception_and_awareness_the_robot_lacks_are_skipped_with_a_warning(
     with caplog.at_level("WARNING"):
         commands = asyncio.run(run())
     assert commands == ["connect", "subscribe_touch", "subscribe_posture"]
-    for key in ("perception.faces", "perception.people", "awareness is ignored"):
+    for key in ("perception.faces", "perception.people", "state.awareness is ignored"):
         assert key in caplog.text
 
 

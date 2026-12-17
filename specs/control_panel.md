@@ -56,7 +56,7 @@ examples/configs/
 - **From its folder** (the default). The folder (app-setup's default, `~/.config/naoqi-bridge-control-panel`) holds the saved config (`config.json`), the `.env` and the launch choice (`launch.json`). An empty folder starts from the **default config**, [examples/configs/full.json](../examples/configs/full.json), every field of the bridge config, which app-setup writes there at first launch:
   - `backend: "fake"`, so a first launch runs on any machine with nothing to install, and every control answers.
   - Every stream the panel shows: joints every 0.2 s, audio, the top camera at QVGA 10 fps. The bottom camera is present but off, and so is the depth camera (a NAO has none).
-  - Face detection and people perception on, awareness off (it moves the robot).
+  - Face detection and people perception on. The `state` block names every field, each `null`: the session sets nothing on the robot (awareness, which moves it, included), puts back what a behavior changed, and puts back the state it found at Stop ([state.md](state.md)).
   - A `sim` block for NAOqi 2.1 with naoqi-sim's window (the head cameras and the people drawn in it) and the top camera fed by the webcam, a disabled `viewer` block, nothing exclusive, and an empty `robot.ip`. Changing `backend` to `sim` runs the simulator. Changing it to `real` asks for the address, and `check_config` says so (`robot.ip is required for the real backend`).
 - **From a config file** (`--config FILE`). The file runs as it is: it is read, never written. The Setup tab shows it read-only (Check, Install, Prepare and Test still work, with no Save), and the file's directory is where its `.env` is. The session starts at launch unless `--no-start`, since naming a file to run is asking for it to run. A missing or unreadable file stops the launch with the reason (`parser.error`). The folder is not touched.
 - **A config app** (`examples/config_app/`). `python -m examples.config_app FILE` serves app-setup's `config_page` over the file: the panel's `APP`, `add_config_app_arguments`, `open_config_app`, and the Setup tab with Save writing the bare document back to the file, with no session. The file must exist (copy a profile of [examples/configs/](../examples/configs/)); a missing one is refused with the reason. `--port` defaults to Gradio's (the first free port from 7860), so it can run next to the panel.
@@ -76,6 +76,7 @@ examples/configs/
   - `set_language(language)`, `set_eyes(color)`, `set_breathing(enabled, chain)`
   - `start_awareness(engagement_mode, tracking_mode, person_id=None)`, `stop_awareness()`
   - `set_face_detection(enabled)`, `set_people_perception(enabled)`
+  - `read_state()`, `set_volume(volume)`, `set_autonomous_life(state)`, `set_autonomous_ability(ability, enabled)` ([state.md](state.md) "Verbs")
 
   Bridge errors (`MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, …) and `ValueError`s reach the caller unchanged.
 - **Spanning verbs block for their whole effect and can be stopped from another thread.** Each takes one **slot**:
@@ -141,10 +142,10 @@ The Robot tab reads top to bottom:
   2. **Motors and posture**: Wake up, Rest, Stand, Sit, Stop move, in one row. Sit is greyed on a robot whose postures have no `Sit` (a Pepper), from `robot_info` at each Start.
   3. **Awareness and perception**: engagement mode and tracking mode dropdowns, a person id (a textbox, empty by default: automatic; a whole number otherwise, else a `ValueError` toast), Start awareness and Stop awareness, then two checkboxes, Face detection and People perception, applied on user input.
   4. **Speak and play**: the text with Say and Stop; the catalog as a two-by-two grid (Dance and Reaction, then Body action and App), each a dropdown of the cached catalog (exclusive items marked `· exclusive`) with Play and Stop; a behaviour's Naoqi name with Run and Stop.
-  5. **Settings**, folded: the speech language (`English`, `French`) with Set, the eyes' colour (the seven colours `change_eyes_color` takes) with Apply, a breathing chain (`Body`, `Legs`, `Arms`, `LArm`, `RArm`, `Head`) with On and Off.
+  5. **Robot state and settings**, folded: the speech language (`English`, `French`) with Set, the eyes' colour (the seven colours `change_eyes_color` takes) with Apply, a breathing chain (`Body`, `Legs`, `Arms`, `LArm`, `RArm`, `Head`) with On and Off; an Autonomous Life dropdown (`disabled`, `solitary`, `interactive`, `safeguard`) with Set, an ability dropdown (`blinking`, `background_movement`, `listening_movement`, `speaking_movement`) with On and Off, a volume slider (0 to 100) with Set; and Read the state, which shows `read_state()` as a table (`state_markdown`): a field NAOqi couldn't read, or an ability the robot lacks, as `—`. Read on demand, not on the timer: it is about fifteen NAOqi calls.
   6. **Logs**, folded, three tabs: **Log**, the last 50 outcomes (each verb's completion, stop or error, timestamped); **Events**, `events()` newest first; and **Joints**, `joints()` as a two-column table in degrees.
 
-  The controls take their initial values from the saved config when the page is built, and again from the session's config at each Start: the perception checkboxes, the awareness modes, the catalog, Sit's availability.
+  The controls take their initial values from the saved config when the page is built, and again from the session's config at each Start: the perception checkboxes, the awareness modes (`state.awareness`'s, or `FullyEngaged` and `Head` when it is `null`), the catalog, Sit's availability.
 - **Every handler is a named endpoint** (`api_name` is the verb, plus `refresh`, `refresh_camera`), so the panel doubles as a small HTTP API: `gradio_client.Client(url).predict("eagle-dance", api_name="/dance")` drives the same controller from a script.
 - **Errors never crash a handler.** A `BridgeError` or `ValueError` from a verb becomes a `gr.Error` toast with the exception's message and a log line. A stopped spanning verb logs "stopped", a completed one "done", a stop "stopped N".
 
@@ -161,6 +162,7 @@ The panel shows what the bridge reports, so a backend's limits show as they are:
 - **Bring-up and teardown.** The catalog is cached, a bring-up that fails is re-raised, and a stop during bring-up unwinds.
 - **Instant verbs** dispatch, and their errors reach the caller (`MotorsOffError` on Stand with the motors off; `NotSupportedError` on Sit with the fake set to a Pepper).
 - **`snapshot()`** follows the motors, the posture and touch.
+- **The state controls** set the volume, Autonomous Life and an ability, an ability the robot lacks refused, and `state_markdown` reads them back.
 - **The spanning verbs stopped mid-flight from another thread**, one per slot kind: speech, a posture move, a dance. The robot stops, the verb returns `False`, and the session is still usable.
 - **The faces and people.** `face_view` projects a face to the expected box, `draw_faces` marks its pixels and stamps its label, and a face found in the other camera is not drawn.
 - **The events** follow an arrival, an awareness engagement, a touch and a departure at a stop. The `describe_*` functions name each transition.

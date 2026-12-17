@@ -19,7 +19,7 @@ from __future__ import annotations
 import importlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -29,18 +29,26 @@ if TYPE_CHECKING:
     from naoqi_viewer import NaoqiViewerConfig
 
 __all__ = [
+    "ABILITIES",
     "AUDIO_CHANNELS",
+    "AUTONOMOUS_LIFE_STATES",
     "BACKENDS",
+    "BREATH_CHAINS",
+    "BREATH_LEAVES",
     "CAMERA_RESOLUTIONS",
     "DEPTH_CAMERA_RESOLUTIONS",
     "ENGAGEMENT_MODES",
     "EXCLUSIVE_KINDS",
     "SIM_SPAWNS",
     "TRACKING_MODES",
+    "Ability",
+    "AbilitySettings",
     "AudioChannel",
     "AudioStream",
+    "AutonomousLifeState",
     "AwarenessSettings",
     "Backend",
+    "BreathChain",
     "CameraResolution",
     "CameraStream",
     "CameraStreams",
@@ -52,6 +60,7 @@ __all__ = [
     "ExclusiveSettings",
     "JointsStream",
     "JsonConfig",
+    "LedSettings",
     "MissingExtraError",
     "NaoqiBridgeConfig",
     "PerceptionModuleSettings",
@@ -60,6 +69,7 @@ __all__ = [
     "RobotSettings",
     "SimSettings",
     "SimSpawn",
+    "StateSettings",
     "StreamSettings",
     "TrackingMode",
     "ViewerSettings",
@@ -101,6 +111,35 @@ TRACKING_MODES: tuple[TrackingMode, ...] = (
     "MoveContextually",
 )
 SIM_SPAWNS: tuple[SimSpawn, ...] = ("never", "auto", "always")
+
+# The robot's state (specs/state.md): Autonomous Life's states, the chains breathing
+# takes (the groups and the four leaves the state holds), the autonomous abilities.
+type AutonomousLifeState = Literal["disabled", "solitary", "interactive", "safeguard"]
+AUTONOMOUS_LIFE_STATES: tuple[AutonomousLifeState, ...] = (
+    "disabled",
+    "solitary",
+    "interactive",
+    "safeguard",
+)
+type BreathChain = Literal["Body", "Arms", "Head", "LArm", "RArm", "Legs"]
+BREATH_CHAINS: tuple[BreathChain, ...] = (
+    "Body",
+    "Arms",
+    "Head",
+    "LArm",
+    "RArm",
+    "Legs",
+)
+BREATH_LEAVES: tuple[BreathChain, ...] = ("Head", "LArm", "RArm", "Legs")
+type Ability = Literal[
+    "blinking", "background_movement", "listening_movement", "speaking_movement"
+]
+ABILITIES: tuple[Ability, ...] = (
+    "blinking",
+    "background_movement",
+    "listening_movement",
+    "speaking_movement",
+)
 CAMERA_RESOLUTIONS: tuple[CameraResolution, ...] = ("qqvga", "qvga", "vga", "4vga")
 DEPTH_CAMERA_RESOLUTIONS: tuple[DepthCameraResolution, ...] = ("qqvga", "qvga")
 # The frame rates a camera stream may ask of Naoqi, inclusive.
@@ -441,9 +480,8 @@ class PerceptionModuleSettings(JsonConfig):
 
 @dataclass(frozen=True)
 class AwarenessSettings(JsonConfig):
-    """Whether the bridge starts Naoqi's basic awareness at ``start()``, and in which
-    modes (specs/awareness.md "Config"): a behaviour that moves the robot, so a block
-    of its own beside ``perception``; a session that started it stops it."""
+    """Basic awareness as ``state.awareness`` sets it at ``start()`` (specs/state.md):
+    started in the two modes, or stopped."""
 
     enabled: bool = False
     engagement_mode: EngagementMode = "Unengaged"
@@ -458,6 +496,142 @@ class AwarenessSettings(JsonConfig):
             enabled=as_bool,
             engagement_mode=as_choice(ENGAGEMENT_MODES),
             tracking_mode=as_choice(TRACKING_MODES),
+        )
+
+
+def _optional[T](read: Reader[T]) -> Reader[T | None]:
+    """``read``, or ``None`` for a JSON ``null``: "leave it as found"."""
+
+    def optional(value: Any, key: str) -> T | None:
+        return None if value is None else read(value, key)
+
+    return optional
+
+
+def _as_breathing(value: Any, key: str) -> dict[BreathChain, bool]:
+    if not isinstance(value, dict):
+        raise ConfigError(f"must be an object of chains, got {value!r}", key=key)
+    obj: dict[Any, Any] = value
+    read_chain: Reader[BreathChain] = as_choice(BREATH_CHAINS)
+    return {
+        read_chain(chain, key_path(key, str(chain))): as_bool(
+            on, key_path(key, str(chain))
+        )
+        for chain, on in obj.items()
+    }
+
+
+@dataclass(frozen=True)
+class AbilitySettings(JsonConfig):
+    """The autonomous abilities ``state`` sets at ``start()``; ``None``: leave it."""
+
+    blinking: bool | None = None
+    background_movement: bool | None = None
+    listening_movement: bool | None = None
+    speaking_movement: bool | None = None
+
+    def items(self) -> list[tuple[Ability, bool]]:
+        """The abilities set, in order."""
+        return [
+            (ability, on)
+            for ability in ABILITIES
+            if (on := getattr(self, ability)) is not None
+        ]
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        flag = _optional(as_bool)
+        return parse_block(cls, data, path, **dict.fromkeys(ABILITIES, flag))
+
+
+@dataclass(frozen=True)
+class LedSettings(JsonConfig):
+    """The LEDs ``state`` sets at ``start()``: the eyes' colour, a name NAOqi knows
+    (``white``, ``red``…); ``None``: leave them."""
+
+    eyes: str | None = None
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(cls, data, path, eyes=_optional(as_str))
+
+
+@dataclass(frozen=True)
+class StateSettings(JsonConfig):
+    """The robot's state (specs/state.md "The `state` block"): what ``start()`` sets,
+    each field ``None`` to leave it as found, and whether the bridge restores the state
+    after its behaviors and at ``stop()``."""
+
+    autonomous_life: AutonomousLifeState | None = None
+    awake: bool | None = None
+    posture: str | None = None
+    # Chains to switches, applied in order: {"Body": false, "Arms": true}.
+    breathing: Mapping[BreathChain, bool] | None = None
+    awareness: AwarenessSettings | None = None
+    abilities: AbilitySettings = field(default_factory=AbilitySettings)
+    leds: LedSettings = field(default_factory=LedSettings)
+    language: str | None = None
+    volume: int | None = None
+    restore_after_behaviors: bool = True
+    restore_at_stop: bool = True
+
+    def __post_init__(self) -> None:
+        _require(
+            self.autonomous_life is None
+            or self.autonomous_life in AUTONOMOUS_LIFE_STATES,
+            "autonomous_life",
+            f"must be one of {', '.join(map(repr, AUTONOMOUS_LIFE_STATES))}, "
+            f"got {self.autonomous_life!r}",
+        )
+        _require(
+            self.posture is None or bool(self.posture),
+            "posture",
+            "must not be empty",
+        )
+        _require(
+            not (self.posture is not None and self.awake is False),
+            "posture",
+            "needs the motors on: it can't be set with awake false",
+        )
+        for chain in self.breathing or {}:
+            _require(
+                chain in BREATH_CHAINS,
+                f"breathing.{chain}",
+                f"is not a chain; expected one of {', '.join(BREATH_CHAINS)}",
+            )
+        _require(
+            self.volume is None
+            or (
+                not isinstance(self.volume, bool)
+                and isinstance(self.volume, int)
+                and 0 <= self.volume <= 100
+            ),
+            "volume",
+            f"must be an integer from 0 to 100, got {self.volume!r}",
+        )
+        _require(
+            self.language is None or bool(self.language),
+            "language",
+            "must not be empty",
+        )
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(
+            cls,
+            data,
+            path,
+            autonomous_life=_optional(as_choice(AUTONOMOUS_LIFE_STATES)),
+            awake=_optional(as_bool),
+            posture=_optional(as_str),
+            breathing=_optional(_as_breathing),
+            awareness=_optional(AwarenessSettings.parse),
+            abilities=AbilitySettings.parse,
+            leds=LedSettings.parse,
+            language=_optional(as_str),
+            volume=_optional(as_int),
+            restore_after_behaviors=as_bool,
+            restore_at_stop=as_bool,
         )
 
 
@@ -650,7 +824,7 @@ class NaoqiBridgeConfig(JsonConfig):
     robot: RobotSettings = field(default_factory=RobotSettings)
     streams: StreamSettings = field(default_factory=StreamSettings)
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
-    awareness: AwarenessSettings = field(default_factory=AwarenessSettings)
+    state: StateSettings = field(default_factory=StateSettings)
     exclusive: ExclusiveSettings = field(default_factory=ExclusiveSettings)
     sim: SimSettings = field(default_factory=SimSettings)
     viewer: ViewerSettings = field(default_factory=ViewerSettings)
@@ -685,6 +859,11 @@ class NaoqiBridgeConfig(JsonConfig):
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
+        if isinstance(data, dict) and "awareness" in data:
+            raise ConfigError(
+                "has moved into the state block: use state.awareness (specs/state.md)",
+                key=key_path(path, "awareness"),
+            )
         return parse_block(
             cls,
             data,
@@ -693,7 +872,7 @@ class NaoqiBridgeConfig(JsonConfig):
             robot=RobotSettings.parse,
             streams=StreamSettings.parse,
             perception=PerceptionSettings.parse,
-            awareness=AwarenessSettings.parse,
+            state=StateSettings.parse,
             exclusive=ExclusiveSettings.parse,
             sim=SimSettings.parse,
             viewer=ViewerSettings.parse,

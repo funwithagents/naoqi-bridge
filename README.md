@@ -93,6 +93,7 @@ The bridge starts a Nao v5 in a window, speaking on your loudspeaker, and stops 
 | Apps | `get_app_behaviors()`, `run_app(app_id)`, `stop_app(app_id)` |
 | Any installed behavior | `run_behavior(behavior_name)`, `stop_behavior(behavior_name)` |
 | Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`, `start_awareness(...)`, `stop_awareness()` |
+| The robot's state | `read_state()`, `is_awake()`, `set_volume(volume)`, `set_autonomous_life(state)`, `set_autonomous_ability(ability, enabled)` |
 
 Dances, reactions, body actions and apps are a catalog the bridge builds from the packages installed on the robot.
 
@@ -109,7 +110,7 @@ Dances, reactions, body actions and apps are a catalog the bridge builds from th
 
 **The lifecycle.** `async with` runs a session. A host that wants the slow part done early calls `connect()` (the sim, the robot, the checks; nothing subscribed, nothing moves), then `start()` and `stop()` as often as it likes, then `disconnect()`.
 
-**Around it.** One JSON config holds the backend, the robot's address, the streams, the simulator and the viewer; changing `backend` moves a program between the robot, the simulator and the fake. The fake records every command for unit tests, and a shipped pytest harness runs live tests on a simulator or a robot.
+**Around it.** One JSON config holds the backend, the robot's address, the streams, perception, the robot's state, the behaviors that run alone, the simulator and the viewer; changing `backend` moves a program between the robot, the simulator and the fake. The fake records every command for unit tests, and a shipped pytest harness runs live tests on a simulator or a robot.
 
 [docs/reference/api.md](docs/reference/api.md) is the full reference and [docs/features.md](docs/features.md) the full feature list.
 

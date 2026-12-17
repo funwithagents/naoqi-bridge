@@ -99,10 +99,11 @@ class Awareness:
     async def refresh(self, engaged: int | None) -> None:
         """Read awareness's state from Naoqi and publish it with ``engaged``, whom the
         bridge asked for; a read that fails is logged and keeps the last state. Stopped,
-        it follows nobody, which Naoqi may not report."""
+        it follows nobody, which Naoqi may not report. A no-op when awareness isn't
+        followed (a robot without it, a session stopped)."""
         robot = self._robot
         if robot is None:
-            raise RuntimeError("awareness is not started")
+            return
         try:
             read: AwarenessRead | None = await asyncio.to_thread(robot.read_awareness)
         except Exception:

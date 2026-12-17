@@ -42,10 +42,16 @@ from examples.control_panel.controller import (
     PeopleView,
     draw_faces,
     mirrored,
+    state_markdown,
 )
 from examples.control_panel.session import SECTION, RobotSession
 from naoqi_bridge import BridgeError, NaoqiBridgeConfig
-from naoqi_bridge.config import ENGAGEMENT_MODES, TRACKING_MODES
+from naoqi_bridge.config import (
+    ABILITIES,
+    AUTONOMOUS_LIFE_STATES,
+    ENGAGEMENT_MODES,
+    TRACKING_MODES,
+)
 from naoqi_bridge.robot import CAMERAS
 
 log = logging.getLogger(__name__)
@@ -89,6 +95,17 @@ LANGUAGES = ("English", "French")
 EYE_COLORS = ("white", "red", "green", "blue", "yellow", "magenta", "cyan")
 BREATHING_CHAINS = ("Body", "Legs", "Arms", "LArm", "RArm", "Head")
 NO_SESSION = "— (no session)"
+
+
+def awareness_modes(config: NaoqiBridgeConfig) -> tuple[str, str]:
+    """The awareness modes the controls start on: the config's ``state.awareness``, or,
+    when it leaves awareness alone, FullyEngaged (awareness stays on whom it engages,
+    what a person driving the panel by hand wants) and the head."""
+    awareness = config.state.awareness
+    if awareness is None:
+        return "FullyEngaged", TRACKING_MODES[0]
+    return awareness.engagement_mode, awareness.tracking_mode
+
 
 # The log is a plain list of lines, newest first, trimmed to LOG_LINES.
 Log = list[str]
@@ -343,8 +360,7 @@ def _control_values(
         gr.update(interactive=not postures or "Sit" in postures),
         config.perception.faces.enabled,
         config.perception.people.enabled,
-        config.awareness.engagement_mode,
-        config.awareness.tracking_mode,
+        *awareness_modes(config),
         gr.update(choices=cameras, value=cameras[0] if cameras else None),
     ]
 
@@ -436,16 +452,13 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
 
     with gr.Column(variant="panel", elem_classes="section"):
         gr.Markdown("## Awareness and perception")
+        engagement_mode, tracking_mode = awareness_modes(config)
         with gr.Row(equal_height=True):
             engagement = gr.Dropdown(
-                list(ENGAGEMENT_MODES),
-                value=config.awareness.engagement_mode,
-                label="Engagement",
+                list(ENGAGEMENT_MODES), value=engagement_mode, label="Engagement"
             )
             tracking = gr.Dropdown(
-                list(TRACKING_MODES),
-                value=config.awareness.tracking_mode,
-                label="Tracking",
+                list(TRACKING_MODES), value=tracking_mode, label="Tracking"
             )
             # A textbox: gr.Number shows 0 for no value, which reads as person 0.
             person = gr.Textbox(
@@ -496,14 +509,30 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
             run_behavior = gr.Button("Run", scale=1)
             stop_behavior = gr.Button("Stop", variant="stop", scale=1)
 
-    with gr.Accordion("Settings", open=False), gr.Row(equal_height=True):
-        language = gr.Dropdown(list(LANGUAGES), value="English", label="Language")
-        set_language = gr.Button("Set", scale=0)
-        eyes = gr.Dropdown(list(EYE_COLORS), value="white", label="Eyes")
-        set_eyes = gr.Button("Apply", scale=0)
-        chain = gr.Dropdown(list(BREATHING_CHAINS), value="Body", label="Breathing")
-        breathe_on = gr.Button("On", scale=0)
-        breathe_off = gr.Button("Off", scale=0)
+    # The robot's state, and the settings that make it: changed now and then, so folded.
+    with gr.Accordion("Robot state and settings", open=False):
+        with gr.Row(equal_height=True):
+            language = gr.Dropdown(list(LANGUAGES), value="English", label="Language")
+            set_language = gr.Button("Set", scale=0)
+            eyes = gr.Dropdown(list(EYE_COLORS), value="white", label="Eyes")
+            set_eyes = gr.Button("Apply", scale=0)
+            chain = gr.Dropdown(list(BREATHING_CHAINS), value="Body", label="Breathing")
+            breathe_on = gr.Button("On", scale=0)
+            breathe_off = gr.Button("Off", scale=0)
+        with gr.Row(equal_height=True):
+            life = gr.Dropdown(
+                list(AUTONOMOUS_LIFE_STATES),
+                value=AUTONOMOUS_LIFE_STATES[0],
+                label="Autonomous Life",
+            )
+            set_life = gr.Button("Set", scale=0)
+            ability = gr.Dropdown(list(ABILITIES), value=ABILITIES[0], label="Ability")
+            ability_on = gr.Button("On", scale=0)
+            ability_off = gr.Button("Off", scale=0)
+            volume = gr.Slider(0, 100, value=50, step=1, label="Volume")
+            set_volume = gr.Button("Set", scale=0)
+        read_state = gr.Button("Read the state")
+        robot_state_md = gr.Markdown()
 
     with gr.Accordion("Logs", open=False), gr.Tabs():
         with gr.Tab("Log"):
@@ -597,6 +626,31 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
     bind(stop_say.click, "stop_saying", C.stop_saying)
     bind(set_language.click, "set_language", C.set_language, language)
     bind(set_eyes.click, "set_eyes", C.set_eyes, eyes)
+    bind(set_life.click, "set_autonomous_life", C.set_autonomous_life, life)
+    bind(
+        ability_on.click,
+        "ability_on",
+        lambda c, a: c.set_autonomous_ability(a, True),
+        ability,
+    )
+    bind(
+        ability_off.click,
+        "ability_off",
+        lambda c, a: c.set_autonomous_ability(a, False),
+        ability,
+    )
+    bind(set_volume.click, "set_volume", lambda c, v: c.set_volume(int(v)), volume)
+
+    def on_read_state() -> str:
+        controller = session.controller
+        if controller is None:
+            return NO_SESSION
+        try:
+            return state_markdown(controller.read_state())
+        except BridgeError as exc:
+            return f"error: {exc}"
+
+    read_state.click(on_read_state, outputs=robot_state_md, api_name="read_state")
     bind(
         breathe_on.click, "breathing_on", lambda c, ch: c.set_breathing(True, ch), chain
     )
