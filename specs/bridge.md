@@ -279,7 +279,8 @@ So `except (BridgeError, ValueError)` catches every expected verb failure, and t
 
 `from naoqi_bridge import NaoqiBridge` re-exports what a caller needs:
 - `NaoqiBridge`;
-- the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `DepthCameraStream`, `DepthCameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `ExclusiveSettings`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`);
+- the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `DepthCameraStream`, `DepthCameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `AwarenessSettings`, `StateSettings`, `AbilitySettings`, `LedSettings`, `ExclusiveSettings`, `ExclusiveKind`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`, `AutonomousLifeState`, `BreathChain`, `Ability`);
+- the robot's state (`RobotState`, `AwarenessRead`);
 - the stream values (`TouchEvent`, `TouchPart`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `Camera`, `DepthFrame`), the perception reports (`FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport`, `PerceptionSource`) and awareness's modes (`EngagementMode`, `TrackingMode`) and the `Event` / `Observable` types with `CHANGE_HISTORY`;
 - `BehaviorInfos`, `LocalizedString`, `RobotInfo`, `RobotModel`, `RobotCapability`;
 - the errors (`BridgeError`, `NotRunningError`, `NotConnectedError`, `NotPlayingError`, `MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.

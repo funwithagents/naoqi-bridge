@@ -146,6 +146,10 @@ class StateTarget:
         return self == StateTarget()
 
     def set_breathing(self, chain: str, on: bool) -> None:
+        """Note breathing set on ``chain``; a chain the state doesn't read (a Pepper's
+        ``Leg``) is left out: there is nothing to compare it with."""
+        if chain not in _BREATH_GROUPS and chain not in BREATH_LEAVES:
+            return
         for leaf in breath_leaves(chain):
             self.breathing[leaf] = on
 

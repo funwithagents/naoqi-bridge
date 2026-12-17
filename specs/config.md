@@ -24,7 +24,7 @@ tests:
 
 One declarative description of *which robot and what to stream*. A `NaoqiBridge` is built from it, and each server wraps it in its own config. Today the same facts are spread over `NaoqiBridge` keyword arguments, server arguments and CLI flags. A config file makes a setup reproducible: switching from the robot to the fake becomes a one-word change in one file.
 
-It covers the **backend**, the **robot connection**, the **sim** a `sim` backend runs ([sim.md](sim.md)), the **streams** and the **viewer** ([viewer.md](viewer.md)). Other blocks are open questions below.
+It covers the **backend**, the **robot connection**, the **sim** a `sim` backend runs ([sim.md](sim.md)), the **streams**, **perception** ([perception.md](perception.md)), the robot's **state** ([state.md](state.md)), the **exclusive** behaviors ([bridge.md](bridge.md) "Exclusive behaviors") and the **viewer** ([viewer.md](viewer.md)). Other blocks are open questions below.
 
 ## Core concepts / Decided
 
@@ -248,4 +248,4 @@ Every profile but `full.json` streams the joints (0.2 s), the front microphone a
 
 ## Open questions
 
-1. **More blocks.** Motion (posture speed and tries), session state (what the robot does at start/stop: eye colors, wake up, breathing, TTS language) and catalog rules (reaction tags, system packages, for other robots or Naoqi versions) are candidates for optional blocks. Deferred until needed; adding one doesn't break existing files.
+1. **More blocks.** Motion (posture speed and tries) and catalog rules (reaction tags, system packages, for other robots or Naoqi versions) are candidates for optional blocks. Deferred until needed; adding one doesn't break existing files.

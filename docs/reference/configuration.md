@@ -90,7 +90,7 @@ The person basic awareness follows (`bridge.awareness`) has no switch: it only l
 
 ## `state`: the robot's state
 
-The state the robot keeps between verbs: Autonomous Life, the motors, the posture, breathing, basic awareness, the autonomous abilities, the eyes, the language, the volume. Every field is `null` by default, which means "leave it as found": the default config sets nothing on the robot. A field given here is set at `start()`, after the robot is connected and its streams are subscribed ([specs/state.md](../../specs/state.md)).
+The state the robot keeps between verbs: Autonomous Life, the motors, the posture, breathing, basic awareness, the autonomous abilities, the eyes, the language, the volume. Every field is `null` by default, which means "leave it as found": the default config sets nothing on the robot. A field given here is set at `start()`, after touch, the posture, awareness and perception are followed and before the microphone and the cameras open ([specs/state.md](../../specs/state.md)).
 
 | Field | Default | What it does |
 |---|---|---|

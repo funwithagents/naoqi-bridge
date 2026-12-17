@@ -34,7 +34,7 @@ The streams and their values are in [reference/api.md](reference/api.md#streams)
 
 | Feature | What you get |
 |---|---|
-| **One JSON configuration** | Backend, robot address, streams, perception, simulator and viewer in one file, checked when it loads with the offending key named. Changing `backend` moves it between the robot, the simulator and the fake ([reference/configuration.md](reference/configuration.md)) |
+| **One JSON configuration** | Backend, robot address, streams, perception, the robot's state, the behaviors that run alone, simulator and viewer in one file, checked when it loads with the offending key named. Changing `backend` moves it between the robot, the simulator and the fake ([reference/configuration.md](reference/configuration.md)) |
 | **An offline fake** | `"backend": "fake"`, the default: no robot, no Docker, any platform. It records every command, serves a fixed catalog and keeps the real timing of speech, moves and behaviors |
 | **A simulated robot** | `"backend": "sim"` runs Aldebaran's own NAOqi in a local Docker container, a Nao on 2.1 or 2.8 or a Pepper on 2.5, through [naoqi-sim](https://github.com/funwithagents/naoqi-sim), with your loudspeaker, your microphone and a rendered camera. The bridge starts it and stops it, or borrows the one you run ([guides/simulator.md](guides/simulator.md)) |
 | **A window on the robot** | `"viewer": {"enabled": true}` opens a [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring the robot the bridge drives, the commanded pose as a ghost if you ask ([guides/viewer.md](guides/viewer.md)) |

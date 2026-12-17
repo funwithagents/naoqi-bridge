@@ -388,6 +388,147 @@ def test_the_bridge_s_own_verbs_during_a_behavior_are_kept():
     assert fades == ["green", "red", "red"]  # set twice, then put back after the dance
 
 
+def test_a_verb_in_flight_when_the_last_behavior_ends_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The robot has taken the volume, but the call hasn't returned yet when the
+    # behavior ends: the restore waits for the verb, whose change it then keeps.
+    returned = threading.Event()
+    set_volume = FakeNaoqiRobot.set_volume
+
+    def slow(self: FakeNaoqiRobot, volume: int) -> None:
+        set_volume(self, volume)
+        returned.wait(2.0)
+
+    monkeypatch.setattr(FakeNaoqiRobot, "set_volume", slow)
+
+    async def run() -> FakeNaoqiRobot:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.behavior_duration_s = 5.0
+            dance = asyncio.ensure_future(bridge.dance(DANCE))
+            await wait_until(lambda: robot.running_behaviors == [DANCE])
+            volume = asyncio.ensure_future(bridge.set_volume(80))
+            await wait_until(lambda: robot.volume == 80)
+            robot.stop_behavior(DANCE)
+            await asyncio.sleep(0.1)  # the restore begins while the verb runs
+            returned.set()
+            await asyncio.gather(dance, volume)
+            return robot
+
+    assert asyncio.run(run()).volume == 80
+
+
+def test_a_behavior_of_a_stopped_session_leaves_the_next_one_s_restore_alone():
+    # stop() leaves a behavior in flight playing; its verb ending in the next
+    # session doesn't touch that session's count of behaviors.
+    async def run() -> FakeNaoqiRobot:
+        bridge = NaoqiBridge(state(restore_at_stop=False))
+        await bridge.connect()
+        robot = fake(bridge)
+        await bridge.start()
+        await bridge.wake_up()
+        robot.behavior_duration_s = 0.3
+        old = asyncio.ensure_future(bridge.dance(DANCE))
+        await wait_until(lambda: robot.running_behaviors == [DANCE])
+        await bridge.stop()
+        await bridge.start()
+        await asyncio.gather(old, return_exceptions=True)
+        robot.behavior_duration_s = 5.0
+        dance = asyncio.ensure_future(bridge.dance(DANCE))
+        await wait_until(lambda: robot.running_behaviors == [DANCE])
+        robot.volume = 11  # the behavior changes it
+        robot.stop_behavior(DANCE)
+        await dance
+        await bridge.disconnect()
+        return robot
+
+    assert asyncio.run(run()).volume == 50
+
+
+def test_a_behavior_whose_read_outlives_the_session_restores_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The state read before a behavior is still in its thread when stop() runs:
+    # nothing is applied to the robot once the session is down.
+    block = threading.Event()
+    release = threading.Event()
+    read_state = FakeNaoqiRobot.read_state
+
+    def slow(self: FakeNaoqiRobot) -> Any:
+        read = read_state(self)  # the robot awake, before stop() rests it
+        if block.is_set():
+            block.clear()
+            release.wait(2.0)
+        return read
+
+    monkeypatch.setattr(FakeNaoqiRobot, "read_state", slow)
+
+    async def run() -> list[str]:
+        bridge = NaoqiBridge(state(awake=True))
+        await bridge.connect()
+        robot = fake(bridge)
+        await bridge.start()
+        block.set()
+        dance = asyncio.ensure_future(bridge.dance(DANCE))
+        await wait_until(lambda: not block.is_set())  # the read is in its thread
+        await bridge.stop()
+        since = len(robot.commands)
+        release.set()
+        with pytest.raises(NotRunningError):
+            await dance
+        commands = names(robot, since)
+        await bridge.disconnect()
+        return commands
+
+    assert asyncio.run(run()) == []
+
+
+def test_a_breathing_chain_the_state_does_not_read_is_not_restored():
+    async def run() -> list[str]:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.behavior_duration_s = 5.0
+            dance = asyncio.ensure_future(bridge.dance(DANCE))
+            await wait_until(lambda: robot.running_behaviors == [DANCE])
+            await bridge.set_breathing_enabled(True, "Leg")  # a Pepper's
+            since = len(robot.commands)
+            robot.stop_behavior(DANCE)
+            await dance
+            return [
+                args["chain_name"]
+                for name, args in robot.commands[since:]
+                if name == "set_breathing"
+            ]
+
+    assert asyncio.run(run()) == []
+
+
+def test_a_robot_without_awareness_changes_autonomous_life_and_stops_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        FakeNaoqiRobot,
+        "CAPABILITIES",
+        FakeNaoqiRobot.CAPABILITIES - {"awareness"},
+    )
+
+    async def run() -> tuple[FakeNaoqiRobot, bool]:
+        bridge = NaoqiBridge(state(autonomous_life="solitary"))
+        await bridge.start()
+        robot = fake(bridge)
+        await bridge.set_autonomous_life("interactive")
+        await bridge.stop()
+        return robot, bridge.connected
+
+    robot, connected = asyncio.run(run())
+    assert robot.autonomous_life == "disabled"  # put back at stop
+    assert names(robot)[-3:] == ["unsubscribe_touch", "unsubscribe_posture", "close"]
+    assert not connected and not robot.connected
+
+
 def test_a_verb_sent_during_a_restore_waits_for_it(monkeypatch: pytest.MonkeyPatch):
     restoring = threading.Event()
     set_volume = FakeNaoqiRobot.set_volume
@@ -582,6 +723,10 @@ def test_the_verbs_need_a_running_bridge():
             bridge.set_volume(50),
             bridge.set_autonomous_life("disabled"),
             bridge.set_autonomous_ability("blinking", False),
+            # Before the value is checked (specs/bridge.md "Errors").
+            bridge.set_volume(999),
+            bridge.set_autonomous_life("nonsense"),  # pyright: ignore[reportArgumentType]
+            bridge.set_autonomous_ability("nonsense", True),  # pyright: ignore[reportArgumentType]
         ):
             with pytest.raises(NotRunningError):
                 await call

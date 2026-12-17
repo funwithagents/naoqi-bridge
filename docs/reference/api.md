@@ -20,7 +20,7 @@ From `naoqi_bridge`:
 | `RobotState`, `AwarenessRead` | The robot's state, as `read_state()` returns it ([The robot's state](#the-robots-state)) |
 | `FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport` | The perception reports and what they hold ([Perception](#perception)) |
 | `Event`, `Observable`, `CHANGE_HISTORY` | The types of `on_touch`, and of `posture`, `joints` and the perception reports; how many changes a perception observable keeps |
-| `BridgeError`, `NotRunningError`, `NotConnectedError`, `NotPlayingError`, `MotorsOffError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
+| `BridgeError`, `NotRunningError`, `NotConnectedError`, `NotPlayingError`, `MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError` | The errors a caller catches |
 
 From `naoqi_bridge.fake_robot`: `FakeNaoqiRobot`, to narrow `bridge.robot` in a test. From `naoqi_bridge.testing`: the live-test harness ([../guides/testing.md](../guides/testing.md)).
 
@@ -65,7 +65,7 @@ A bridge is **disconnected**, **connected** or **running**:
 
 **`connect()`** does the slow part, which is also the part that can fail: on `sim`, the sim is started or borrowed; then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), which robot it is and what it offers are read, the config is checked against what it offers ([Capabilities](#capabilities)), the catalog is loaded, and last the viewer opens, when enabled. Every robot call it makes is a read. If a step fails, what came up is closed and the error propagates: `RobotConnectionError` for a robot that can't be reached or a sim that can't be started or borrowed, `NotSupportedError` for a stream the robot can't serve, `ViewerError` for a viewer that can't launch. `connect()` on a connected or running bridge raises `BridgeError`.
 
-**`start()`** goes to running. On a disconnected bridge it connects first. Then it reads the posture and subscribes its changes, subscribes touch, follows basic awareness, subscribes the perception modules, reads the robot's state and applies the config's `state` block ([The robot's state](#the-robots-state)), opens the enabled streams, and starts the joints task. If a step fails, what it brought up is undone and the error propagates. `start()` on a running bridge raises `BridgeError`.
+**`start()`** goes to running. On a disconnected bridge it connects first. Then it subscribes touch, reads the posture and subscribes its changes, follows basic awareness, subscribes the perception modules, reads the robot's state and applies the config's `state` block ([The robot's state](#the-robots-state)), opens the enabled streams, and starts the joints task. If a step fails, what it brought up is undone and the error propagates. `start()` on a running bridge raises `BridgeError`.
 
 **`stop()`** undoes `start()`: it first puts back the state found at `start()` (unless `state.restore_at_stop` is off), then the joints task (`joints` and `posture` publish `None`), perception, the camera and microphone feeds (every `frames()` and `audio_input()` iterator ends), the touch and posture subscriptions, the running-item tracking. It runs every step even when one fails, is a no-op on a bridge that isn't running, and `start()` may follow it. Where it leaves the bridge depends on who connected:
 
@@ -93,7 +93,7 @@ A bridge is **disconnected**, **connected** or **running**:
 | `depth_camera` | `ALVideoDevice.hasDepthCamera()` says so (a Pepper 1.8a) | `streams.depth_camera` |
 | `faces` | `ALFaceDetection` is there | `perception.faces`, `set_face_detection(True)` |
 | `people` | `ALPeoplePerception` is there | `perception.people`, `set_people_perception(True)` |
-| `awareness` | `ALBasicAwareness` is there | the `awareness` block, `start_awareness` |
+| `awareness` | `ALBasicAwareness` is there | `state.awareness`, `start_awareness` |
 
 - **A stream the robot can't serve is refused at `connect()`** with `NotSupportedError`, naming the key to change: `this robot has no depth camera; disable streams.depth_camera`. Nothing is subscribed and no window opens.
 - **Perception and awareness the robot lacks are skipped with a warning** naming the config key, and their verbs raise `NotSupportedError` when asked to switch them on. One config serves several robots.

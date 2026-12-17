@@ -48,7 +48,7 @@ The module imports nothing from app-setup: the contract is plain data. app-setup
 | `robot` | a free-form object: where the real robot is (`ip`, `port`, `connect_timeout_s`) | raw JSON |
 | `streams` | a free-form object: joints, audio, cameras, depth camera | raw JSON |
 | `perception` | a free-form object: the faces and the people | raw JSON |
-| `awareness` | a free-form object: basic awareness at `start()` | raw JSON |
+| `state` | a free-form object: the robot's state set at `start()` and put back ([state.md](state.md)) | raw JSON |
 | `sim` | a free-form object: `spawn` and naoqi-sim's own config | raw JSON |
 | `exclusive` | a free-form object: behaviours that play alone (`x-advanced`) | raw JSON |
 | `viewer` | a free-form object: the naoqi-viewer mirror window (`x-advanced`) | raw JSON |
@@ -56,7 +56,7 @@ The module imports nothing from app-setup: the contract is plain data. app-setup
 - **The blocks are not modules.** They never change shape with a choice, and they are nested and documented in [config.md](config.md) and the configuration reference. The form edits them as JSON, and the bridge's own loader checks them (`check_config`, below). The schema does not re-declare them field by field, so nothing in them can drift from the loader.
 - **`backend` is the one field.** It is a plain choice of three, not a module `oneOf`, because the blocks under it do not change with it: one file goes from `fake` to `sim` or `real` by changing `backend` alone ([config.md](config.md)).
 - **No `fields.py`.** With one field, the schema is written out in `setup.py`. A field declared as data (the `Field` helper some sibling libraries copy) pays off with several fields; it can come with the second.
-- Every free-form object carries `"additionalProperties": true`, a `title` and a `description`, as the contract's subset requires. `exclusive` and `viewer` are `x-advanced`: a first-time user does not need them. `robot`, `streams`, `perception`, `awareness` and `sim` are not, since they are where a user names the robot's address, turns a camera on or chooses the simulated NAOqi.
+- Every free-form object carries `"additionalProperties": true`, a `title` and a `description`, as the contract's subset requires. `exclusive` and `viewer` are `x-advanced`: a first-time user does not need them. `robot`, `streams`, `perception`, `state` and `sim` are not, since they are where a user names the robot's address, turns a camera on or chooses the simulated NAOqi.
 
 ### `required_extras`
 
