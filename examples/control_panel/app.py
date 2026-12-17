@@ -349,9 +349,15 @@ def _control_values(
     ]
 
 
-def _person(value: float | None) -> int | None:
-    """The person id field: empty is automatic."""
-    return None if value is None else int(value)
+def person_id(value: str | None) -> int | None:
+    """The person id field: empty is automatic; anything else a whole number."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        raise ValueError(f"person id must be a whole number, got {text!r}") from None
 
 
 def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
@@ -441,8 +447,9 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
                 value=config.awareness.tracking_mode,
                 label="Tracking",
             )
-            person = gr.Number(
-                label="Person id (empty: automatic)", precision=0, value=None
+            # A textbox: gr.Number shows 0 for no value, which reads as person 0.
+            person = gr.Textbox(
+                label="Person id (empty: automatic)", value="", placeholder="automatic"
             )
             start_awareness = gr.Button("Start awareness")
             stop_awareness = gr.Button("Stop awareness", variant="stop")
@@ -613,7 +620,7 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
     bind(
         start_awareness.click,
         "start_awareness",
-        lambda c, e, t, p: c.start_awareness(e, t, _person(p)),
+        lambda c, e, t, p: c.start_awareness(e, t, person_id(p)),
         [engagement, tracking, person],
     )
     bind(stop_awareness.click, "stop_awareness", C.stop_awareness)

@@ -37,6 +37,7 @@ from examples.control_panel.app import (  # noqa: E402
     faces_markdown,
     open_panel,
     people_markdown,
+    person_id,
     refresh,
     refresh_camera,
     refresh_session,
@@ -775,3 +776,12 @@ def test_the_faces_table_says_when_detection_is_off() -> None:
 
 
 # endregion
+
+
+def test_the_person_id_field_is_empty_for_automatic_and_a_whole_number_otherwise() -> (
+    None
+):
+    assert person_id("") is None and person_id("  ") is None and person_id(None) is None
+    assert person_id(" 4 ") == 4
+    with pytest.raises(ValueError, match="person id must be a whole number"):
+        person_id("four")
