@@ -41,6 +41,7 @@ from examples.control_panel.controller import (
     PanelState,
     PeopleView,
     draw_faces,
+    mirrored,
 )
 from examples.control_panel.session import SECTION, RobotSession
 from naoqi_bridge import BridgeError, NaoqiBridgeConfig
@@ -74,6 +75,11 @@ PAGE_CSS = """
     padding: var(--spacing-xl);
 }
 """
+
+# The picture is shown as a mirror, as the person in front of the robot sees
+# themselves: raising their right hand raises the hand on the right of the picture.
+# The face boxes are mirrored with it, their labels drawn after, so they read.
+MIRROR_PICTURE = True
 
 REFRESH_S = 0.5
 # The picture has its own, faster timer so the face boxes follow a moving face.
@@ -215,8 +221,11 @@ def refresh_camera(
     )
     if camera == "depth":
         try:
+            depth = controller.depth_frame_rgb()
+            if depth is not None and MIRROR_PICTURE:
+                depth = np.fliplr(depth)
             return (
-                controller.depth_frame_rgb(),
+                depth,
                 faces_markdown(controller.face_view()),
                 *texts,
             )
@@ -231,7 +240,10 @@ def refresh_camera(
         except BridgeError as exc:
             log_line(log, f"camera: error: {exc}")
     if frame is not None:
-        frame = draw_faces(frame, view.faces)
+        faces = view.faces
+        if MIRROR_PICTURE:
+            frame, faces = np.fliplr(frame), mirrored(faces)
+        frame = draw_faces(frame, faces)
     return frame, faces_markdown(view), *texts
 
 
@@ -385,8 +397,8 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
         config_json = gr.JSON(value=dataclasses.asdict(config))
 
     # The sections in the order of use, each in a panel of its own: first what the robot
-    # senses and its state, to watch; then what to make it do, the most used first; the
-    # settings and the logs last, folded.
+    # senses and its state, to watch; then the motors and awareness, which set the robot
+    # up; then what to make it do; the settings and the logs last, folded.
     with gr.Column(variant="panel", elem_classes="section"):
         gr.Markdown("## What the robot senses")
         with gr.Row():
@@ -406,41 +418,6 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
             with gr.Column():
                 gr.Markdown("### State")
                 state_md = gr.Markdown()
-
-    with gr.Column(variant="panel", elem_classes="section"):
-        gr.Markdown("## Speak and play")
-        with gr.Row(equal_height=True):
-            text = gr.Textbox(label="Text", value="Hello, I am a Naoqi robot.", scale=4)
-            say = gr.Button("Say", scale=1)
-            stop_say = gr.Button("Stop", variant="stop", scale=1)
-        pickers: dict[str, tuple[gr.Dropdown, gr.Button, gr.Button]] = {}
-        for pair in (
-            (
-                ("dance", "Dance", catalog.dances),
-                ("reaction", "Reaction", catalog.reactions),
-            ),
-            (
-                ("body_action", "Body action", catalog.body_actions),
-                ("app", "App", catalog.apps),
-            ),
-        ):
-            with gr.Row():
-                for kind, title, items in pair:
-                    with gr.Column():
-                        choices = catalog_choices(items)
-                        dropdown = gr.Dropdown(
-                            choices,
-                            value=choices[0][1] if choices else None,
-                            label=title,
-                        )
-                        with gr.Row():
-                            play = gr.Button("Play")
-                            halt = gr.Button("Stop", variant="stop")
-                        pickers[kind] = (dropdown, play, halt)
-        with gr.Row(equal_height=True):
-            behavior = gr.Textbox(label="Behavior (Naoqi name)", scale=4)
-            run_behavior = gr.Button("Run", scale=1)
-            stop_behavior = gr.Button("Stop", variant="stop", scale=1)
 
     with gr.Column(variant="panel", elem_classes="section"):
         gr.Markdown("## Motors and posture")
@@ -476,6 +453,41 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
             people_perception = gr.Checkbox(
                 config.perception.people.enabled, label="People perception"
             )
+
+    with gr.Column(variant="panel", elem_classes="section"):
+        gr.Markdown("## Speak and play")
+        with gr.Row(equal_height=True):
+            text = gr.Textbox(label="Text", value="Hello, I am a Naoqi robot.", scale=4)
+            say = gr.Button("Say", scale=1)
+            stop_say = gr.Button("Stop", variant="stop", scale=1)
+        pickers: dict[str, tuple[gr.Dropdown, gr.Button, gr.Button]] = {}
+        for pair in (
+            (
+                ("dance", "Dance", catalog.dances),
+                ("reaction", "Reaction", catalog.reactions),
+            ),
+            (
+                ("body_action", "Body action", catalog.body_actions),
+                ("app", "App", catalog.apps),
+            ),
+        ):
+            with gr.Row():
+                for kind, title, items in pair:
+                    with gr.Column():
+                        choices = catalog_choices(items)
+                        dropdown = gr.Dropdown(
+                            choices,
+                            value=choices[0][1] if choices else None,
+                            label=title,
+                        )
+                        with gr.Row():
+                            play = gr.Button("Play")
+                            halt = gr.Button("Stop", variant="stop")
+                        pickers[kind] = (dropdown, play, halt)
+        with gr.Row(equal_height=True):
+            behavior = gr.Textbox(label="Behavior (Naoqi name)", scale=4)
+            run_behavior = gr.Button("Run", scale=1)
+            stop_behavior = gr.Button("Stop", variant="stop", scale=1)
 
     with gr.Accordion("Settings", open=False), gr.Row(equal_height=True):
         language = gr.Dropdown(list(LANGUAGES), value="English", label="Language")

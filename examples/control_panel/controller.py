@@ -21,7 +21,7 @@ import time
 from collections import deque
 from collections.abc import Coroutine, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Self, cast
 
 import numpy as np
@@ -831,6 +831,12 @@ def shown_faces(report: FaceReport, fov: tuple[float, float] | None) -> list[Sho
         )
         for face in report.faces
     ]
+
+
+def mirrored(faces: Sequence[ShownFace]) -> list[ShownFace]:
+    """The boxes of a picture flipped left to right: each centre mirrored about the
+    middle, the size kept."""
+    return [replace(face, box=(1.0 - face.box[0], *face.box[1:])) for face in faces]
 
 
 def depth_to_rgb(depth: npt.NDArray[np.uint16]) -> npt.NDArray[np.uint8]:

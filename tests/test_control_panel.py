@@ -56,6 +56,7 @@ from examples.control_panel.controller import (  # noqa: E402
     describe_posture_change,
     describe_touch,
     draw_faces,
+    mirrored,
 )
 from examples.control_panel.session import RobotSession  # noqa: E402
 from naoqi_bridge import (  # noqa: E402
@@ -342,6 +343,14 @@ def test_a_face_is_boxed_through_the_frames_field_of_view_and_drawn() -> None:
         assert cols.min() <= 0.15 * w + 2 and cols.max() >= 0.35 * w - 2
         assert rows.min() >= 0 and rows.max() <= 0.375 * h + 2
         assert not (frame == marked).all()  # a copy, the feed's frame untouched
+
+
+def test_mirrored_boxes_swap_left_and_right_and_keep_their_size() -> None:
+    face = ShownFace(3, (0.25, 0.4, 0.2, 0.1), 1.0, None)
+    (shown,) = mirrored([face])
+    assert shown.box == pytest.approx((0.75, 0.4, 0.2, 0.1))
+    assert (shown.face_id, shown.distance) == (3, 1.0)
+    assert mirrored(mirrored([face])) == [face]
 
 
 def test_draw_faces_stamps_the_label_above_the_box_or_below_when_no_room() -> None:
@@ -731,6 +740,8 @@ def test_the_page_builds_over_a_session_and_its_ticks_read_the_state(
             controller, "top", []
         )
         assert frame is not None and frame.ndim == 3
+        # Shown as a mirror: the fake's blue ramp rises left to right, so here it falls.
+        assert frame[0, 0, 2] > frame[0, -1, 2]
         assert faces_text.startswith("### Faces")
         assert people_text == "nobody present"
         assert awareness_text == "### Awareness: off"

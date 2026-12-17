@@ -51,10 +51,10 @@ In the **Setup** tab, change `backend`:
 
 The sections come in the order you use them, each in a frame of its own:
 
-1. **What the robot senses**: the chosen camera with each face boxed and labelled with its id (and the depth camera's picture on a Pepper that streams it), the mic level under it; the faces in view, the people present (`●` the one awareness follows, `◎` the one it was asked to engage) and whom awareness follows; the state table (the robot, motors, posture, awareness, touch, what is running).
-2. **Speak and play**: Say and Stop; a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop; any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
-3. **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
-4. **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
+1. **What the robot senses**: the chosen camera, shown as a mirror, with each face boxed and labelled with its id (and the depth camera's picture on a Pepper that streams it), the mic level under it; the faces in view, the people present (`●` the one awareness follows, `◎` the one it was asked to engage) and whom awareness follows; the state table (the robot, motors, posture, awareness, touch, what is running).
+2. **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
+3. **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
+4. **Speak and play**: Say and Stop; a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop; any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
 5. **Settings**, folded: the speech language, the eyes' colour, breathing on or off per chain.
 6. **Logs**, folded: each verb's outcome; the events (arrivals, departures, touches, posture changes, awareness changes); the joints in degrees.
 
