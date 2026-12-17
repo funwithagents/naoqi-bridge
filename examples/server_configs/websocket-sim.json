@@ -37,6 +37,9 @@
         "video_input": {
           "top": {
             "source": "webcam"
+          },
+          "bottom": {
+            "source": "render"
           }
         }
       }

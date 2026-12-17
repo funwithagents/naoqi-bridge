@@ -17,7 +17,8 @@ Implements the layout part of [specs/control_panel.md](../specs/control_panel.md
 - **The profiles, one item per line.** Every profile and server config is written with `json.dumps(indent=2)`.
 - **The sim profiles on the webcam.** `sim-nao.json`, `sim-pepper.json`, `full.json` and the two server configs:
   - feed the top camera from the host's webcam (`video_input.top.source: "webcam"`);
-  - draw the head cameras and the people NAOqi perceives in the sim's window (`cameras_display`, `people_display`).
+  - draw the head cameras and the people NAOqi perceives in the sim's window (`cameras_display`, `people_display`);
+  - render the bottom camera from the window's scene (`video_input.bottom.source: "render"`), and the sim profiles stream it.
   - `real.json`'s and `full.json`'s viewer draws them too, beside the ghost.
 - **`[sim]` brings the webcam.** It is now `naoqi-sim[viewer,webcam]` (OpenCV). `check_setup` checks `cv2` with naoqi-sim and naoqi-viewer.
 

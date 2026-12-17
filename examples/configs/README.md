@@ -15,7 +15,7 @@ uv run python -m examples.config_app path/to/your-copy.json
 | [sim-pepper.json](sim-pepper.json) | a simulated Pepper 1.8, NAOqi 2.5, as above | `sim`, `naoqi.version` `"2.5"` | as above, the 2.5 images |
 | [full.json](full.json) | looking up a field: every field the config has, kept complete by the tests; the control panel's default | `fake`, with a `sim` block ready, so `"backend": "sim"` is the one change to the simulator | nothing |
 
-Every profile but `full.json` streams the joints, the front microphone and the top camera (`qvga`, 10 fps, the bottom camera present and off), and turns on both perceptions, faces and people; touch has no switch and is always on.
+Every profile but `full.json` streams the joints, the front microphone and the top camera (`qvga`, 10 fps; the bottom camera too in the sim profiles, rendered from the window's scene, and present but off elsewhere), and turns on both perceptions, faces and people; touch has no switch and is always on.
 
 **The sim profiles** start a naoqi-sim with the bridge and stop it with the bridge, or use the one `naoqi-sim run` already runs and leave it running (`"spawn": "auto"`). The top camera is your webcam (macOS asks once for the terminal's permission); set `"source": "render"` for a camera rendered from the window's 3D scene. Build a version's images once per machine: `uv run naoqi-sim fetch-and-build-images --naoqi 2.1` (or `2.5`). For a Nao v6's NAOqi, set `"version"` to `"2.8"` in `sim-nao.json`: the 2.8 sim sits through Crouch, in 15 to 25 s. `sim.config` is a naoqi-sim config as it is ([docs/guides/simulator.md](../../docs/guides/simulator.md)).
 

@@ -35,7 +35,7 @@ The build fetches the Choregraphe suite of each version and the `animations` pac
 | `viewer` | The sim's window, or none | `{"headless": true}` for a server or a test |
 | `audio_output` | Where the robot's voice goes | `{"mode": "silent"}`; a recording to a WAV file |
 | `audio_input` | What the robot hears | `{"source": "mic"}`, your microphone; `"fake"`, silence plus what a test plays into it |
-| `video_input` | What the cameras see | the rendered scene (the default for the top camera); `{"top": {"source": "webcam", "device": 0}}` |
+| `video_input` | What the cameras see | the rendered scene (the default for the top camera); `{"top": {"source": "webcam", "device": 0}, "bottom": {"source": "render"}}`, the sim profiles' choice |
 | `speech` | The speech engine | its voice and rate |
 
 `spawn` says who owns the sim:

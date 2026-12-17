@@ -50,7 +50,7 @@ The bridge reaches a simulator on port 9559 only: leave `sim.config.naoqi.port` 
 ## A stream is silent or slow
 
 - **The camera gives 1 to 3 frames a second.** That is a Nao's Wi-Fi: use Ethernet for 10 fps, and `qvga` rather than `vga` ([backends.md](backends.md#what-the-robot-taught-us)).
-- **`cameras["bottom"]` gives nothing on a simulator.** Only the top camera is rendered.
+- **`cameras["bottom"]` gives nothing on a simulator.** naoqi-sim feeds a camera only when its `video_input` gives it a source: the sim profiles render the bottom one (`"bottom": {"source": "render"}`); without a source it answers a placeholder.
 - **`on_touch` never fires on a simulator.** Touch its head from naoqi-sim's controls page; the bridge's own tests don't cover touch on a simulator yet.
 - **`faces.value.active` is `False`.** Face detection is switched off: that is "unknown", not "nobody" ([../guides/perception.md](../guides/perception.md)).
 - **`posture` names something odd during a move.** While `moving` is true it is Naoqi's nearest guess: wait for `not moving`.

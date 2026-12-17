@@ -16,7 +16,7 @@
         "fps": 10
       },
       "bottom": {
-        "enabled": false,
+        "enabled": true,
         "resolution": "qvga",
         "fps": 10
       }
@@ -44,6 +44,9 @@
       "video_input": {
         "top": {
           "source": "webcam"
+        },
+        "bottom": {
+          "source": "render"
         }
       }
     }
