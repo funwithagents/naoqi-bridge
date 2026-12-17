@@ -8,8 +8,8 @@ The server takes one option, `--config`, a JSON file with the bridge's config un
 
 ```
 uv run naoqi-mcp-server                                              # the fake: every tool answers, nothing moves
-uv run naoqi-mcp-server --config examples/configs/mcp-sim.json       # the simulator, started for you (Docker, the [sim] extra)
-uv run naoqi-mcp-server --config path/to/mcp-real.json               # your Nao: a copy of mcp-real.json with its address in bridge.robot.ip
+uv run naoqi-mcp-server --config examples/server_configs/mcp-sim.json   # the simulator, started for you (Docker, the [sim] extra)
+uv run naoqi-mcp-server --config path/to/mcp-real.json                  # your Nao: the file below, with its address in bridge.robot.ip
 ```
 
 ```json

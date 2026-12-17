@@ -107,7 +107,7 @@ Swap the dict for a config file and the same program drives a Naoqi. `NaoqiBridg
 }
 ```
 
-Changing `backend` is the whole move: the other blocks are checked on every backend and ignored where they don't apply (`robot` on the fake, `sim` on a robot), so one file serves the three. What each backend offers (a sim has no dances, a 2.8 sim sits slowly, a Pepper doesn't sit) and how far each has been validated is one table in [reference/backends.md](reference/backends.md). The ready-made files in [examples/configs/](../examples/configs/) are server configs: their `bridge` block is exactly this config, to copy out.
+Changing `backend` is the whole move: the other blocks are checked on every backend and ignored where they don't apply (`robot` on the fake, `sim` on a robot), so one file serves the three. What each backend offers (a sim has no dances, a 2.8 sim sits slowly, a Pepper doesn't sit) and how far each has been validated is one table in [reference/backends.md](reference/backends.md). [examples/configs/](../examples/configs/) has this config ready-made for each setup: the fake, a robot, a simulated Nao, a simulated Pepper.
 
 Two things a program notices when it moves off the fake. The catalog is the robot's: `get_dance_behaviors()` returns what is installed, which on a sim is nothing. And the robot really moves: give it room, and keep a hand near it the first time it stands.
 

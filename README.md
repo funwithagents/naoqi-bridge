@@ -123,7 +123,7 @@ uv run naoqi-mcp-server --config my-robot.json
 uv run naoqi-websocket-server --config my-robot.json   # listens on port 8002
 ```
 
-Ready-made config files for both, on the fake, a simulator and a robot, are in [examples/configs/](examples/configs/).
+A bridge config per setup, the fake, a robot, a simulated Nao and a simulated Pepper, is in [examples/configs/](examples/configs/); a server config wraps one in its `bridge` block, as the two in [examples/server_configs/](examples/server_configs/) do.
 
 ## Install
 
@@ -165,6 +165,7 @@ The robots and NAOqi versions are [above](#supported-robots).
 | [docs/guides/simulator.md](docs/guides/simulator.md) | The simulated robot: install, start or borrow it, what it offers |
 | [docs/guides/perception.md](docs/guides/perception.md) | Faces, people and basic awareness: greeting who arrives, following someone |
 | [docs/guides/viewer.md](docs/guides/viewer.md) | A window on the robot the bridge drives |
+| [docs/guides/control-panel.md](docs/guides/control-panel.md) | A web page to drive the robot by hand and set up a config |
 | [docs/guides/testing.md](docs/guides/testing.md) | Unit tests on the fake, live tests with the shipped harness |
 | [docs/servers/mcp-server.md](docs/servers/mcp-server.md) | The MCP server, its tools, plugging it into a client |
 | [docs/servers/websocket-server.md](docs/servers/websocket-server.md) | The WebSocket server and its protocol |

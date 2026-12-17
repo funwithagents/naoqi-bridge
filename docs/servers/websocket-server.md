@@ -7,9 +7,8 @@
 One option, `--config`: a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs)). The server streams to its client every stream the `bridge` block enables, touch always, so enable there what the client should receive.
 
 ```
-uv run naoqi-websocket-server --config examples/configs/websocket-fake.json   # the fake, every stream on
-uv run naoqi-websocket-server --config examples/configs/websocket-sim.json    # the simulator, started for you
-uv run naoqi-websocket-server --config path/to/websocket-real.json            # your Nao: a copy with its address in bridge.robot.ip
+uv run naoqi-websocket-server --config examples/server_configs/websocket-sim.json   # the simulator, started for you, every stream on
+uv run naoqi-websocket-server --config path/to/websocket-real.json                  # your Nao: a copy with bridge.robot.ip set
 ```
 
 ```json

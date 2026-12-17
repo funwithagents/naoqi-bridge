@@ -1,0 +1,44 @@
+{
+  "backend": "real",
+  "robot": {
+    "ip": "192.168.1.42"
+  },
+  "streams": {
+    "joints": {
+      "enabled": true,
+      "period_s": 0.2
+    },
+    "audio": {
+      "enabled": true,
+      "channel": "front"
+    },
+    "cameras": {
+      "top": {
+        "enabled": true,
+        "resolution": "qvga",
+        "fps": 10
+      },
+      "bottom": {
+        "enabled": false,
+        "resolution": "qvga",
+        "fps": 10
+      }
+    }
+  },
+  "perception": {
+    "faces": {
+      "enabled": true
+    },
+    "people": {
+      "enabled": true
+    }
+  },
+  "viewer": {
+    "enabled": false,
+    "config": {
+      "ghost": true,
+      "cameras_display": true,
+      "people_display": true
+    }
+  }
+}

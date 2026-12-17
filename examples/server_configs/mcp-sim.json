@@ -1,0 +1,29 @@
+{
+  "bridge": {
+    "backend": "sim",
+    "sim": {
+      "spawn": "auto",
+      "config": {
+        "naoqi": {
+          "version": "2.1"
+        },
+        "viewer": {
+          "headless": false,
+          "cameras_display": true,
+          "people_display": true
+        },
+        "video_input": {
+          "top": {
+            "source": "webcam"
+          },
+          "bottom": {
+            "source": "render"
+          }
+        }
+      }
+    }
+  },
+  "server": {
+    "transport": "stdio"
+  }
+}

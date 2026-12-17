@@ -17,9 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The sim backend (specs/sim.md): naoqi-sim, with its window and render camera. It needs
-# qi, so it exists where qi does.
-sim = ["naoqi-sim[viewer]; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')"]
+# The sim backend (specs/sim.md): naoqi-sim, with its window, its render camera and the
+# webcam as the robot's camera. It needs qi, so it exists where qi does.
+sim = ["naoqi-sim[viewer,webcam]; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')"]
 # The live-tier harness (specs/testing_support.md): naoqi_bridge.testing, a pytest plugin.
 test = ["pytest>=9.1.1"]
 # The viewer (specs/viewer.md): a naoqi-viewer window mirroring the robot. It needs qi too.
@@ -37,6 +37,9 @@ build-backend = "uv_build"
 # (PyPI's `qi` is Aldebaran's older 3.1.5). The fork builds them for macOS arm64, Linux x86_64 and
 # Windows x64 only; the other environments lock without `qi` and run the fake backend only.
 [tool.uv]
+# `uv sync` installs these groups unless told otherwise: the dev tooling, and the control panel's
+# demo group (specs/control_panel.md), so the gate's pyright and pytest see examples/.
+default-groups = ["dev", "demo"]
 environments = [
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -57,6 +60,9 @@ naoqi-sim = { git = "https://github.com/funwithagents/naoqi-sim", rev = "b3d658e
 # naoqi-viewer is not on PyPI either. naoqi-sim[viewer] installs it too, and an environment
 # holds one: this is the commit naoqi-sim pins, and the two move together (specs/project.md).
 naoqi-viewer = { git = "https://github.com/funwithagents/naoqi-viewer", rev = "8748114c7137feec2cce8557d0699023fcd9c12f" }
+# app-setup (the demo group's Setup panel, specs/control_panel.md) is not on PyPI: its repository,
+# pinned to a commit moved on purpose, like naoqi-sim.
+app-setup = { git = "https://github.com/funwithagents/app-setup", rev = "97299e3be015324bf3336e45a6f366f31801f233" }
 
 [tool.ruff]
 target-version = "py312"  # keep in sync with requires-python
@@ -80,12 +86,14 @@ ignore = [
 [tool.pytest.ini_options]
 # Only the fast, deterministic tier is collected by default; tests-e2e/ is opt-in.
 testpaths = ["tests"]
+# The repo root, so `examples.control_panel` imports in tests as it does from the command line.
+pythonpath = ["."]
 markers = [
     "fake_behavior_durations: keep the fake's real behavior, speech and posture durations (5 s, 1 s, 2 s) instead of the fast tier's 0",
 ]
 
 [tool.pyright]
-include = ["src", "tests", "tests-e2e"]  # type-check test code too, not just src
+include = ["src", "tests", "tests-e2e", "examples"]  # type-check test code and the examples too
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"
@@ -98,3 +106,12 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.10",
 ]
+# The control panel (specs/control_panel.md): a manual test and demo app in examples/, built on
+# app-setup's Setup panel over naoqi_bridge.setup (specs/setup.md); never a runtime dependency.
+# Its own group so it can be left out (`uv sync --no-group demo`); synced by default (`[tool.uv] default-groups`), so
+# pyright covers examples/ and the fast tier runs the panel's tests and the contract's check.
+demo = [
+    "app-setup[ui]",
+    "gradio>=6,<7",
+]
+

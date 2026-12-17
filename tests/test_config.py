@@ -1,6 +1,7 @@
 """NaoqiBridgeConfig and the server configs (specs/config.md): defaults, the loader trio,
 and every validation error naming its key path."""
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from naoqi_bridge.config import (
     ExclusiveSettings,
     JointsStream,
     JsonConfig,
+    MissingExtraError,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
@@ -34,6 +36,7 @@ from naoqi_bridge.naoqi_websocket_server import (
 )
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "configs"
+SERVER_CONFIGS = EXAMPLES.parent / "server_configs"
 
 
 def test_the_default_config_is_the_offline_fake_with_no_streams():
@@ -385,9 +388,14 @@ def test_without_naoqi_sim_only_the_sim_backend_is_refused(
 ):
     # A platform without the [sim] extra (no qi wheel): naoqi-sim can't be imported.
     monkeypatch.setitem(sys.modules, "naoqi_sim.config", None)
-    with pytest.raises(ConfigError, match=r"naoqi-bridge\[sim\]") as caught:
+    with pytest.raises(MissingExtraError, match=r"naoqi-bridge\[sim\]") as caught:
         NaoqiBridgeConfig.from_dict({"backend": "sim"})
-    assert caught.value.key == "backend"
+    assert (caught.value.key, caught.value.extra) == ("backend", "naoqi-bridge[sim]")
+    # A config wrong in itself says so first: the extra is the loader's last check.
+    with pytest.raises(ConfigError) as caught:
+        NaoqiBridgeConfig.from_dict({"backend": "sim", "streams": {"video": {}}})
+    assert not isinstance(caught.value, MissingExtraError)
+    assert "streams.video" in str(caught.value)
     # A file that switches backends still loads; its sim.config stays unchecked.
     config = NaoqiBridgeConfig.from_dict(
         {"backend": "fake", "sim": {"config": {"naoqi": {"version": "2.1"}}}}
@@ -445,9 +453,10 @@ def test_without_naoqi_viewer_an_enabled_viewer_is_refused_where_it_would_open(
 ):
     monkeypatch.setitem(sys.modules, "naoqi_viewer.config", None)
     data = {**REAL, "backend": backend, "viewer": {"enabled": True}}
-    with pytest.raises(ConfigError, match=r"naoqi-bridge\[viewer\]") as caught:
+    with pytest.raises(MissingExtraError, match=r"naoqi-bridge\[viewer\]") as caught:
         NaoqiBridgeConfig.from_dict(data)
     assert caught.value.key == "viewer.enabled"
+    assert caught.value.extra == "naoqi-bridge[viewer]"
 
 
 def test_without_naoqi_viewer_a_file_that_switches_backends_still_loads(
@@ -467,15 +476,41 @@ def test_without_naoqi_viewer_a_file_that_switches_backends_still_loads(
 # endregion
 
 
-@pytest.mark.parametrize("name", ["mcp-fake", "mcp-real", "mcp-sim"])
-def test_mcp_examples_load(name: str):
-    NaoqiMcpServerConfig.from_json_file(EXAMPLES / f"{name}.json")
+@pytest.mark.parametrize("name", sorted(p.stem for p in EXAMPLES.glob("*.json")))
+def test_every_profile_loads(name: str):
+    NaoqiBridgeConfig.from_json_file(EXAMPLES / f"{name}.json")
 
 
-@pytest.mark.parametrize("name", ["websocket-fake", "websocket-real", "websocket-sim"])
-def test_websocket_examples_load_with_every_stream(name: str):
+def _missing_fields(block: object, data: dict, path: str) -> list[str]:
+    missing = []
+    for f in dataclasses.fields(block):  # pyright: ignore[reportArgumentType]
+        key = f"{path}{f.name}"
+        if f.name not in data:
+            missing.append(key)
+            continue
+        value = getattr(block, f.name)
+        if dataclasses.is_dataclass(value) and isinstance(value, JsonConfig):
+            missing += _missing_fields(value, data[f.name], f"{key}.")
+    return missing
+
+
+def test_the_full_profile_names_every_field():
+    path = EXAMPLES / "full.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert _missing_fields(NaoqiBridgeConfig.from_dict(data), data, "") == []
+    # The check itself sees a field left out.
+    del data["streams"]["depth_camera"]["fps"]
+    missing = _missing_fields(NaoqiBridgeConfig.from_dict(data), data, "")
+    assert missing == ["streams.depth_camera.fps"]
+
+
+def test_the_mcp_server_config_loads():
+    NaoqiMcpServerConfig.from_json_file(SERVER_CONFIGS / "mcp-sim.json")
+
+
+def test_the_websocket_server_config_loads_with_every_stream():
     streams = NaoqiWebsocketServerConfig.from_json_file(
-        EXAMPLES / f"{name}.json"
+        SERVER_CONFIGS / "websocket-sim.json"
     ).bridge.streams
     assert streams.joints.enabled and streams.audio.enabled
     assert streams.cameras.top == CameraStream(enabled=True, resolution="qvga", fps=10)

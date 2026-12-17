@@ -8,7 +8,8 @@ The bridge's documentation, by what you want to do. The [README](../README.md) i
 |---|---|
 | know what the bridge can do | [features.md](features.md): everything it gives you, and what it doesn't do |
 | write my first application | [getting-started.md](getting-started.md): a complete program on the offline fake, then the config that moves it to a simulated or a real robot |
-| connect a robot, or run a simulated one | [reference/backends.md](reference/backends.md): what each backend needs and gives; [guides/simulator.md](guides/simulator.md): naoqi-sim, its three NAOqi versions, starting or borrowing it; [examples/configs/](../examples/configs/): a ready-made server config per setup |
+| connect a robot, or run a simulated one | [reference/backends.md](reference/backends.md): what each backend needs and gives; [guides/simulator.md](guides/simulator.md): naoqi-sim, its three NAOqi versions, starting or borrowing it; [examples/configs/](../examples/configs/): a ready-made bridge config per setup |
+| drive the robot by hand, or set up a config in a page | [guides/control-panel.md](guides/control-panel.md): a web page with every verb a button and what the robot senses on screen, with a Setup tab |
 | drive the robot from an LLM agent | [servers/mcp-server.md](servers/mcp-server.md): the MCP server, its tools, and how to plug it into an MCP client |
 | drive the robot from a game engine, a web app or another language | [servers/websocket-server.md](servers/websocket-server.md): the JSON WebSocket protocol, commands in and events out |
 | react to touch, read the posture or the joints, hear the microphone, see the cameras | [getting-started.md](getting-started.md#the-streams) and [reference/api.md](reference/api.md#streams) |
@@ -31,6 +32,7 @@ The bridge's documentation, by what you want to do. The [README](../README.md) i
 - [guides/simulator.md](guides/simulator.md): the simulated robot.
 - [guides/perception.md](guides/perception.md): faces, people and basic awareness.
 - [guides/viewer.md](guides/viewer.md): the window on the robot.
+- [guides/control-panel.md](guides/control-panel.md): driving the robot by hand, setting up a config.
 - [guides/testing.md](guides/testing.md): testing your project.
 
 **Servers**

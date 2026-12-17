@@ -35,7 +35,7 @@ The build fetches the Choregraphe suite of each version and the `animations` pac
 | `viewer` | The sim's window, or none | `{"headless": true}` for a server or a test |
 | `audio_output` | Where the robot's voice goes | `{"mode": "silent"}`; a recording to a WAV file |
 | `audio_input` | What the robot hears | `{"source": "mic"}`, your microphone; `"fake"`, silence plus what a test plays into it |
-| `video_input` | What the cameras see | the rendered scene (the default for the top camera); `{"top": {"source": "webcam", "device": 0}}` |
+| `video_input` | What the cameras see | the rendered scene (the default for the top camera); `{"top": {"source": "webcam", "device": 0}, "bottom": {"source": "render"}}`, the sim profiles' choice |
 | `speech` | The speech engine | its voice and rate |
 
 `spawn` says who owns the sim:
@@ -61,7 +61,7 @@ uv run naoqi-sim logs --follow
 uv run naoqi-sim cleanup                                       # after a run that died without stopping
 ```
 
-The servers take the same `sim` block: `examples/configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with its window and its top camera rendered (naoqi-sim's defaults are headless, with no camera source), `spawn: "auto"`.
+[examples/configs/](../../examples/configs/) has the block ready: `sim-nao.json` (2.1) and `sim-pepper.json` (2.5). The servers take the same `sim` block: `examples/server_configs/mcp-sim.json` and `websocket-sim.json` run the 2.1 sim with its window, the top camera fed by your webcam, the head cameras and the people NAOqi perceives drawn in the window (naoqi-sim's defaults are headless, with no camera source), `spawn: "auto"`. For the rendered scene instead of the webcam, set `"source": "render"`. macOS asks once for the terminal's permission to use the camera.
 
 ## What a sim offers
 

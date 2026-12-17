@@ -51,6 +51,7 @@ Every action is `async`, returns `None` when it succeeded, and **raises** to say
 | `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (its `False` is logged, not raised: [awareness.md](awareness.md) "NAOqi's answer is no verdict"; a person `bridge.people` doesn't hold while it runs is a `ValueError`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([awareness.md](awareness.md)) |
 | `set_face_detection(enabled)` / `set_people_perception(enabled)` | `subscribe_faces` / `unsubscribe_faces`, `subscribe_people` / `unsubscribe_people` ([perception.md](perception.md) "Verbs") |
 | `set_breathing_enabled(enabled, chain_name)` | `set_breathing` |
+| `is_awake() -> bool` | `is_awake`: whether the motors are on, the read the motors check makes. No motors needed; a read, not an action, so it never raises `BusyError`. The robot is asked each time, since it can go to rest without the bridge |
 | `run_behavior(name)` / `stop_behavior(name)` | `run_behavior` (awaits the behavior's end) / `stop_behavior` |
 
 ### Behavior catalog

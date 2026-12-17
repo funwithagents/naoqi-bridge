@@ -1,0 +1,54 @@
+{
+  "backend": "sim",
+  "streams": {
+    "joints": {
+      "enabled": true,
+      "period_s": 0.2
+    },
+    "audio": {
+      "enabled": true,
+      "channel": "front"
+    },
+    "cameras": {
+      "top": {
+        "enabled": true,
+        "resolution": "qvga",
+        "fps": 10
+      },
+      "bottom": {
+        "enabled": true,
+        "resolution": "qvga",
+        "fps": 10
+      }
+    }
+  },
+  "perception": {
+    "faces": {
+      "enabled": true
+    },
+    "people": {
+      "enabled": true
+    }
+  },
+  "sim": {
+    "spawn": "auto",
+    "config": {
+      "naoqi": {
+        "version": "2.1"
+      },
+      "viewer": {
+        "headless": false,
+        "cameras_display": true,
+        "people_display": true
+      },
+      "video_input": {
+        "top": {
+          "source": "webcam"
+        },
+        "bottom": {
+          "source": "render"
+        }
+      }
+    }
+  }
+}
