@@ -55,12 +55,12 @@ This overview is the map of the project: what it is for, how the parts fit, the 
 | Sim | `sim.py` | The `sim` backend's lease: start a naoqi-sim and own it, or borrow the one running, as `sim.spawn` says; the one module that imports `naoqi_sim` | [sim.md](sim.md) |
 | Sim robot | `sim_robot.py` | `SimNaoqiRobot`: `RealNaoqiRobot` at naoqi-sim's address; Sit through Crouch on NAOqi 2.8 | [robot.md](robot.md), [sim.md](sim.md) |
 | Fake backend | `fake_robot.py` | `FakeNaoqiRobot`: records commands, serves a fixed package list, behaviors that take time, motors that start off, sensor events and paced audio | [robot.md](robot.md) |
-| Bridge | `bridge.py`, `errors.py` | `NaoqiBridge`: lifecycle, which robot it drives (`robot_info`), verbs that raise why they failed, behavior catalog, running-item tracking, stream APIs | [bridge.md](bridge.md) |
+| Bridge | `bridge.py`, `errors.py` | `NaoqiBridge`: lifecycle (`connect()` then `start()`), which robot it drives (`robot_info`) and what it offers (`capabilities`), verbs that raise why they failed, behavior catalog, running-item tracking, stream APIs | [bridge.md](bridge.md) |
 | Event | `events.py` | `Event[T]`: synchronous pub/sub, for occurrences (`bridge.on_touch`) | [events.md](events.md) |
 | Observable | `observable.py` | `Observable[T]`: readable and subscribable latest-wins state (`bridge.joints`) | [observable.md](observable.md) |
 | Mic feed | `microphone.py` | `MicFeed`: one subscription to Naoqi's pushed audio, a 200-chunk ring, any number of `audio_input()` subscribers | [microphone.md](microphone.md) |
 | Camera feeds | `camera.py` | `CameraFeed` per camera (top, bottom): one `ALVideoDevice` subscription in YUV422 pulled at `fps`, the newest `CameraFrame` (BGR, the camera's pose in FRAME_ROBOT) on an `Observable`; `latest()`, `frames()` | [camera.md](camera.md) |
-| Depth camera | `camera.py` | `DepthCameraFeed`: a Pepper 1.8a's depth sensor through the same pulled feed, `DepthFrame`s of `uint16` millimetres with the sensor's pose; refused at `start()` on a robot without one | [depth_camera.md](depth_camera.md) |
+| Depth camera | `camera.py` | `DepthCameraFeed`: a Pepper 1.8a's depth sensor through the same pulled feed, `DepthFrame`s of `uint16` millimetres with the sensor's pose; refused at `connect()` on a robot without one | [depth_camera.md](depth_camera.md) |
 | Perception | `perception.py` | `Perception`: `bridge.faces`, `bridge.people`, fed by Naoqi's `ALFaceDetection` and `ALPeoplePerception`; the perception verbs | [perception.md](perception.md) |
 | Awareness | `awareness.py` | `Awareness`: `bridge.awareness`, fed by Naoqi's `ALBasicAwareness`, the engagement ending when the person engaged leaves or awareness moves on; the awareness verbs | [awareness.md](awareness.md) |
 | MCP server | `naoqi_mcp_server.py` | `NaoqiMcpServer`: verbs as MCP tools returning status strings; behaviors return once started; stdout reserved for JSON-RPC | [naoqi-mcp-server.md](naoqi-mcp-server.md) |
@@ -80,7 +80,7 @@ Every spec is `Implemented`, and every plan in [plans/_index.md](../plans/_index
 | --- | --- |
 | Config and server configs, `--config` CLIs, example files | Built and tested ([config.md](config.md)) |
 | Robot seam, `real` and `fake` backends | Built and tested; `real` verified live on a Nao v5 (Naoqi 2.1.4.13) and a Pepper 1.8a (Naoqi 2.5.10.7) ([robot.md](robot.md)) |
-| A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `start()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`. A real Pepper 1.8a passes the live tier (Dec 8, 2026) since its session listens for the robot's calls and falls back to ALMemory events, and the catalog reads a Pepper's dances, apps and hand and head actions ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
+| A Pepper | Built and tested on naoqi-sim's 2.5 (Dec 8, 2026), the live tier in CI: the same code, the robot read at `connect()` (`bridge.robot_info`), `sit_down` refused with `NotSupportedError`. A real Pepper 1.8a passes the live tier (Dec 8, 2026) since its session listens for the robot's calls and falls back to ALMemory events, and the catalog reads a Pepper's dances, apps and hand and head actions ([bridge.md](bridge.md) "The robot", [robot.md](robot.md) "The robot") |
 | `NaoqiBridge`: verbs, catalog, errors, streams, cancellation | Built and tested ([bridge.md](bridge.md)) |
 | `Event`, `Observable`, mic feed | Built and tested ([events.md](events.md), [observable.md](observable.md), [microphone.md](microphone.md)) |
 | Camera feeds (`bridge.cameras`, the `Frame` message) | Built and tested, live on a 2.1 sim at 10 fps ([camera.md](camera.md)) |
@@ -125,7 +125,7 @@ One JSON shape, `NaoqiBridgeConfig`: `backend` (`fake` by default, `real` or `si
   | macOS arm64, Linux x86_64, Windows x64 (CPython 3.12 or later) | installed by `uv sync` | `real`, `sim` and `fake` |
   | macOS x86_64, Linux aarch64, Windows arm64 | absent | `fake` only |
 
-- `naoqi_bridge` imports everywhere, since `qi` is imported only when `RealNaoqiRobot` connects. That connection makes one attempt bounded by `connect_timeout_s`, which a cancelled `start()` gives up in flight ([robot.md](robot.md)).
+- `naoqi_bridge` imports everywhere, since `qi` is imported only when `RealNaoqiRobot` connects. That connection makes one attempt bounded by `connect_timeout_s`, which a cancelled `connect()` gives up in flight ([robot.md](robot.md)).
 - Console scripts: `naoqi-mcp-server`, `naoqi-websocket-server`.
 
 ## Testing and CI

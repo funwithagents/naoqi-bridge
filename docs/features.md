@@ -13,7 +13,7 @@ Everything the bridge gives you, one feature per row, each with the page that ow
 | **Failures that say why** | A verb returns `None` or raises a typed error with a message an agent can act on: `MotorsOffError` (call `wake_up`), `BusyError` while a behavior that plays alone runs, `ValueError` naming the known ids, `CommandFailedError` with Naoqi's error chained. Never a `bool` ([reference/api.md](reference/api.md#errors)) |
 | **Everything is cancellable** | Cancel the task awaiting `say`, a posture move, a dance or any behavior and the robot has stopped by the time the `CancelledError` reaches you, in bounded time, with the session ready for the next verb ([reference/api.md](reference/api.md#cancellation)) |
 | **Behaviors that play alone** | An app that speaks by itself collides with a `say` sent on top of it. Name it in the config's `exclusive` block and, while it plays, every verb that speaks or moves raises `BusyError` instead of reaching the robot ([reference/api.md](reference/api.md#exclusive-items)) |
-| **A Nao and a Pepper** | `robot_info` says what the bridge drives: a Nao or a Pepper, its body version and the postures it has, read from the robot at start. A verb the robot can't do, such as sitting a Pepper, raises `NotSupportedError` naming why ([reference/backends.md](reference/backends.md#a-pepper)) |
+| **A Nao and a Pepper** | `robot_info` says what the bridge drives: a Nao or a Pepper, its body version and the postures it has, read from the robot when it connects, with `capabilities`, what it offers: a stream it can't serve is refused before anything runs. A verb the robot can't do, such as sitting a Pepper, raises `NotSupportedError` naming why ([reference/backends.md](reference/backends.md#a-pepper)) |
 
 ## The robot's senses
 
@@ -37,6 +37,7 @@ The streams and their values are in [reference/api.md](reference/api.md#streams)
 | **An offline fake** | `"backend": "fake"`, the default: no robot, no Docker, any platform. It records every command, serves a fixed catalog and keeps the real timing of speech, moves and behaviors |
 | **A simulated robot** | `"backend": "sim"` runs Aldebaran's own NAOqi in a local Docker container, a Nao on 2.1 or 2.8 or a Pepper on 2.5, through [naoqi-sim](https://github.com/funwithagents/naoqi-sim), with your loudspeaker, your microphone and a rendered camera. The bridge starts it and stops it, or borrows the one you run ([guides/simulator.md](guides/simulator.md)) |
 | **A window on the robot** | `"viewer": {"enabled": true}` opens a [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring the robot the bridge drives, the commanded pose as a ghost if you ask ([guides/viewer.md](guides/viewer.md)) |
+| **Connect early, go live later** | `connect()` starts the sim, reaches the robot and checks the config against what it offers, without subscribing or moving anything; `start()` then only subscribes, and `stop()` keeps the connection for the next session ([reference/api.md](reference/api.md#lifecycle)) |
 | **Never pretends** | A robot that can't be reached, or a platform without `qi`, fails with an explicit error. The bridge never falls back to the fake on its own |
 
 What each of them offers, feature by feature: [reference/backends.md](reference/backends.md).

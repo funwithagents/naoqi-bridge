@@ -24,20 +24,51 @@ tests:
 ### Construction and lifecycle
 
 - `NaoqiBridge(config: NaoqiBridgeConfig | Backend | None = None)` ([config.md](config.md)). With no argument it uses `NaoqiBridgeConfig()`, the offline fake. A bare backend string is shorthand for `NaoqiBridgeConfig(backend=...)`. `NaoqiBridge.from_dict` / `from_json` / `from_json_file` load the config, then build the bridge. Constructing the bridge does nothing else: no connection, no task.
-- **`await start()`** on the `sim` backend first acquires the sim: it starts one or borrows the one running, as `sim.spawn` says ([sim.md](sim.md)). Then, on every backend, it builds the robot with `build_robot(config)` ([robot.md](robot.md)) and connects it off the event loop. It reads which robot it is ("The robot" below), then the robot's posture and subscribes to its changes, and subscribes touch, neither of which has a switch ([config.md](config.md), "Streams"), then follows basic awareness and subscribes the perception modules the config's `perception` block enables ([perception.md](perception.md)), then starts awareness when the `awareness` block asks ([awareness.md](awareness.md)), and the streams the config enables (audio through the mic feed, [microphone.md](microphone.md); each enabled camera through its feed, [camera.md](camera.md); the depth camera last, after asking the robot whether it has one: one that has none fails `start()` with `NotSupportedError`, [depth_camera.md](depth_camera.md)), loads the behavior catalog, and starts the joints task when joints are enabled. Last, with `viewer.enabled`, it opens the viewer on the robot it connected to, or logs why not ([viewer.md](viewer.md)). If any step fails, what already started is torn down (the robot closed, the sim released) and the error propagates (`RobotConnectionError` for an unreachable robot or an unavailable sim, `ViewerError` for a viewer that can't launch). Calling `start()` on a running bridge raises `BridgeError`.
-- **`await stop()`** closes the viewer if one is open, then cancels the joints task and publishes `None` on `joints` and on `posture`. It then stops basic awareness if this session started it, and stops perception (`faces` and `people` publish their inactive values, everyone present leaving as `"stopped"`; `awareness` publishes nobody, [perception.md](perception.md), [awareness.md](awareness.md)), the depth camera's feed and the camera feeds (ending every `frames()` subscriber, [camera.md](camera.md), [depth_camera.md](depth_camera.md)) and the mic feed (which ends every `audio_input()` subscriber), unsubscribes touch and posture, closes the robot, clears the running-item tracking and, last, releases the sim (stopping it when the bridge started it). It tears everything down even if one step fails. It's a no-op when the bridge isn't running, and `start()` may follow it. Cancelling `start()` or `stop()` follows "Cancellation" below: neither leaves anything half up.
-- **`async with NaoqiBridge(...) as bridge:`** is shorthand for the pair, and runs `stop()` on every way out.
-- `running: bool`. `config` and `backend` (read-only).
-- `robot_info: RobotInfo`, which robot this is ("The robot" below); only while running.
-- **Escape hatch:** `bridge.robot` is the `NaoqiRobot` — the `FakeNaoqiRobot` on `fake`, which tests use to assert on recorded commands. It raises `NotRunningError` when the bridge isn't running.
+- **Three states.** A bridge is **disconnected**, **connected** or **running**:
+
+  | State | What holds | What works |
+  |---|---|---|
+  | disconnected | Nothing: no sim, no connection, no task | The config, the stream objects (silent) |
+  | connected | The sim's lease, the connection, the viewer. Nothing is subscribed on the robot and nothing was sent that moves it or switches something on | The reads: `robot_info`, `capabilities`, the catalog getters, `is_exclusive`, `is_awake()`, `robot` |
+  | running | Also the subscriptions, the feeds and their tasks | Everything: the verbs and the streams |
+
+  `connect()` is the slow step and the one that can fail: a sim to start (15 to 60 s), a robot to reach, a config the robot can't serve. `start()` from connected is a handful of short robot calls. So a caller connects while it loads the rest of its application, reads what the robot is, and goes live at the moment it chooses.
+- **`await connect()`** goes from disconnected to connected, in this order:
+  1. On the `sim` backend it acquires the sim: it starts one or borrows the one running, as `sim.spawn` says ([sim.md](sim.md)).
+  2. It builds the robot with `build_robot(config)` ([robot.md](robot.md)) and connects it off the event loop.
+  3. It reads which robot it is ("The robot" below).
+  4. It reads what the robot offers and checks the config against it ("Capabilities" below): an enabled stream the robot can't serve fails `connect()` with `NotSupportedError`.
+  5. It loads the behavior catalog ("Behavior catalog" below) and warns about the exclusive names that match nothing.
+  6. Last, with `viewer.enabled`, it opens the viewer on the robot it connected to, or logs why not ([viewer.md](viewer.md)).
+
+  It subscribes nothing and sends the robot no command: every robot call it makes is a read. If any step fails, what came up is torn down (the viewer closed, the robot closed, the sim released), the bridge is disconnected again and the error propagates: `RobotConnectionError` for an unreachable robot or an unavailable sim, `NotSupportedError` for a stream the robot lacks, `ViewerError` for a viewer that can't launch. `connect()` on a bridge that is connected or running raises `BridgeError`.
+- **`await start()`** goes to running. On a disconnected bridge it first does everything `connect()` does, and that connection is then **`start()`'s own** (below); on a connected one it starts from there. It then, in order:
+  1. subscribes touch, reads the posture and subscribes to its changes; neither has a switch ([config.md](config.md), "Streams");
+  2. follows basic awareness ([awareness.md](awareness.md)) and subscribes the perception modules the `perception` block enables and the robot has ([perception.md](perception.md));
+  3. starts awareness when the `awareness` block asks and the robot has it: the one step that moves the robot;
+  4. starts the streams the config enables: audio through the mic feed ([microphone.md](microphone.md)), each enabled camera through its feed ([camera.md](camera.md)), the depth camera last ([depth_camera.md](depth_camera.md));
+  5. starts the joints task when joints are enabled.
+
+  If a step fails, what `start()` itself brought up is undone and the error propagates. A connection made by an earlier `connect()` is kept: the bridge is connected again, and `start()` may be called again. A connection that was `start()`'s own is closed with the rest, as before. `start()` on a running bridge raises `BridgeError`.
+- **`await stop()`** undoes `start()`. It cancels the joints task and publishes `None` on `joints` and on `posture`. It then stops basic awareness if this session started it, and stops perception (`faces` and `people` publish their inactive values, everyone present leaving as `"stopped"`; `awareness` publishes nobody, [perception.md](perception.md), [awareness.md](awareness.md)), the depth camera's feed and the camera feeds (ending every `frames()` subscriber, [camera.md](camera.md), [depth_camera.md](depth_camera.md)) and the mic feed (which ends every `audio_input()` subscriber), unsubscribes touch and posture, and clears the running-item tracking. It runs every step even if one fails. It's a no-op when the bridge isn't running, and `start()` may follow it. Where it leaves the bridge depends on who connected:
+  - **after an explicit `connect()`** the bridge is connected again: the sim, the connection and the viewer stay, so the next `start()` is quick and doesn't restart a sim. `disconnect()` ends it.
+  - **after a `start()` that connected by itself** `stop()` also disconnects, so the pair `start()` / `stop()` leaves nothing behind, as it always did.
+- **`await disconnect()`** goes to disconnected from either state: it stops the bridge if it runs, then closes the viewer (first, so the window never shows a robot gone), closes the robot, forgets `robot_info` and `capabilities` and, last, releases the sim (stopping it when the bridge started it). It runs every step even if one fails, and is a no-op on a disconnected bridge. `connect()` or `start()` may follow it.
+- **A call undoes what it took.** That is the one rule behind the two cases of `stop()`: a connection belongs to the call that made it, `connect()` or `start()`. It is the rule the bridge already applies to a sim (stopped if the bridge started it, left running if borrowed, [sim.md](sim.md)) and to basic awareness (stopped if this session started it, [awareness.md](awareness.md)). So code written for `start()` / `stop()` alone behaves as before, and holds no sim after `stop()`.
+- **One lifecycle call at a time.** `connect()`, `start()`, `stop()` and `disconnect()` run one after another: a `stop()` or `disconnect()` called while a `connect()` or `start()` runs waits for it to end, then does its work, so a session never comes up under a teardown. A cancel is how to interrupt a `connect()` or `start()` ("Cancellation").
+- **`async with NaoqiBridge(...) as bridge:`** runs `start()` on the way in and `disconnect()` on every way out: it always ends disconnected, whoever connected.
+- `connected: bool`, true while connected or running; `running: bool`. `config` and `backend` (read-only).
+- `robot_info: RobotInfo`, which robot this is ("The robot" below), and `capabilities`, what it offers ("Capabilities" below); only while connected.
+- **Escape hatch:** `bridge.robot` is the `NaoqiRobot` — the `FakeNaoqiRobot` on `fake`, which tests use to assert on recorded commands. It raises `NotConnectedError` on a disconnected bridge. On a connected bridge that isn't running it is the caller's to use with care: the bridge sends nothing there, the robot object would.
+- **The connection can drop while connected.** Nothing watches it. A robot that went away between `connect()` and `start()` shows at `start()`: a failed step, or a session whose streams stay silent, as a robot that goes away during a session shows today.
 
 ### Action verb contract
 
 Every action is `async`, returns `None` when it succeeded, and **raises** to say why it didn't, so a caller (an agent through a server, above all) can act on the reason. Blocking robot calls run in `asyncio.to_thread`. There's no special fake-mode branch: on `fake`, the `FakeNaoqiRobot` answers.
 
-- A verb on a bridge that isn't running raises `NotRunningError`, before anything else is checked.
+- A verb on a bridge that isn't running raises `NotRunningError`, before anything else is checked: `NotConnectedError`, a `NotRunningError`, when the bridge isn't even connected. `is_awake()` is a read and needs only the connection.
 - **A verb that moves the body needs the motors on.** Before sending its command it asks the robot (`is_awake()`, [robot.md](robot.md)) and raises `MotorsOffError("<verb>: the motors are off; call wake_up() first")` when they're off. The robot is asked every time rather than the bridge tracking `wake_up()` / `rest()`, since the robot can go to rest without the bridge (fall manager, chest button, another client). The check guides the caller; it isn't a guarantee: if the motors go off between the check and the command, Naoqi's own failure arrives as `CommandFailedError`. It runs after the catalog lookup, so an unknown id is still a `ValueError`. The verbs that check: `stand_up`, `sit_down`, `set_breathing_enabled(True, …)`, `run_behavior`, and the catalog verbs `dance`, `expressive_reaction`, `body_action`, `run_app`. The others (`say`, the eyes, the TTS language, basic awareness, `set_breathing_enabled(False, …)`, `wake_up` / `rest` and every stop verb) don't.
-- **A posture the robot doesn't have is refused by name.** `stand_up` and `sit_down` first check their posture against the ones the robot named at `start()` ("The robot" below) and raise `NotSupportedError("sit_down: a Pepper has no Sit posture; it has Crouch, Stand, StandInit, StandZero")` when it isn't one, before the motors check: waking the robot wouldn't help. A robot that named no postures is asked anyway, and Naoqi's answer decides.
+- **A posture the robot doesn't have is refused by name.** `stand_up` and `sit_down` first check their posture against the ones the robot named at `connect()` ("The robot" below) and raise `NotSupportedError("sit_down: a Pepper has no Sit posture; it has Crouch, Stand, StandInit, StandZero")` when it isn't one, before the motors check: waking the robot wouldn't help. A robot that named no postures is asked anyway, and Naoqi's answer decides.
 - A robot call that raises is re-raised as `CommandFailedError("<verb> failed: <reason>")`, chained to the Naoqi exception (`__cause__`). So is a posture the robot didn't reach (`go_to_posture` returning `False`).
 - Cancelling the task that awaits a verb interrupts it, and the robot stops what the verb started ("Cancellation" below). The verb never turns the `CancelledError` into another error.
 
@@ -48,15 +79,15 @@ Every action is `async`, returns `None` when it succeeded, and **raises** to say
 | `wake_up()` / `rest()` | `wake_up` / `rest` |
 | `stand_up()` / `sit_down()` | `go_to_posture("Stand"\|"Sit", 0.8, 3)`; `NotSupportedError` for a posture the robot doesn't have (a Pepper's Sit), `CommandFailedError` when it returns `False`. Cancelled: `stop_posture` |
 | `change_eyes_color(color)` | `fade_eyes` |
-| `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (its `False` is logged, not raised: [awareness.md](awareness.md) "NAOqi's answer is no verdict"; a person `bridge.people` doesn't hold while it runs is a `ValueError`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([awareness.md](awareness.md)) |
-| `set_face_detection(enabled)` / `set_people_perception(enabled)` | `subscribe_faces` / `unsubscribe_faces`, `subscribe_people` / `unsubscribe_people` ([perception.md](perception.md) "Verbs") |
+| `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)` / `stop_awareness()` | `start_awareness`, then `engage_person` with `person_id` (its `False` is logged, not raised: [awareness.md](awareness.md) "NAOqi's answer is no verdict"; a person `bridge.people` doesn't hold while it runs is a `ValueError`); back to automatic from an engaged person, `stop_awareness` first; `stop_awareness`. Each then reads `read_awareness` into `bridge.awareness`. `ValueError` for an unknown mode ([awareness.md](awareness.md)); `NotSupportedError` from `start_awareness` on a robot without basic awareness ("Capabilities" below) |
+| `set_face_detection(enabled)` / `set_people_perception(enabled)` | `subscribe_faces` / `unsubscribe_faces`, `subscribe_people` / `unsubscribe_people` ([perception.md](perception.md) "Verbs"). Switching on a module the robot lacks is a `NotSupportedError` ("Capabilities" below) |
 | `set_breathing_enabled(enabled, chain_name)` | `set_breathing` |
-| `is_awake() -> bool` | `is_awake`: whether the motors are on, the read the motors check makes. No motors needed; a read, not an action, so it never raises `BusyError`. The robot is asked each time, since it can go to rest without the bridge |
+| `is_awake() -> bool` | `is_awake`: whether the motors are on, the read the motors check makes. No motors needed; a read, not an action, so it never raises `BusyError`, and it works on a bridge that is connected but not running. The robot is asked each time, since it can go to rest without the bridge |
 | `run_behavior(name)` / `stop_behavior(name)` | `run_behavior` (awaits the behavior's end) / `stop_behavior` |
 
 ### Behavior catalog
 
-`start()` reads `robot.list_packages()` and classifies it with `build_catalog(packages) -> BehaviorCatalog`. That's a pure function, the same for both backends. It first flattens packages into `NaoqiBehavior(package_uuid, behavior_path, behavior_name, localized_name: LocalizedString(en_US, fr_FR), description, tags, package_name, package_description, user_requestable)`, where the root behavior (`path == "."`) takes the package's names, description and uuid as its name. `user_requestable` is the manifest's `userRequestable` (`None` when the package list doesn't carry it); a behavior is **launchable** when it is `True`, or, when it's `None`, for the root behavior. On a Pepper an app often starts from a sub-behavior (`seeandlisten/main`), and background behaviors that Autonomous Life runs (`000_orientation`) say `False`. Each catalog entry is a `BehaviorInfos(id, behavior_name, localized_name, description)`:
+`connect()` reads `robot.list_packages()` and classifies it with `build_catalog(packages) -> BehaviorCatalog`. That's a pure function, the same for both backends. It first flattens packages into `NaoqiBehavior(package_uuid, behavior_path, behavior_name, localized_name: LocalizedString(en_US, fr_FR), description, tags, package_name, package_description, user_requestable)`, where the root behavior (`path == "."`) takes the package's names, description and uuid as its name. `user_requestable` is the manifest's `userRequestable` (`None` when the package list doesn't carry it); a behavior is **launchable** when it is `True`, or, when it's `None`, for the root behavior. On a Pepper an app often starts from a sub-behavior (`seeandlisten/main`), and background behaviors that Autonomous Life runs (`000_orientation`) say `False`. Each catalog entry is a `BehaviorInfos(id, behavior_name, localized_name, description)`:
 
 | Catalog | Getter | Selection rule | Id |
 |---|---|---|---|
@@ -71,7 +102,7 @@ Measured on a Pepper 1.8a (NAOqi 2.5.10.7, 95 packages; its `RobotConfig/Body/Ve
 
 **The reaction types.** The `animations` library's standing emotions carry the same tags on a NAO (2.1 and 2.8: 73 animations) and a Pepper (2.5, sim and robot: 71, without `Annoyed` and `Hello`), read from the packages naoqi-sim installs and from the robot. So every type but `HeadTouched` (a dialog package's) is on every target. Many tags are synonyms covering the same animations (`fear` / `scared` / `frightened` / `surprised`, `angry` / `vexed` / `furious`…). The types are one per distinct emotion with at least two animations, named by the tag that selects it: Surprised 5 (the Fear and Surprise animations), Angry 4, Excited 4, Bored 4, Embarrassed 4, Disappointed 3, Hey 3 on a Pepper and 4 on a NAO (asking for attention), Victory 2, Exhausted 2, Hurt 2, Sorry 2, Curious 2. Left out: the groups another type already covers (shy, confident, the sad synonyms) and the tags of one animation. The `categories` field each behavior carries is empty there, so it doesn't classify. The `daps` package is not a catalog: its 31 behaviors are the pieces (init, success, failure) of the `Daps` service's handshakes, high-fives, fist bumps, low-fives and hugs, which wait for a person's hand (`Daps.dap(type, warning_timeout, fail_timeout)`); a verb for them is open question 4.
 
-The classifier doesn't mutate the parsed behaviors, and tolerates packages or behaviors missing a field (a behavior without `langToName` / `langToDesc` / `langToTags` gets empty values; a package without `elems`, `contents`, `names` or `descriptions` is skipped). Getters return an empty list before the first `start()`.
+The classifier doesn't mutate the parsed behaviors, and tolerates packages or behaviors missing a field (a behavior without `langToName` / `langToDesc` / `langToTags` gets empty values; a package without `elems`, `contents`, `names` or `descriptions` is skipped). Getters return an empty list before the first `connect()`, and keep the last catalog read after a `disconnect()`.
 
 ### Catalog verbs and what's running
 
@@ -92,11 +123,11 @@ A behavior may speak by itself, and often listens: an installed app above all. A
 - **While an exclusive item plays, every verb that speaks or moves raises `BusyError`**, naming the item, before anything reaches the robot: `say`, `wake_up`, `rest`, `stand_up`, `sit_down`, `change_eyes_color`, `start_awareness`, `set_breathing_enabled(True, …)`, `run_behavior` and the four catalog verbs. `rest` is refused too: stopping the item is the way to end it.
 - **Allowed while one plays:** every stop verb (`stop_say`, `stop_behavior`, `stop_dance`, `stop_expressive_reaction`, `stop_body_action`, `stop_app`, `stop_awareness`), `set_breathing_enabled(False, …)`, and the verbs that change nothing on the body: `set_tts_language`, `set_face_detection`, `set_people_perception`. Cancelling the verb that started the item stops it, as for any spanning verb.
 - **An exclusive item starts alone.** Its verb (`run_behavior` included, for a behavior `exclusive.behaviors` names) raises `BusyError` when the bridge has something in flight: a `say`, a posture move (`stand_up`, `sit_down`, `rest`), or any behavior (`run_behavior`, a catalog verb). The caller decides what to do: stop what runs, or start the item once it has ended. It does not wait: a queued start would play at a moment the caller no longer chose.
-- **Order of the checks:** `NotRunningError`, then bad input (`ValueError` for an unknown id, `NotSupportedError` for a posture the robot lacks), then `BusyError`, then `MotorsOffError`, since waking the robot would not help.
+- **Order of the checks:** `NotRunningError`, then bad input (`ValueError` for an unknown id, `NotSupportedError` for a posture or a module the robot lacks), then `BusyError`, then `MotorsOffError`, since waking the robot would not help.
 - **No race between two calls.** The check is made on the event loop, again right before the item is tracked as playing, with no `await` between the two: two verbs sent in the same instant cannot both pass.
 - **The messages say what to do**: `dance: app 'follow-me' is playing and runs alone; stop it or wait for it to end`, and for an exclusive start: `run_app: app 'follow-me' runs alone, and the robot is speaking; start it once nothing else runs`. A catalog item is named by its kind and id, any other behavior by its Naoqi name (`behavior 'dialog_move_arms/animations/UpLArm'`).
 - **What the bridge doesn't see** is not covered: a behavior another client, Choregraphe or Autonomous Life started, and basic awareness already running, which keeps turning the head during an exclusive item (a mode, not a call: `stop_awareness` first, when that matters).
-- **A name that matches nothing installed** (no behavior, no package of that name) can only be found at `start()`, once the packages are read: it is logged as a warning naming it, and ignored. Not an error: one config serves several robots.
+- **A name that matches nothing installed** (no behavior, no package of that name) can only be found at `connect()`, once the packages are read: it is logged as a warning naming it, and ignored. Not an error: one config serves several robots.
 
 ### Cancellation
 
@@ -135,12 +166,13 @@ The streams have their own cancellation contracts: an `audio_input()` subscriber
 
 #### Lifecycle
 
-- **A cancel during `start()` is handled like a failure.** A connection in flight gives up: `start()` passes the robot's `connect()` a `threading.Event` and sets it on the cancel, so the attempt ends within one 50 ms poll ([robot.md](robot.md)). Any other step in flight finishes in its thread, since it can't be interrupted. Then everything started so far is torn down, the robot is closed if it connected, and the `CancelledError` propagates. Nothing is leaked; the cancel takes as long as the step in flight, which is short once the connection is up. Acquiring a sim is cancel-safe on its own ([sim.md](sim.md), "`sim.py`: the lease"): a sim being started is stopped before the cancel propagates, which takes the seconds a `compose up` in flight needs to finish.
-- **`stop()` is owned once begun.** A cancel arriving while it runs is absorbed until every teardown step has run, then propagates. The bridge reads as not running from the moment `stop()` begins.
+- **A cancel during `connect()` is handled like a failure.** A connection in flight gives up: `connect()` passes the robot's `connect()` a `threading.Event` and sets it on the cancel, so the attempt ends within one 50 ms poll ([robot.md](robot.md)). Any other step in flight finishes in its thread, since it can't be interrupted. Then everything that came up is torn down, the robot is closed if it connected, and the `CancelledError` propagates. Nothing is leaked; the cancel takes as long as the step in flight, which is short once the connection is up. Acquiring a sim is cancel-safe on its own ([sim.md](sim.md), "`sim.py`: the lease"): a sim being started is stopped before the cancel propagates, which takes the seconds a `compose up` in flight needs to finish.
+- **A cancel during `start()` is handled like its failure.** The step in flight finishes in its thread, what `start()` brought up is undone, and the bridge is left where a failed `start()` leaves it: connected when an earlier `connect()` made the connection, disconnected when it was `start()`'s own (a cancel while that connection is being made is a cancelled `connect()`, above).
+- **`stop()` and `disconnect()` are owned once begun.** A cancel arriving while one runs is absorbed until every teardown step has run, then propagates. The bridge reads as not running from the moment `stop()` begins, and as not connected from the moment `disconnect()` begins.
 
 ### Streams
 
-The config's `streams` block decides what `start()` subscribes to on the robot ([config.md](config.md)); touch and posture have no switch and are always subscribed. Each stream is consumed through its own API, open to any number of consumers. The objects below belong to the bridge and outlive its sessions.
+The config's `streams` block decides what `start()` subscribes to on the robot ([config.md](config.md)); touch and posture have no switch and are always subscribed. Each stream is consumed through its own API, open to any number of consumers. The objects below belong to the bridge and outlive its sessions. **Nothing streams on a bridge that is connected but not running**: it reads as a stopped one does (`None`, the inactive reports, `NotRunningError` from `audio_input()` and `frames()`), so a connection costs the robot nothing to hold.
 
 | Stream | API | Contract |
 |---|---|---|
@@ -154,7 +186,7 @@ The config's `streams` block decides what `start()` subscribes to on the robot (
 
 ### The robot
 
-The bridge drives any robot running Naoqi, and says which one it drives: `bridge.robot_info` is read once at `start()`, right after the connection, from the robot itself (`read_robot()`, [robot.md](robot.md) "The robot").
+The bridge drives any robot running Naoqi, and says which one it drives: `bridge.robot_info` is read once at `connect()`, right after the connection, from the robot itself (`read_robot()`, [robot.md](robot.md) "The robot").
 
 ```python
 type RobotModel = Literal["nao", "pepper"]
@@ -168,9 +200,37 @@ class RobotInfo:
 ```
 
 - **Data, not a branch.** The bridge runs the same code on every robot. What it knows of the robot is what the robot reports, and the one place it acts on it is the posture check ("Action verb contract"). The model is for the caller: a client choosing what to offer (no sit on a Pepper), a WebSocket client choosing what to draw ([naoqi-websocket-server.md](naoqi-websocket-server.md)).
-- **Never essential.** A read that fails is logged as a warning and leaves every field unknown (`None`, no postures); the session starts, and the posture verbs ask Naoqi as before. On `fake`, the fake answers: a NAO V5 unless a test makes it a Pepper ([robot.md](robot.md) "`FakeNaoqiRobot`").
-- `robot_info` raises `NotRunningError` outside a session, like `robot`; `stop()` forgets it.
+- **Never essential.** A read that fails is logged as a warning and leaves every field unknown (`None`, no postures); the bridge connects, and the posture verbs ask Naoqi as before. On `fake`, the fake answers: a NAO V5 unless a test makes it a Pepper ([robot.md](robot.md) "`FakeNaoqiRobot`").
+- `robot_info` raises `NotConnectedError` on a disconnected bridge, like `robot`; `disconnect()` forgets it.
 - **On a Pepper** (measured on naoqi-sim's 2.5, [robot.md](robot.md) "The robot"): `sit_down()` raises `NotSupportedError`; `wake_up()` stands it up into `StandInit` and takes 16 s on the sim; `stand_up()` succeeds and `posture` then reads `StandInit`, a Pepper's Stand and StandInit being nearly the same shape; `rest()` ends in `Crouch`; the joints stream carries its 20 `Body` names, wheels included; touch has the same three head keys.
+
+### Capabilities
+
+Which robot it is says little about what a config can ask of it: a NAO has no depth camera, a virtual robot may run without an audio device or a perception module. So `connect()` also reads **what the Naoqi offers**, and checks the config against it before anything is switched on.
+
+```python
+type RobotCapability = Literal["audio_in", "camera", "depth_camera", "faces", "people", "awareness"]
+
+bridge.capabilities: frozenset[RobotCapability]   # only while connected
+```
+
+| Capability | Naoqi offers it when | What needs it |
+|---|---|---|
+| `audio_in` | the `ALAudioDevice` service is there | `streams.audio` |
+| `camera` | the `ALVideoDevice` service is there | `streams.cameras.top` / `bottom` |
+| `depth_camera` | `ALVideoDevice.hasDepthCamera()` says so | `streams.depth_camera` |
+| `faces` | the `ALFaceDetection` service is there | `perception.faces`, `set_face_detection(True)` |
+| `people` | the `ALPeoplePerception` service is there | `perception.people`, `set_people_perception(True)` |
+| `awareness` | the `ALBasicAwareness` service is there | the `awareness` block, `start_awareness` |
+
+- **Read, never tried.** One read of the seam, `robot.read_capabilities()` ([robot.md](robot.md) "The consumed slice"): Naoqi's service list and one question to `ALVideoDevice`. Nothing is subscribed to find out, so a camera or a microphone is never switched on by `connect()`.
+- **The names are the test harness's** where the two overlap (`audio_in`, `camera`, `depth_camera`, [testing_support.md](testing_support.md) "Capabilities"), and the harness reads them from here. They say what the Naoqi offers. Whether a simulator feeds a device it offers is the target's business and stays the harness's to probe.
+- **A stream the robot can't serve is refused at `connect()`.** `streams.audio`, an enabled camera or `streams.depth_camera` without its capability raises `NotSupportedError`, naming what is missing and the key to change: `this robot has no depth camera; disable streams.depth_camera`. The bridge never pretends: a config that asks for a stream the robot lacks is a mistake to report, not a stream to leave silently empty. Refused before the catalog and the viewer, so a refused config opens no window.
+- **Perception and awareness the robot lacks are skipped with a warning** at `connect()`, naming the config key, and `start()` doesn't ask for them: `bridge.faces` / `bridge.people` stay inactive, awareness isn't started. Not an error, as before: one config serves several robots. Their verbs say it when called: `set_face_detection(True)`, `set_people_perception(True)` and `start_awareness` raise `NotSupportedError` on a robot without the module, with the bad input, before `BusyError`. Switching off is always accepted.
+- **Touch and posture are not capabilities.** They have no switch, the robot's postures are already in `robot_info`, and a failed subscription is a warning at `start()` ("Streams", "Posture").
+- **Never essential.** A read that fails is logged as a warning and takes every capability as present: nothing is refused, and each subscription decides at `start()`, as before this check existed. A question that fails inside a read that works (`hasDepthCamera()`) leaves that one capability absent.
+- **Not a guarantee.** A service that is there can still refuse: a resolution a camera doesn't take, an audio device another client holds. Those fail `start()`, which undoes its own steps ("Construction and lifecycle"). Subscribing during `connect()` to find out would switch the devices on, which the connected state exists to avoid.
+- `capabilities` raises `NotConnectedError` on a disconnected bridge; `disconnect()` forgets it.
 
 ### Posture
 
@@ -200,17 +260,18 @@ Defined in `errors.py`, so the bridge's modules share them; `bridge.py` doesn't 
 
 | Error | Raised for |
 |---|---|
-| `BridgeError(RuntimeError)` | The base of the bridge's own errors. Raised as such for lifecycle and stream misuse: a double `start()`, a disabled stream's API. |
-| `NotRunningError(BridgeError)` | A verb, `robot`, `audio_input()` or a camera feed's `frames()` on a bridge that isn't running. |
+| `BridgeError(RuntimeError)` | The base of the bridge's own errors. Raised as such for lifecycle and stream misuse: a double `connect()` or `start()`, a disabled stream's API. |
+| `NotRunningError(BridgeError)` | A verb, `audio_input()` or a camera feed's `frames()` on a bridge that isn't running. |
+| `NotConnectedError(NotRunningError)` | A verb or `audio_input()` on a bridge that isn't even connected, with the verb's message unchanged ("the bridge is not running; call start() first"), and what the reads raise there: `robot`, `robot_info`, `capabilities`, `is_awake()`. A `NotRunningError`, so code that catches that one is unchanged. A camera feed's `frames()` knows nothing of the connection and raises `NotRunningError` in both cases. |
 | `NotPlayingError(BridgeError)` | A catalog stop verb for an item that isn't playing. |
 | `MotorsOffError(BridgeError)` | A verb that moves the body while the motors are off (see "Action verb contract"). |
 | `BusyError(BridgeError)` | A verb that speaks or moves while an exclusive item plays, or an exclusive item started while something else is in flight (see "Exclusive behaviors"). Nothing was sent. |
-| `NotSupportedError(BridgeError)` | A verb the robot can't do by its make: `sit_down()` on a robot without a Sit posture (a Pepper); `start()` with `streams.depth_camera` enabled on a robot without a depth camera (a NAO). |
+| `NotSupportedError(BridgeError)` | A verb the robot can't do by its make: `sit_down()` on a robot without a Sit posture (a Pepper); `connect()` with a stream enabled that the robot can't serve (`streams.depth_camera` on a NAO); `set_face_detection(True)`, `set_people_perception(True)` or `start_awareness` on a robot without the module ("Capabilities"). |
 | `CommandFailedError(BridgeError)` | The robot failed a verb: a Naoqi exception (chained), or a posture not reached. |
-| `ViewerError(BridgeError)` | `start()` couldn't launch the viewer: naoqi-viewer's `LaunchError`, chained ([viewer.md](viewer.md), "Errors"). |
+| `ViewerError(BridgeError)` | `connect()` couldn't launch the viewer: naoqi-viewer's `LaunchError`, chained ([viewer.md](viewer.md), "Errors"). |
 | `ValueError` | Bad input: a catalog id or reaction type the catalog doesn't hold, or a reaction type with no behaviors installed. |
 
-So `except (BridgeError, ValueError)` catches every expected verb failure, and that's what both servers do. `ConfigError` comes from [config.md](config.md). `RobotConnectionError` from [robot.md](robot.md) propagates out of `start()`; raised by a verb's robot call, it's wrapped in `CommandFailedError` like any robot failure.
+So `except (BridgeError, ValueError)` catches every expected verb failure, and that's what both servers do. `ConfigError` comes from [config.md](config.md). `RobotConnectionError` from [robot.md](robot.md) propagates out of `connect()` (and so out of a `start()` that connects); raised by a verb's robot call, it's wrapped in `CommandFailedError` like any robot failure.
 
 ### Front door and logging
 
@@ -218,8 +279,8 @@ So `except (BridgeError, ValueError)` catches every expected verb failure, and t
 - `NaoqiBridge`;
 - the config classes (`NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `CameraResolution`, `DepthCameraStream`, `DepthCameraResolution`, `PerceptionSettings`, `PerceptionModuleSettings`, `ExclusiveSettings`, `SimSettings`, `ViewerSettings`, `Backend`, `SimSpawn`);
 - the stream values (`TouchEvent`, `TouchPart`, `PostureState`, `JointsState`, `MicChunk`, `CameraFrame`, `Camera`, `DepthFrame`), the perception reports (`FaceReport`, `Face`, `PeopleReport`, `Person`, `PersonDeparture`, `AwarenessReport`, `PerceptionSource`) and awareness's modes (`EngagementMode`, `TrackingMode`) and the `Event` / `Observable` types with `CHANGE_HISTORY`;
-- `BehaviorInfos`, `LocalizedString`, `RobotInfo`, `RobotModel`;
-- the errors (`BridgeError`, `NotRunningError`, `NotPlayingError`, `MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.
+- `BehaviorInfos`, `LocalizedString`, `RobotInfo`, `RobotModel`, `RobotCapability`;
+- the errors (`BridgeError`, `NotRunningError`, `NotConnectedError`, `NotPlayingError`, `MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, `ViewerError`, `ConfigError`, `RobotConnectionError`). Library modules only use `logging.getLogger(__name__)`; `logging.basicConfig` belongs to the CLIs.
 
 ## Open questions
 
@@ -227,3 +288,5 @@ So `except (BridgeError, ValueError)` catches every expected verb failure, and t
 2. **The posture over the servers.** Neither server sends `bridge.posture` yet: a WebSocket `Posture` message and an MCP tool reading it are the natural next steps, deferred until a client asks.
 3. **Back to the previous posture after a cancel.** A cancelled `stand_up` / `sit_down` stops where it is ("Cancellation": no rewind). Whether a stop mid-move leaves a Nao steady is unchecked on a robot; if not, the cancel could return the robot to the posture it started from, which `posture` now knows.
 4. **Daps.** A Pepper's `Daps` service offers a handshake, a high-five, a fist bump, a low-five or a hug with either hand, completing when a person meets the hand (`Daps/Success`, `Daps/Fail`, `Daps/Warning` events). A `dap(kind, hand)` verb spanning it, like the catalog verbs, is the natural next step; deferred until a consumer wants it. Not on a NAO.
+5. **Capabilities on a simulator.** `capabilities` says what the Naoqi offers, and a naoqi-sim offers devices it may not feed: an audio or camera source set to `none`, a depth camera it never serves. Those connect and start, then warn that nothing arrives, as before. Refusing them at `connect()` from naoqi-sim's own source keys (which the harness reads) would report the mistake earlier, but a config that runs on a robot would then be refused on a sim. Deferred until someone is caught by a silent stream on a sim.
+6. **The servers and the control panel on the connected state.** Both servers and the control panel still call `start()` alone, which is unchanged. A WebSocket server that connects at launch and runs only while a client is attached, and a control panel whose Stop keeps the sim, are the natural uses; each is its own spec change.

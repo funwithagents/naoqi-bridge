@@ -121,8 +121,8 @@ The bridge's config has no field whose choices come from the machine, so `option
 `probe(config)` runs the config once, briefly, and never raises. It returns `{"ok", "message", "duration_s"}`.
 
 - A config with a problem gives `ok: false` with its first problem, and the probe connects to nothing.
-- Otherwise it starts a bridge on a **quiet copy of the config** and stops it at once. The copy turns off whatever would move the robot, open a window or subscribe a stream: no streams, no perception, no awareness, no viewer. The `sim` block and the backend stay as they are.
-- On success, `ok: true` and `"Connected to the <backend> robot (<a NAO / a Pepper / an unknown robot> <body version>, motors <on/off>), then disconnected."`. On failure, `ok: false` with the reason (`RobotConnectionError`, a sim that could not start).
+- Otherwise it **connects** a bridge and disconnects it at once (`connect()` / `disconnect()`, [bridge.md](bridge.md) "Construction and lifecycle"). A connection subscribes nothing and moves nothing, and it checks the config against what the robot offers, so a stream the robot can't serve is reported here. The one thing the probe turns off is the viewer, which a connection would open: a probe opens no window. The `sim` block and the backend stay as they are.
+- On success, `ok: true` and `"Connected to the <backend> robot (<a NAO / a Pepper / an unknown robot> <body version>, motors <on/off>), then disconnected."`. On failure, `ok: false` with the reason (`RobotConnectionError`, a sim that could not start, `NotSupportedError` for a stream the robot lacks).
 - **On `sim` it may start a sim.** With `spawn` `auto` or `always` and no sim running, the bridge starts one and stops it after, which takes 15 to 60 s. That is what running the config means, so the probe does it.
 - It runs `asyncio.run` on a thread of its own, since the caller may be on a loop's thread.
 

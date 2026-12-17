@@ -9,6 +9,7 @@ __all__ = [
     "BusyError",
     "CommandFailedError",
     "MotorsOffError",
+    "NotConnectedError",
     "NotPlayingError",
     "NotRunningError",
     "NotSupportedError",
@@ -22,7 +23,13 @@ class BridgeError(RuntimeError):
 
 
 class NotRunningError(BridgeError):
-    """A verb, ``robot`` or ``audio_input()`` on a bridge that isn't running."""
+    """A verb or ``audio_input()`` on a bridge that isn't running."""
+
+
+class NotConnectedError(NotRunningError):
+    """The same on a bridge that isn't even connected, and what the reads raise there:
+    ``robot``, ``robot_info``, ``capabilities``, ``is_awake()``. A ``NotRunningError``,
+    so code that catches that one is unchanged."""
 
 
 class NotPlayingError(BridgeError):
@@ -40,8 +47,9 @@ class BusyError(BridgeError):
 
 
 class NotSupportedError(BridgeError):
-    """A verb the robot can't do by its make: ``sit_down()`` on a Pepper, which has no
-    Sit posture (specs/bridge.md "The robot")."""
+    """A verb or a config the robot can't serve by its make: ``sit_down()`` on a
+    Pepper, which has no Sit posture (specs/bridge.md "The robot"); a stream it doesn't
+    offer at ``connect()`` (specs/bridge.md "Capabilities")."""
 
 
 class CommandFailedError(BridgeError):
@@ -49,5 +57,5 @@ class CommandFailedError(BridgeError):
 
 
 class ViewerError(BridgeError):
-    """``start()`` couldn't open the viewer (specs/viewer.md); naoqi-viewer's
+    """``connect()`` couldn't open the viewer (specs/viewer.md); naoqi-viewer's
     ``LaunchError`` is chained as ``__cause__``."""

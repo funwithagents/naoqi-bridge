@@ -127,7 +127,7 @@ Which behaviors play alone: while one plays, a verb that speaks or moves raises 
 - `kinds` names whole kinds of the catalog: `app`, `dance`, `reaction`, `body_action`.
 - `behaviors` names behaviors as Naoqi does, the names a robot's owner knows from installing them: a behavior's own (`dialog_move_arms/animations/UpLArm`; a package's root behavior goes by the package's name), or a package's (`dialog_move_arms`), which covers every behavior in it. On top of the kinds, for the one dance that talks. Not catalog ids by kind: which kind holds a behavior is the catalog's classification, which a user cannot be expected to know.
 - **Both lists are empty by default**: nothing is exclusive, and the bridge behaves as it did before the block existed.
-- An unknown kind, a list that isn't a list of strings, or an empty name is a `ConfigError` naming the key. A name is checked against what the robot has installed only at `start()`, which logs the ones that match nothing.
+- An unknown kind, a list that isn't a list of strings, or an empty name is a `ConfigError` naming the key. A name is checked against what the robot has installed only at `connect()`, which logs the ones that match nothing.
 
 ### The `sim` block
 
@@ -164,7 +164,7 @@ The callbacks (`on_touch`, `on_joints`, `on_audio`) are **removed**. The config 
 | joints | `streams.joints.enabled`, `period_s` | `bridge.joints: Observable[JointsState | None]`, with `JointsState(names, angles, ts)` | `Observable[T]` (`observable.py`, specified in `observable.md`): `value`, `changes()` latest-wins, `wait_for` |
 | audio | `streams.audio.enabled`, `channel` | `bridge.audio_input(preroll_s=0.0)` and `bridge.mic` | [microphone.md](microphone.md): one feed, a ring, any number of subscribers |
 | cameras | `streams.cameras.top` / `.bottom`: `enabled`, `resolution`, `fps` | `bridge.cameras["top"]` / `["bottom"]`: `latest()`, `frames()`, `wait_for` | [camera.md](camera.md): one feed per camera, pulled at `fps`, the newest frame with the camera's pose on an `Observable` |
-| depth camera | `streams.depth_camera`: `enabled`, `resolution`, `fps` | `bridge.depth_camera`: `latest()`, `frames()`, `wait_for` | [depth_camera.md](depth_camera.md): the colour feeds' pull, `DepthFrame`s in millimetres; a robot without one fails `start()` with `NotSupportedError` |
+| depth camera | `streams.depth_camera`: `enabled`, `resolution`, `fps` | `bridge.depth_camera`: `latest()`, `frames()`, `wait_for` | [depth_camera.md](depth_camera.md): the colour feeds' pull, `DepthFrame`s in millimetres; a robot without one fails `connect()` with `NotSupportedError` |
 | perception | `perception.faces.enabled`, `perception.people.enabled`; `bridge.awareness`: none, always on; awareness itself started by `awareness.enabled` ([awareness.md](awareness.md)) | `bridge.faces`, `bridge.people`, `bridge.awareness`, and the verbs `set_face_detection` / `set_people_perception` | [perception.md](perception.md): Naoqi's perception modules, three `Observable`s keeping `CHANGE_HISTORY` |
 
 - **Posture has no switch either**, for the same reason: two `ALMemory` subscribers on Naoqi's posture events and a read at `start()` ([bridge.md](bridge.md), "Posture").

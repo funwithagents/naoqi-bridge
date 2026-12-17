@@ -94,8 +94,9 @@ async def acquire_sim(settings: SimSettings) -> SimLease: ...
 
 ### In the bridge's lifecycle
 
-- **`start()`** on `sim` acquires the lease first, then builds and connects the robot as on `real`, subscribes the streams and loads the catalog. If a later step fails or `start()` is cancelled, the robot is closed and the lease released before the error propagates ([bridge.md](bridge.md), "Construction and lifecycle").
-- **`stop()`** closes the robot, then releases the lease, last; owned once begun, like the rest of `stop()`. Stopping a bridge that owns its sim takes the few seconds of `docker compose down`.
+- **`connect()`** on `sim` acquires the lease first, then builds and connects the robot as on `real` and loads the catalog. If a later step fails or `connect()` is cancelled, the robot is closed and the lease released before the error propagates ([bridge.md](bridge.md), "Construction and lifecycle").
+- **`disconnect()`** closes the robot, then releases the lease, last; owned once begun. Disconnecting a bridge that owns its sim takes the few seconds of `docker compose down`.
+- **The lease lasts as long as the connection.** A `stop()` after an explicit `connect()` keeps it, so a session restarts without restarting the sim. A `start()` / `stop()` pair on its own acquires and releases it, as before ([bridge.md](bridge.md), "Construction and lifecycle").
 - **The bridge's viewer** ([viewer.md](viewer.md)) mirrors a borrowed sim, or one it started headless; a sim it started with its own window is not mirrored twice (a warning says so).
 - `bridge.backend` is `"sim"`. The WebSocket server's `NaoqiState.fakeRobot` is `false` on it, as on `real`.
 
@@ -104,10 +105,10 @@ async def acquire_sim(settings: SimSettings) -> SimLease: ...
 | What failed | What the caller gets |
 |---|---|
 | `backend: "sim"` without the `[sim]` extra | `ConfigError` at load, key `backend`, naming `naoqi-bridge[sim]` |
-| No sim to borrow (`never`), one already running (`always`), the wrong version, a boot that never got healthy | `RobotConnectionError` from `start()`, saying which |
-| naoqi-sim can't start one: Docker, images, a port, a boot (`NaoqiSimError` and its subclasses) | `RobotConnectionError` from `start()`, with naoqi-sim's message (it says what to do), chained to naoqi-sim's error |
+| No sim to borrow (`never`), one already running (`always`), the wrong version, a boot that never got healthy | `RobotConnectionError` from `connect()`, saying which |
+| naoqi-sim can't start one: Docker, images, a port, a boot (`NaoqiSimError` and its subclasses) | `RobotConnectionError` from `connect()`, with naoqi-sim's message (it says what to do), chained to naoqi-sim's error |
 
-So an unavailable sim is what an unreachable robot is: `start()` raises `RobotConnectionError`, and the servers' CLIs exit 1 on it as they do for a robot ([config.md](config.md), "CLIs").
+So an unavailable sim is what an unreachable robot is: `connect()`, or a `start()` that connects, raises `RobotConnectionError`, and the servers' CLIs exit 1 on it as they do for a robot ([config.md](config.md), "CLIs").
 
 ### Installing it: the `[sim]` extra
 

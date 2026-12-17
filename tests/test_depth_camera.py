@@ -29,7 +29,7 @@ from naoqi_bridge.fake_robot import (
     FAKE_DEPTH_CAMERA_TRANSFORM,
     FakeNaoqiRobot,
 )
-from naoqi_bridge.robot import DepthCameraRead
+from naoqi_bridge.robot import CAPABILITIES, DepthCameraRead
 
 DEPTH_ONLY = NaoqiBridgeConfig(
     streams=StreamSettings(
@@ -41,7 +41,7 @@ DEPTH_ONLY = NaoqiBridgeConfig(
 @pytest.fixture
 def has_depth(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The fake as a Pepper 1.8a's head: with a depth camera."""
-    monkeypatch.setattr(FakeNaoqiRobot, "DEPTH_CAMERA", True)
+    monkeypatch.setattr(FakeNaoqiRobot, "CAPABILITIES", CAPABILITIES)
     yield
 
 
@@ -188,13 +188,15 @@ def test_a_robot_without_a_depth_camera_fails_start_and_leaves_nothing_behind(
     bridge = NaoqiBridge(DEPTH_ONLY)  # the fake is a NAO V5: no depth camera
 
     with pytest.raises(NotSupportedError, match="no depth camera"):
+        asyncio.run(bridge.connect())
+    assert not bridge.connected
+    with pytest.raises(NotSupportedError, match="disable streams.depth_camera"):
         asyncio.run(bridge.start())
     assert not bridge.running
-    (robot,) = robots
-    assert not robot.connected  # torn down: the session closed
-    names = [name for name, _ in robot.commands]
-    assert "subscribe_depth_camera" not in names
-    assert names[-1] == "close"
+    for robot in robots:
+        assert not robot.connected  # closed
+        # refused at connect(), before anything is subscribed
+        assert [name for name, _ in robot.commands] == ["connect", "close"]
 
 
 @pytest.mark.usefixtures("has_depth")

@@ -48,5 +48,6 @@ def stub_qi(monkeypatch: pytest.MonkeyPatch) -> type[StubSession]:
     StubSession.returns = {}
     StubSession.refuse_subscribers = False
     StubSession.registered = {}
+    StubSession.service_names = []
     monkeypatch.setitem(sys.modules, "qi", types.SimpleNamespace(Session=StubSession))
     return StubSession

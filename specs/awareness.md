@@ -90,7 +90,7 @@ class AwarenessSettings(JsonConfig):
 
 ### Lifecycle
 
-- **`start()`**, after the posture, before perception's modules: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture) and reads its state; after perception's modules, starts awareness when the `awareness` block enables it (a failure is logged and leaves awareness as it was).
+- **`start()`**, after the posture, before perception's modules: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture) and reads its state; after perception's modules, starts awareness when the `awareness` block enables it (a failure is logged and leaves awareness as it was). On a robot without `ALBasicAwareness` (`awareness` missing from `bridge.capabilities`, [bridge.md](bridge.md) "Capabilities"), `connect()` warns, `start()` neither follows nor starts it, and `start_awareness` raises `NotSupportedError`.
 - **`stop()`**, before perception: stops awareness when this session started it ("A session's awareness ends with it"); after perception's modules, unsubscribes its events; `bridge.awareness` publishes its inactive value.
 - **The observable belongs to the bridge** and outlives its sessions, as `bridge.posture` does. NAOqi's callbacks arrive on NAOqi's threads and are marshalled onto the loop.
 - **The code** is `awareness.py`'s `Awareness`, which owns the observable and awareness's NAOqi callbacks; `perception.py`'s `Perception` tells it who left (`people_left`), so the person engaged leaving ends the engagement; the verbs, and whether the session started awareness, are on `NaoqiBridge`, under one lock.

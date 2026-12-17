@@ -122,6 +122,8 @@ await bridge.start()    # connects; raises RobotConnectionError when it can't
 await bridge.stop()     # idempotent; closes everything in order, the sim it started included
 ```
 
+Connecting is the slow part, and the part that can fail: a sim to start, a robot to reach, a config the robot can't serve. A host that wants it done early calls `connect()` first: the robot is reached and checked, nothing is subscribed and nothing moves, and `robot_info`, `capabilities` and the catalog can be read. `start()` then only subscribes, and `stop()` returns to connected, so the next `start()` is quick again; `disconnect()` ends it ([reference/api.md](reference/api.md#lifecycle)).
+
 One event loop owns a session: start it, await its verbs and stop it on the same loop. The streams' consumers run on that loop too: touch handlers are called there, the observables publish there. Tasks you start around the bridge, a speech recognizer draining `audio_input()`, a watcher on `joints.changes()`, are yours to cancel and await before the session ends; the `audio_input()` and `frames()` iterators end on their own when the session stops.
 
 ## The streams

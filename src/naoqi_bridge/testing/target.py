@@ -256,12 +256,15 @@ def _target_url(settings: LiveSettings) -> str:
 
 
 def _probe(settings: LiveSettings, sim: NaoqiSim | None) -> Probe:
-    """Probe the target: a bridge with no streams (which also checks the target
-    answers) for the catalog, and the harness's own qi session for the rest."""
+    """Probe the target: a connected bridge (which also checks the target answers) for
+    the catalog and what the Naoqi offers, and the harness's own qi session for the
+    rest."""
     import qi
 
     async def run() -> Probe:
-        async with NaoqiBridge(live_config(settings=settings)) as bridge:
+        bridge = NaoqiBridge(live_config(settings=settings))
+        await bridge.connect()  # connected, never started: nothing subscribed
+        try:
             session = qi.Session()
             session.connect(_target_url(settings))
             try:
@@ -270,6 +273,8 @@ def _probe(settings: LiveSettings, sim: NaoqiSim | None) -> Probe:
                 )
             finally:
                 session.close()
+        finally:
+            await bridge.disconnect()
 
     try:
         return asyncio.run(run())

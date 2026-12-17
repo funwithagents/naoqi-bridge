@@ -46,7 +46,7 @@ The build fetches the Choregraphe suite of each version and the `animations` pac
 | `always` | `RobotConnectionError` | start one, stop it on exit |
 | `never` | borrow it | `RobotConnectionError`, naming `naoqi-sim run` |
 
-A borrowed sim must be the version `naoqi.version` asks for, or `start()` fails naming both; the bridge never drives another version than the config says. The device settings of `sim.config` apply only to a sim the bridge starts: a borrowed one runs as whoever started it set it up. The bridge reaches a sim on port 9559 only: naoqi-sim can run several robots side by side on other ports (`naoqi.port`), which the bridge doesn't follow yet, so leave `naoqi.port` at its default and run one sim at a time.
+A borrowed sim must be the version `naoqi.version` asks for, or `connect()` fails naming both; the bridge never drives another version than the config says. The device settings of `sim.config` apply only to a sim the bridge starts: a borrowed one runs as whoever started it set it up. The bridge reaches a sim on port 9559 only: naoqi-sim can run several robots side by side on other ports (`naoqi.port`), which the bridge doesn't follow yet, so leave `naoqi.port` at its default and run one sim at a time.
 
 Starting a sim takes the container's boot: about 5 s on 2.1, 6 s on 2.5 (and its tablet's browser), 15 s on 2.8, after Docker has the images. Stopping the bridge then takes the few seconds of `docker compose down`; the package store volumes stay, so a package installed into the sim survives.
 
@@ -79,7 +79,7 @@ A sim is a desktop NAOqi with naoqi-sim's replacements for the devices it lacks,
 
 ## When it doesn't start
 
-`start()` raises `RobotConnectionError` with naoqi-sim's message, which says what to do; the servers' CLIs exit 1 on it.
+`connect()` (or the `start()` that connects) raises `RobotConnectionError` with naoqi-sim's message, which says what to do; the servers' CLIs exit 1 on it.
 
 | Message says | Do |
 |---|---|

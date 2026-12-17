@@ -105,7 +105,9 @@ Dances, reactions, body actions and apps are a catalog the bridge builds from th
 | Microphone | `audio_input()`: 16 kHz mono PCM, any number of listeners |
 | Cameras | `cameras["top"]`, `cameras["bottom"]`: frames with the camera's pose; `depth_camera` on a Pepper 1.8a |
 | Perception | `faces`, `people`, `awareness`: the faces in view, the people present with each arrival and departure, the person the robot follows |
-| The robot | `robot_info`: its model, body version and postures |
+| The robot | `robot_info`: its model, body version and postures; `capabilities`: what it offers |
+
+**The lifecycle.** `async with` runs a session. A host that wants the slow part done early calls `connect()` (the sim, the robot, the checks; nothing subscribed, nothing moves), then `start()` and `stop()` as often as it likes, then `disconnect()`.
 
 **Around it.** One JSON config holds the backend, the robot's address, the streams, the simulator and the viewer; changing `backend` moves a program between the robot, the simulator and the fake. The fake records every command for unit tests, and a shipped pytest harness runs live tests on a simulator or a robot.
 

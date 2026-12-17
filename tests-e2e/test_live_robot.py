@@ -30,6 +30,39 @@ def test_connects_and_reads_a_catalog():
     assert "Happy" in asyncio.run(run())
 
 
+def test_connected_reads_the_robot_and_a_session_restarts_on_the_connection(
+    live_target: LiveTarget,
+):
+    """connect() reads which robot it is and what it offers, subscribing nothing; a
+    stop() after it keeps the connection for the next start() (specs/bridge.md
+    "Construction and lifecycle")."""
+
+    async def run() -> tuple[RobotInfo, frozenset[str], bool, bool]:
+        bridge = NaoqiBridge(live_config())
+        await bridge.connect()
+        try:
+            info, offered = bridge.robot_info, bridge.capabilities
+            assert bridge.posture.value is None  # nothing streams while connected
+            await bridge.start()
+            await bridge.stop()
+            kept = bridge.connected and not bridge.running
+            await bridge.start()
+            # The posture is subscribed again: it reads the robot's.
+            await asyncio.wait_for(bridge.posture.wait_for(lambda p: p is not None), 5)
+            restarted = bridge.running
+        finally:
+            await bridge.disconnect()
+        return info, offered, kept, restarted
+
+    info, offered, kept, restarted = asyncio.run(run())
+    assert info.postures  # every Naoqi names its postures
+    # A device the harness found fed is one the Naoqi offers.
+    for capability in ("camera", "audio_in"):
+        if capability in live_target.caps:
+            assert capability in offered, offered
+    assert kept and restarted
+
+
 def test_every_reaction_type_has_animations_on_the_target():
     """The `animations` library tags its emotions alike on a NAO and a Pepper: every
     type but HeadTouched (a dialog package's) is installed. Reads the packages only."""

@@ -528,14 +528,71 @@ def _depth_robot(stub_qi: type[StubSession]) -> RealNaoqiRobot:
     return robot
 
 
+# A stock NAO's services, as far as the capabilities go.
+NAO_SERVICES = [
+    "ALMemory",
+    "ALMotion",
+    "ALAudioDevice",
+    "ALVideoDevice",
+    "ALFaceDetection",
+    "ALPeoplePerception",
+    "ALBasicAwareness",
+]
+
+
+def test_the_capabilities_are_read_from_the_service_list(
+    stub_qi: type[StubSession],
+):
+    stub_qi.service_names = NAO_SERVICES
+    stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = False
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    assert robot.read_capabilities() == {
+        "audio_in", "camera", "faces", "people", "awareness",
+    }  # fmt: skip
+    # a read: nothing subscribed to find out
+    assert not [c for c in stub_qi.calls if "subscribe" in c[1].lower()]
+
+    stub_qi.service_names = ["ALMemory", "ALMotion"]  # a desktop naoqi-bin's few
+    assert robot.read_capabilities() == frozenset()
+
+
 def test_whether_the_robot_has_a_depth_camera_is_asked_of_its_video_device(
     stub_qi: type[StubSession],
 ):
+    stub_qi.service_names = NAO_SERVICES
     robot = _depth_robot(stub_qi)
     stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = False
-    assert robot.has_depth_camera() is False
+    assert "depth_camera" not in robot.read_capabilities()
     stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = True
-    assert robot.has_depth_camera() is True
+    assert "depth_camera" in robot.read_capabilities()
+
+
+def test_a_depth_camera_question_that_fails_leaves_only_it_absent(
+    stub_qi: type[StubSession], caplog: pytest.LogCaptureFixture
+):
+    stub_qi.service_names = NAO_SERVICES
+
+    def refuse() -> bool:
+        raise RuntimeError("ALVideoDevice::hasDepthCamera: no such method")
+
+    stub_qi.returns[("ALVideoDevice", "hasDepthCamera")] = refuse
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    with caplog.at_level("WARNING"):
+        offered = robot.read_capabilities()
+    assert offered == {"audio_in", "camera", "faces", "people", "awareness"}
+    assert "depth camera" in caplog.text
+
+
+def test_without_a_video_device_the_depth_camera_is_not_asked(
+    stub_qi: type[StubSession],
+):
+    stub_qi.service_names = [s for s in NAO_SERVICES if s != "ALVideoDevice"]
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    assert robot.read_capabilities() == {"audio_in", "faces", "people", "awareness"}
+    assert ("ALVideoDevice", "hasDepthCamera", ()) not in stub_qi.calls
 
 
 def test_subscribing_the_depth_camera_clears_stale_handles_then_asks_for_depth(

@@ -31,9 +31,6 @@ from .config import (
     VIEWER_EXTRA,
     MissingExtraError,
     NaoqiBridgeConfig,
-    PerceptionModuleSettings,
-    PerceptionSettings,
-    StreamSettings,
     ViewerSettings,
 )
 from .errors import BridgeError
@@ -477,17 +474,10 @@ def options(
 
 
 def _quiet(config: NaoqiBridgeConfig) -> NaoqiBridgeConfig:
-    """The config as the probe runs it: nothing that moves the robot, opens a window
-    or subscribes a stream; the backend, the robot's address and the sim kept."""
+    """The config as the probe runs it: no viewer, which a connection would open. A
+    connection subscribes nothing and moves nothing (specs/setup.md "probe")."""
     return replace(
-        config,
-        streams=StreamSettings(),
-        perception=PerceptionSettings(
-            faces=PerceptionModuleSettings(enabled=False),
-            people=PerceptionModuleSettings(enabled=False),
-        ),
-        awareness=replace(config.awareness, enabled=False),
-        viewer=ViewerSettings(enabled=False, config=config.viewer.config),
+        config, viewer=ViewerSettings(enabled=False, config=config.viewer.config)
     )
 
 
@@ -495,13 +485,18 @@ _ROBOT_NAMES = {"nao": "a NAO", "pepper": "a Pepper"}
 
 
 def _connect(config: NaoqiBridgeConfig) -> str:
-    """Start a bridge, read which robot it is and its motors, stop; what was read."""
+    """Connect a bridge, read which robot it is and its motors, disconnect; what was
+    read."""
     from .bridge import NaoqiBridge
 
     async def run() -> str:
-        async with NaoqiBridge(config) as bridge:
+        bridge = NaoqiBridge(config)
+        await bridge.connect()
+        try:
             info = bridge.robot_info
             awake = await bridge.is_awake()
+        finally:
+            await bridge.disconnect()
         robot = _ROBOT_NAMES.get(info.model or "", "an unknown robot")
         body = " ".join(p for p in (info.body_type, info.body_version) if p)
         what = f"{robot} ({body})" if body else robot
@@ -535,8 +530,8 @@ def _probe(config: dict[str, Any]) -> tuple[bool, str]:
 
 
 def probe(config: dict[str, Any], *, base_dir: str | None = None) -> dict[str, Any]:
-    """Start a bridge on a quiet copy of the config, read which robot it drives and
-    its motors, stop it. Never raises."""
+    """Connect a bridge on a quiet copy of the config, read which robot it drives and
+    its motors, disconnect it. Never raises."""
     del base_dir
     started = time.monotonic()
     try:

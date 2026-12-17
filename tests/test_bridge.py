@@ -17,6 +17,7 @@ from naoqi_bridge import (
     BusyError,
     CommandFailedError,
     MotorsOffError,
+    NotConnectedError,
     NotPlayingError,
     NotRunningError,
     NotSupportedError,
@@ -32,9 +33,14 @@ from naoqi_bridge.bridge import (
 )
 from naoqi_bridge.config import (
     AudioStream,
+    AwarenessSettings,
+    CameraStream,
+    CameraStreams,
     ExclusiveSettings,
     JointsStream,
     NaoqiBridgeConfig,
+    PerceptionModuleSettings,
+    PerceptionSettings,
     StreamSettings,
 )
 from naoqi_bridge.fake_robot import (
@@ -44,7 +50,12 @@ from naoqi_bridge.fake_robot import (
     POSTURE_ANGLES,
     FakeNaoqiRobot,
 )
-from naoqi_bridge.robot import RobotConnectionError, RobotRead
+from naoqi_bridge.robot import (
+    CAPABILITIES,
+    RobotCapability,
+    RobotConnectionError,
+    RobotRead,
+)
 
 ALL_STREAMS = NaoqiBridgeConfig(
     streams=StreamSettings(
@@ -1018,18 +1029,9 @@ def test_a_start_cancelled_while_connecting_closes_the_robot(
     running, elapsed = asyncio.run(run())
     assert not running
     assert elapsed >= 0.1  # waited for the connection in flight
-    # the bring-up ran through (touch, posture and awareness are always on), then
-    # was undone
-    assert command_names(robots[0]) == [
-        "connect",
-        "subscribe_touch",
-        "subscribe_posture",
-        "subscribe_awareness",
-        "unsubscribe_awareness",
-        "unsubscribe_touch",
-        "unsubscribe_posture",
-        "close",
-    ]
+    # a cancelled connect(): the connection's reads ran through, nothing was
+    # subscribed, then the robot was closed
+    assert command_names(robots[0]) == ["connect", "close"]
     assert not robots[0].connected
 
 
@@ -1083,6 +1085,373 @@ def test_a_cancelled_stop_still_runs_every_teardown_step(
     running, commands = asyncio.run(run())
     assert not running
     assert commands[-3:] == ["unsubscribe_touch", "unsubscribe_posture", "close"]
+
+
+# --- The connected state (specs/bridge.md "Construction and lifecycle") --------------
+
+
+def test_connect_reads_the_robot_and_subscribes_nothing():
+    async def run() -> None:
+        bridge = NaoqiBridge(
+            NaoqiBridgeConfig(
+                streams=StreamSettings(
+                    audio=AudioStream(enabled=True), joints=JointsStream(enabled=True)
+                )
+            )
+        )
+        await bridge.connect()
+        try:
+            assert bridge.connected and not bridge.running
+            robot = fake(bridge)
+            # every robot call was a read: only the connection is recorded
+            assert command_names(robot) == ["connect"]
+            assert bridge.robot_info.model == "nao"
+            assert "camera" in bridge.capabilities
+            assert bridge.get_dance_behaviors()
+            assert await bridge.is_awake() is False
+            # nothing streams: a connected bridge reads as a stopped one
+            assert bridge.posture.value is None
+            assert bridge.joints.value is None
+            assert bridge.mic.latest() is None
+            with pytest.raises(NotRunningError, match="call start") as caught:
+                bridge.audio_input()
+            assert not isinstance(caught.value, NotConnectedError)
+            with pytest.raises(NotRunningError, match="call start"):
+                await bridge.say("hello")
+            assert command_names(robot) == ["connect"]
+        finally:
+            await bridge.disconnect()
+        assert not bridge.connected
+
+    asyncio.run(run())
+
+
+def test_a_disconnected_bridge_raises_not_connected_a_not_running_error():
+    bridge = NaoqiBridge("fake")
+    for read in (
+        lambda: bridge.robot,
+        lambda: bridge.robot_info,
+        lambda: bridge.capabilities,
+    ):
+        with pytest.raises(NotConnectedError, match="call connect"):
+            read()
+    with pytest.raises(NotConnectedError):
+        asyncio.run(bridge.is_awake())
+    # a verb keeps the message it always had, and is still a NotRunningError
+    with pytest.raises(NotRunningError, match="not running; call start") as caught:
+        asyncio.run(bridge.say("hello"))
+    assert isinstance(caught.value, NotConnectedError)
+
+
+def test_stop_after_connect_keeps_the_connection_for_the_next_session():
+    async def run() -> tuple[FakeNaoqiRobot, list[str], bool]:
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
+        await bridge.start()
+        assert bridge.running
+        await bridge.stop()
+        assert bridge.connected and not bridge.running
+        assert fake(bridge) is robot and robot.connected
+        await bridge.start()  # a second session on the same connection
+        await bridge.wake_up()
+        await bridge.stop()
+        commands = command_names(robot)
+        await bridge.disconnect()
+        return robot, commands, bridge.connected
+
+    robot, commands, connected = asyncio.run(run())
+    session = [
+        "subscribe_touch",
+        "subscribe_posture",
+        "subscribe_awareness",
+        "unsubscribe_awareness",
+        "unsubscribe_touch",
+        "unsubscribe_posture",
+    ]
+    assert commands == ["connect", *session, *session[:3], "wake_up", *session[3:]]
+    assert not robot.connected and not connected
+
+
+def test_start_and_stop_alone_still_leave_nothing_behind():
+    async def run() -> tuple[FakeNaoqiRobot, bool]:
+        bridge = NaoqiBridge("fake")
+        await bridge.start()
+        robot = fake(bridge)
+        await bridge.stop()
+        return robot, bridge.connected
+
+    robot, connected = asyncio.run(run())
+    assert not connected
+    assert not robot.connected
+    assert command_names(robot)[-1] == "close"
+
+
+def test_async_with_ends_disconnected_even_after_an_explicit_connect():
+    async def run() -> tuple[FakeNaoqiRobot, bool]:
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
+        async with bridge:
+            assert bridge.running
+        return robot, bridge.connected
+
+    robot, connected = asyncio.run(run())
+    assert not connected and not robot.connected
+
+
+def test_connect_twice_or_while_running_is_refused():
+    async def run() -> None:
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        with pytest.raises(BridgeError, match="already connected"):
+            await bridge.connect()
+        await bridge.start()
+        with pytest.raises(BridgeError, match="already running"):
+            await bridge.connect()
+        with pytest.raises(BridgeError, match="already running"):
+            await bridge.start()
+        await bridge.disconnect()
+
+    asyncio.run(run())
+
+
+def test_disconnect_from_running_stops_then_closes():
+    async def run() -> tuple[FakeNaoqiRobot, bool, bool]:
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        await bridge.start()
+        robot = fake(bridge)
+        await bridge.disconnect()
+        await bridge.disconnect()  # a no-op once disconnected
+        await bridge.stop()  # and so is stop()
+        return robot, bridge.running, bridge.connected
+
+    robot, running, connected = asyncio.run(run())
+    assert not running and not connected
+    assert command_names(robot)[-3:] == [
+        "unsubscribe_touch",
+        "unsubscribe_posture",
+        "close",
+    ]
+
+
+def _failing_camera(monkeypatch: pytest.MonkeyPatch) -> NaoqiBridgeConfig:
+    def refuse(self: FakeNaoqiRobot, *args: Any) -> None:
+        raise RuntimeError("ALVideoDevice refused the subscription")
+
+    monkeypatch.setattr(FakeNaoqiRobot, "subscribe_camera", refuse)
+    return NaoqiBridgeConfig(
+        streams=StreamSettings(cameras=CameraStreams(top=CameraStream(enabled=True)))
+    )
+
+
+def test_a_failed_start_after_connect_leaves_the_bridge_connected(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def run() -> tuple[FakeNaoqiRobot, bool, bool]:
+        bridge = NaoqiBridge(_failing_camera(monkeypatch))
+        await bridge.connect()
+        robot = fake(bridge)
+        with pytest.raises(RuntimeError, match="refused the subscription"):
+            await bridge.start()
+        connected, running = bridge.connected, bridge.running
+        await bridge.disconnect()
+        return robot, connected, running
+
+    robot, connected, running = asyncio.run(run())
+    assert connected and not running
+    names = command_names(robot)
+    # what start() subscribed was undone before the error came back
+    assert names.count("subscribe_touch") == names.count("unsubscribe_touch") == 1
+    assert names[-1] == "close"
+
+
+def test_a_failed_start_that_connected_closes_the_robot(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    robots: list[FakeNaoqiRobot] = []
+    real_init = FakeNaoqiRobot.__init__
+
+    def recording_init(self: FakeNaoqiRobot) -> None:
+        real_init(self)
+        robots.append(self)
+
+    monkeypatch.setattr(FakeNaoqiRobot, "__init__", recording_init)
+    bridge = NaoqiBridge(_failing_camera(monkeypatch))
+    with pytest.raises(RuntimeError, match="refused the subscription"):
+        asyncio.run(bridge.start())
+    assert not bridge.connected
+    (robot,) = robots
+    assert not robot.connected
+    assert command_names(robot)[-1] == "close"
+
+
+def test_a_start_cancelled_after_connect_leaves_the_bridge_connected(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    subscribe_touch = FakeNaoqiRobot.subscribe_touch
+
+    def slow_subscribe(self: FakeNaoqiRobot, callback: Any) -> None:
+        time.sleep(0.2)
+        subscribe_touch(self, callback)
+
+    async def run() -> tuple[FakeNaoqiRobot, bool, bool, float]:
+        monkeypatch.setattr(FakeNaoqiRobot, "subscribe_touch", slow_subscribe)
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
+        starting = asyncio.create_task(bridge.start())
+        await asyncio.sleep(0.05)
+        elapsed = await cancel_and_wait(starting)
+        connected, running = bridge.connected, bridge.running
+        await bridge.disconnect()
+        return robot, connected, running, elapsed
+
+    robot, connected, running, elapsed = asyncio.run(run())
+    assert connected and not running
+    assert elapsed >= 0.1  # the subscription in flight finished first
+    names = command_names(robot)
+    assert names.count("subscribe_touch") == names.count("unsubscribe_touch") == 1
+
+
+def test_a_cancelled_disconnect_still_closes_the_robot(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    close = FakeNaoqiRobot.close
+
+    def slow_close(self: FakeNaoqiRobot) -> None:
+        time.sleep(0.2)
+        close(self)
+
+    async def run() -> tuple[FakeNaoqiRobot, bool]:
+        monkeypatch.setattr(FakeNaoqiRobot, "close", slow_close)
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
+        robot = fake(bridge)
+        disconnecting = asyncio.create_task(bridge.disconnect())
+        await asyncio.sleep(0.05)
+        assert not bridge.connected  # not connected from the moment it begins
+        await cancel_and_wait(disconnecting)
+        return robot, bridge.connected
+
+    robot, connected = asyncio.run(run())
+    assert not connected and not robot.connected
+
+
+def test_a_stop_during_a_start_waits_for_it_then_stops(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    subscribe_touch = FakeNaoqiRobot.subscribe_touch
+
+    def slow_subscribe(self: FakeNaoqiRobot, callback: Any) -> None:
+        time.sleep(0.1)
+        subscribe_touch(self, callback)
+
+    async def run() -> tuple[bool, bool]:
+        monkeypatch.setattr(FakeNaoqiRobot, "subscribe_touch", slow_subscribe)
+        bridge = NaoqiBridge("fake")
+        starting = asyncio.create_task(bridge.start())
+        await asyncio.sleep(0.05)
+        await bridge.stop()  # one lifecycle call at a time
+        await starting
+        return bridge.running, bridge.connected
+
+    assert asyncio.run(run()) == (False, False)
+
+
+# --- Capabilities (specs/bridge.md "Capabilities") -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("missing", "streams", "key"),
+    [
+        ("audio_in", StreamSettings(audio=AudioStream(enabled=True)), "streams.audio"),
+        (
+            "camera",
+            StreamSettings(cameras=CameraStreams(bottom=CameraStream(enabled=True))),
+            "streams.cameras.bottom",
+        ),
+    ],
+)
+def test_a_stream_the_robot_cannot_serve_is_refused_at_connect(
+    monkeypatch: pytest.MonkeyPatch,
+    missing: RobotCapability,
+    streams: StreamSettings,
+    key: str,
+):
+    monkeypatch.setattr(
+        FakeNaoqiRobot, "CAPABILITIES", FakeNaoqiRobot.CAPABILITIES - {missing}
+    )
+    robots: list[FakeNaoqiRobot] = []
+    real_init = FakeNaoqiRobot.__init__
+
+    def recording_init(self: FakeNaoqiRobot) -> None:
+        real_init(self)
+        robots.append(self)
+
+    monkeypatch.setattr(FakeNaoqiRobot, "__init__", recording_init)
+    bridge = NaoqiBridge(NaoqiBridgeConfig(streams=streams))
+    with pytest.raises(NotSupportedError, match=f"disable {key}"):
+        asyncio.run(bridge.connect())
+    assert not bridge.connected
+    (robot,) = robots
+    assert command_names(robot) == ["connect", "close"]
+
+
+def test_perception_and_awareness_the_robot_lacks_are_skipped_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(
+        FakeNaoqiRobot,
+        "CAPABILITIES",
+        FakeNaoqiRobot.CAPABILITIES - {"faces", "people", "awareness"},
+    )
+    config = NaoqiBridgeConfig(
+        perception=PerceptionSettings(
+            faces=PerceptionModuleSettings(enabled=True),
+            people=PerceptionModuleSettings(enabled=True),
+        ),
+        awareness=AwarenessSettings(enabled=True),
+    )
+
+    async def run() -> list[str]:
+        async with NaoqiBridge(config) as bridge:
+            assert not bridge.faces.value.active
+            assert not bridge.people.value.active
+            for verb in (
+                lambda: bridge.set_face_detection(True),
+                lambda: bridge.set_people_perception(True),
+                lambda: bridge.start_awareness(),
+            ):
+                with pytest.raises(NotSupportedError, match="this robot has no"):
+                    await verb()
+            await bridge.set_face_detection(False)  # switching off is accepted
+            return command_names(fake(bridge))
+
+    with caplog.at_level("WARNING"):
+        commands = asyncio.run(run())
+    assert commands == ["connect", "subscribe_touch", "subscribe_posture"]
+    for key in ("perception.faces", "perception.people", "awareness is ignored"):
+        assert key in caplog.text
+
+
+def test_a_capabilities_read_that_fails_refuses_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    def unreadable(self: FakeNaoqiRobot) -> frozenset[RobotCapability]:
+        raise RuntimeError("the service directory didn't answer")
+
+    monkeypatch.setattr(FakeNaoqiRobot, "read_capabilities", unreadable)
+
+    async def run() -> frozenset[RobotCapability]:
+        async with NaoqiBridge(ALL_STREAMS) as bridge:
+            return bridge.capabilities
+
+    with caplog.at_level("WARNING"):
+        offered = asyncio.run(run())
+    assert offered == CAPABILITIES
+    assert "nothing is refused" in caplog.text
 
 
 # --- Config -------------------------------------------------------------------

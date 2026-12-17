@@ -96,6 +96,8 @@ class StubSession:
     refuse_subscribers: ClassVar[bool] = False
     # The services registered, by name: a test calls Naoqi's side of them.
     registered: ClassVar[dict[str, Any]] = {}
+    # What services() lists, as qi answers it: one dict per service.
+    service_names: ClassVar[list[str]] = []
 
     def connect(self, url: str, _async: bool = False) -> _StubFuture:
         assert _async, "connect must be asynchronous so a silent host can time out"
@@ -109,6 +111,10 @@ class StubSession:
             future = _StubFuture(finished=True)
         cls.futures.append(future)
         return future
+
+    def services(self) -> list[dict[str, Any]]:
+        names = type(self).service_names
+        return [{"name": name, "serviceId": i} for i, name in enumerate(names)]
 
     def service(self, name: str) -> _StubService:
         return _StubService(type(self).calls, name)

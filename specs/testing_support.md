@@ -69,15 +69,15 @@ A capability is a name in a closed vocabulary. It comes from one of two sources,
 | Capability | Meaning | Probe | sim 2.1 | sim 2.5 (Pepper) | sim 2.8 | Nao (stock) |
 |---|---|---|---|---|---|---|
 | `sim` | The target is naoqi-sim | The `NaoqiSim` service exists ([naoqi-sim's status service](https://github.com/funwithagents/naoqi-sim/blob/main/specs/container/status-service.md)) | ✅ | ✅ | ✅ | ❌ |
-| `audio_in` | Naoqi pushes microphone audio | On naoqi-sim, `NaoqiSim/Audio/Source` in ALMemory isn't `none`; elsewhere, the `ALAudioDevice` service exists | ✅ (`fake` source) | ✅ | ✅ | ✅ |
+| `audio_in` | Naoqi pushes microphone audio | On naoqi-sim, `NaoqiSim/Audio/Source` in ALMemory isn't `none`; elsewhere, `audio_in` in the probe's bridge's `capabilities` ([bridge.md](bridge.md) "Capabilities") | ✅ (`fake` source) | ✅ | ✅ | ✅ |
 | `audio_inject` | A test can play a sound into the microphone | The session owns the sim (`LiveTarget.sim` isn't `None`) and its audio input is `fake` | ✅ | ✅ | ✅ | ❌ |
 | `touch_sensors` | Head touch sensors a person can press | Not naoqi-sim: its sensors aren't physical. Pressing them programmatically will be a capability of its own (Open questions) | ❌ | ❌ | ❌ | ✅ |
 | `dances` | The catalog holds at least one dance | `get_dance_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
 | `body_actions` | The catalog holds at least one body action | `get_body_action_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | ✅ (`dialog_move_*`) |
 | `apps` | The catalog holds at least one app | `get_app_behaviors()` on the probe's bridge isn't empty | ❌ | ❌ | ❌ | the robot's packages |
-| `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, the `ALVideoDevice` service exists | ✅ (`render` source) | ✅ | ✅ | ✅ |
-| `depth_camera` | Naoqi serves depth frames: a Pepper 1.8a's sensor | Not naoqi-sim, whose virtual robots report a depth camera they never feed; elsewhere, `ALVideoDevice.hasDepthCamera()`. Gates the live depth test ([depth_camera.md](depth_camera.md)); no profile pins it, since no CI target has one | ❌ | ❌ | ❌ | ❌ (a Pepper 1.8a: ✅) |
-| `sit` | The robot has a Sit posture: `sit_down` can run | `"Sit"` in the posture list the probe's bridge read at `start()` (`bridge.robot_info.postures`, [bridge.md](bridge.md) "The robot"). A Pepper has none. Gates the tests that sit | ✅ | ❌ | ✅ | ✅ |
+| `camera` | Naoqi serves camera images | On naoqi-sim, `NaoqiSim/Camera/Source` in ALMemory isn't `none`; elsewhere, `camera` in the probe's bridge's `capabilities` | ✅ (`render` source) | ✅ | ✅ | ✅ |
+| `depth_camera` | Naoqi serves depth frames: a Pepper 1.8a's sensor | Not naoqi-sim, whose virtual robots report a depth camera they never feed; elsewhere, `depth_camera` in the probe's bridge's `capabilities`. Gates the live depth test ([depth_camera.md](depth_camera.md)); no profile pins it, since no CI target has one | ❌ | ❌ | ❌ | ❌ (a Pepper 1.8a: ✅) |
+| `sit` | The robot has a Sit posture: `sit_down` can run | `"Sit"` in the posture list the probe's bridge read at `connect()` (`bridge.robot_info.postures`, [bridge.md](bridge.md) "The robot"). A Pepper has none. Gates the tests that sit | ✅ | ❌ | ✅ | ✅ |
 | `face_props` | A test can put a face in front of the robot, which Naoqi's perception detects | The session owns the sim (`LiveTarget.sim` isn't `None`, so its world takes `sim.props.spawn("face", …)`) and `NaoqiSim/Perception/Source` in ALMemory is `engine` (naoqi-sim's `ALFaceDetection` and `ALPeoplePerception` detect on its perception engine). Gates the perception live tests ([perception.md](perception.md)) | ✅ | ✅ | ✅ | ❌ |
 
 The sim columns are the headless sim the harness starts ([testing.md](testing.md)). A sim someone else started holds what its own config gives it.
@@ -114,7 +114,7 @@ A profile is a named set of capabilities a kind of target is expected to offer, 
 ### The probe
 
 - **Once per run**, in `live_target`'s setup: after the session's sim is acquired, or straight away on `real`. The capabilities belong to the target, not to a test, so every test reuses them.
-- **Two connections, both closed before the first test.** The harness's own `qi.Session` to the target's URL handles the service list and ALMemory reads. One bridge on `live_config()`, with no streams, handles the catalog, so `dances`, `body_actions` and `apps` use the classifier the tests' bridges use.
+- **Two connections, both closed before the first test.** The harness's own `qi.Session` to the target's URL handles the service list and ALMemory reads. One bridge on `live_config()`, connected and never started (`connect()` / `disconnect()`, [bridge.md](bridge.md) "Construction and lifecycle"), handles the catalog and what the Naoqi offers. So `dances`, `body_actions` and `apps` use the classifier the tests' bridges use, and off a sim `audio_in`, `camera` and `depth_camera` are the answers those bridges will act on.
 - **Single reads, no waits.** naoqi-sim reports its device sources itself, so no probe waits for a chunk or a frame.
 - **A probe that raises means the capability is absent**, logged as a warning that names the probe. A target that can't be connected to at all is not a missing capability: that is the "can't run" case below.
 
