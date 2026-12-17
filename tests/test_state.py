@@ -71,6 +71,7 @@ def test_the_default_config_sets_nothing_on_the_robot():
         "set_ability",
         "start_awareness",
         "stop_awareness",
+        "set_awareness_modes",
         "fade_eyes",
         "set_language",
         "set_volume",
@@ -458,6 +459,26 @@ def test_stop_puts_back_the_state_found_at_start():
     assert (robot.language, robot.volume) == ("English", 50)
     # The eyes weren't the bridge's to read at start: left as they are.
     assert names(robot).count("fade_eyes") == 1
+
+
+def test_awareness_found_stopped_gets_its_modes_back_at_stop():
+    # ALBasicAwareness keeps its modes while stopped, and reports them.
+    config = state(awareness=AwarenessSettings(enabled=True))
+
+    async def run() -> tuple[AwarenessRead, AwarenessRead]:
+        bridge = NaoqiBridge(config)
+        await bridge.connect()
+        robot = fake(bridge)
+        robot.awareness = AwarenessRead(False, "FullyEngaged", "WholeBody")
+        await bridge.start()
+        during = robot.awareness
+        await bridge.stop()
+        await bridge.disconnect()
+        return during, robot.awareness
+
+    during, after = asyncio.run(run())
+    assert during == AwarenessRead(True, "Unengaged", "Head")
+    assert after == AwarenessRead(False, "FullyEngaged", "WholeBody")
 
 
 def test_stop_leaves_the_robot_with_restore_at_stop_off():

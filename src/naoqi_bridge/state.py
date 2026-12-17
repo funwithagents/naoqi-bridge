@@ -238,8 +238,13 @@ def apply_state(
                         awareness.engagement_mode, awareness.tracking_mode
                     ),
                 )
-        elif found is None or found.running:
-            step("awareness", robot.stop_awareness)
+        else:
+            if found is None or found.running:
+                step("awareness", robot.stop_awareness)
+            modes = (awareness.engagement_mode, awareness.tracking_mode)
+            if found is None or (found.engagement_mode, found.tracking_mode) != modes:
+                # Stopped, it keeps its modes; they are part of the state put back.
+                step("awareness", lambda: robot.set_awareness_modes(*modes))
     eyes = target.eyes
     if eyes is not None:
         step("eyes", lambda: robot.fade_eyes(eyes))

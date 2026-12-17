@@ -536,11 +536,14 @@ class RealNaoqiRobot:
 
     # endregion
 
-    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
+    def set_awareness_modes(self, engagement_mode: str, tracking_mode: str) -> None:
         awareness = self._service("ALBasicAwareness")
         awareness.setEngagementMode(engagement_mode)
         awareness.setTrackingMode(tracking_mode)
-        awareness.startAwareness()
+
+    def start_awareness(self, engagement_mode: str, tracking_mode: str) -> None:
+        self.set_awareness_modes(engagement_mode, tracking_mode)
+        self._service("ALBasicAwareness").startAwareness()
 
     def stop_awareness(self) -> None:
         self._service("ALBasicAwareness").stopAwareness()

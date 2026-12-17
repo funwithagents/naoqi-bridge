@@ -109,7 +109,7 @@ class StateSettings(JsonConfig):
 ```
 
 - **`null`, or the field left out, means "leave it as found".** So the default config, `NaoqiBridgeConfig()`, still sets nothing on the robot and moves nothing at start.
-- **`awareness`** keeps today's block, moved here: `enabled: true` starts awareness in the two modes; `enabled: false` now stops it at start (before, the block could only start it); `null` leaves it. The top-level `awareness` block is gone (a `ConfigError` naming `state.awareness`). The bridge is 1.0 and has no client yet, so this break stays in 1.x.
+- **`awareness`** keeps today's block, moved here: `enabled: true` starts awareness in the two modes; `enabled: false` now stops it at start and sets its two modes, which `ALBasicAwareness` keeps while stopped (before, the block could only start it); `null` leaves it. The top-level `awareness` block is gone (a `ConfigError` naming `state.awareness`). The bridge is 1.0 and has no client yet, so this break stays in 1.x.
 - **`breathing`** maps chains to switches, applied in the order given. So `{"Body": false, "Arms": true}` turns everything off, then the arms on.
 - **`posture` needs the motors on.** `"posture"` with `"awake": false` is a `ConfigError`. With `awake` left out, the posture is applied only when the robot is awake, otherwise logged and skipped. A posture the robot doesn't name (a Pepper's `Sit`) is logged and skipped too, since one config serves several robots.
 - **Validation:** an unknown key, an unknown chain, ability, LED part, Autonomous Life state or mode, a volume outside 0–100, or `posture` with `awake: false` is a `ConfigError` naming the key. A colour name and the language are NAOqi's to check, at start.
@@ -148,7 +148,7 @@ This changes the third guarantee of a cancelled verb ([bridge.md](bridge.md) "Ca
 
 ### Restoring at `stop()`
 
-With `restore_at_stop` (on by default), `stop()` reads the state and sets back what differs from the state found at `start()`, before it unsubscribes anything, in "The order of a change". A field the session never changed and that still reads the same is not touched. A robot found at rest is rested again; awareness found stopped is stopped. This replaces "A session's awareness ends with it" ([awareness.md](awareness.md)) with the same rule for every field. A failure is logged and `stop()` goes on tearing down, as it does today.
+With `restore_at_stop` (on by default), `stop()` reads the state and sets back what differs from the state found at `start()`, before it unsubscribes anything, in "The order of a change". A field the session never changed and that still reads the same is not touched. A robot found at rest is rested again; awareness found stopped is stopped, and given back the two modes it had, which `ALBasicAwareness` keeps while stopped and reports. This replaces "A session's awareness ends with it" ([awareness.md](awareness.md)) with the same rule for every field. A failure is logged and `stop()` goes on tearing down, as it does today.
 
 With `restore_at_stop: false`, `stop()` leaves the robot as it is.
 

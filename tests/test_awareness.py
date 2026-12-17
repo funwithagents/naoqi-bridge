@@ -152,6 +152,7 @@ def test_starting_awareness_reports_it_running_in_its_modes():
         "start_awareness",
         "start_awareness",
         "stop_awareness",  # the session started it: it doesn't outlive the session
+        "set_awareness_modes",  # and the modes it found, which Naoqi keeps stopped
         "unsubscribe_awareness",
     ]
 

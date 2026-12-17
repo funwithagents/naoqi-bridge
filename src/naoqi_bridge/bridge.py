@@ -967,8 +967,6 @@ class NaoqiBridge:
         else:
             self._found = StateTarget.from_read(read, eyes=None)
         target = StateTarget.from_settings(self._config.state)
-        if "awareness" not in self._capabilities:
-            target.awareness = None  # warned about at connect()
         if not target.is_empty():
             await self._apply_state(robot, target, "state")
 
@@ -976,8 +974,11 @@ class NaoqiBridge:
         self, robot: NaoqiRobot, target: StateTarget, what: str
     ) -> None:
         """Reach ``target`` (in a thread, to its end past a cancel), then bring the eyes,
-        the awareness and posture observables up to date."""
+        the awareness and posture observables up to date. Awareness the robot lacks is
+        left out (warned about at ``connect()``)."""
         postures = self._robot_info.postures
+        if target.awareness is not None and "awareness" not in self._capabilities:
+            target = replace(target, awareness=None)
 
         async def apply() -> None:
             try:
@@ -1770,19 +1771,27 @@ class NaoqiBridge:
         self._require_alone("run_behavior", None, behavior_name, behavior_name)
         await self._settled()
         await self._require_awake("run_behavior")
-        # Again, right before it is tracked: something may have started meanwhile.
-        self._require_free("run_behavior")
-        self._require_alone("run_behavior", None, behavior_name, behavior_name)
-        await self._run_behavior(behavior_name)
 
-    async def _run_behavior(self, behavior_name: str) -> None:
+        def ready() -> None:
+            # Again, right before it is tracked: something may have started meanwhile.
+            self._running_robot()  # the session may have stopped during the read
+            self._require_free("run_behavior")
+            self._require_alone("run_behavior", None, behavior_name, behavior_name)
+
+        await self._run_behavior(behavior_name, ready)
+
+    async def _run_behavior(
+        self, behavior_name: str, ready: Callable[[], None] | None = None
+    ) -> None:
         """Run a behavior, tracked in ``current_behaviors`` until it ends (or, when
         cancelled, until it has stopped). With ``restore_after_behaviors``, the state is
         read before the first behavior and put back after the last, which this verb
-        waits for (specs/state.md "Restoring after behaviors")."""
-        self._running_behaviors.append(behavior_name)
+        waits for (specs/state.md "Restoring after behaviors"). ``ready`` runs once
+        the state is read, right before the behavior is tracked and sent, with no
+        await between: tracked means sent."""
         runs = self._behavior_runs
         run: asyncio.Future[Any] | None = None
+        tracked = False
         restoring = self._config.state.restore_after_behaviors
         if restoring:
             self._behaviors_in_flight += 1
@@ -1795,6 +1804,10 @@ class NaoqiBridge:
             if restoring:
                 await self._settled()  # a restore in flight ends before the read
                 await self._before_behavior()
+            if ready is not None:
+                ready()
+            self._running_behaviors.append(behavior_name)
+            tracked = True
             await self._span(
                 "run_behavior",
                 lambda r: r.run_behavior(behavior_name),
@@ -1802,7 +1815,7 @@ class NaoqiBridge:
                 started,
             )
         finally:
-            if behavior_name in self._running_behaviors:
+            if tracked and behavior_name in self._running_behaviors:  # stop() clears it
                 self._running_behaviors.remove(behavior_name)
             if run is not None and runs.get(behavior_name) is run:
                 del runs[behavior_name]
@@ -1841,14 +1854,21 @@ class NaoqiBridge:
         self._require_alone(verb, kind, item_id, behavior_name)
         await self._settled()
         await self._require_awake(verb)
-        self._require_free(verb)
-        self._require_alone(verb, kind, item_id, behavior_name)
         key = (kind, item_id)
-        self._running[key] = behavior_name
+        tracked = False
+
+        def track() -> None:
+            nonlocal tracked
+            self._running_robot()  # the session may have stopped during the read
+            self._require_free(verb)
+            self._require_alone(verb, kind, item_id, behavior_name)
+            self._running[key] = behavior_name
+            tracked = True
+
         try:
-            await self._run_behavior(behavior_name)
+            await self._run_behavior(behavior_name, track)
         finally:
-            if self._running.get(key) == behavior_name:
+            if tracked and self._running.get(key) == behavior_name:
                 del self._running[key]
 
     async def _stop(self, kind: str, known: Mapping[str, object], item_id: str) -> None:

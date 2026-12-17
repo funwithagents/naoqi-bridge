@@ -637,6 +637,17 @@ class FakeNaoqiRobot:
         )
         self.awareness = AwarenessRead(True, engagement_mode, tracking_mode)
 
+    def set_awareness_modes(self, engagement_mode: str, tracking_mode: str) -> None:
+        # Kept while stopped, as ALBasicAwareness keeps them.
+        self._record(
+            "set_awareness_modes",
+            engagement_mode=engagement_mode,
+            tracking_mode=tracking_mode,
+        )
+        self.awareness = AwarenessRead(
+            self.awareness.running, engagement_mode, tracking_mode
+        )
+
     def stop_awareness(self) -> None:
         self._record("stop_awareness")
         self.awareness = AwarenessRead(

@@ -799,6 +799,9 @@ def test_awareness_starts_in_its_modes_stops_and_is_read_back(
     robot.start_awareness("SemiEngaged", "WholeBody")
     read = robot.read_awareness()
     robot.stop_awareness()
+    robot.set_awareness_modes(
+        "FullyEngaged", "Head"
+    )  # stopped: kept for the next start
     assert [call[1:] for call in stub_qi.calls] == [
         ("setEngagementMode", ("SemiEngaged",)),
         ("setTrackingMode", ("WholeBody",)),
@@ -807,6 +810,8 @@ def test_awareness_starts_in_its_modes_stops_and_is_read_back(
         ("getEngagementMode", ()),
         ("getTrackingMode", ()),
         ("stopAwareness", ()),
+        ("setEngagementMode", ("FullyEngaged",)),
+        ("setTrackingMode", ("Head",)),
     ]
     assert (read.running, read.engagement_mode, read.tracking_mode) == (
         True,

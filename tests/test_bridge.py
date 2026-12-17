@@ -41,6 +41,7 @@ from naoqi_bridge.config import (
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
+    StateSettings,
     StreamSettings,
 )
 from naoqi_bridge.fake_robot import (
@@ -1169,7 +1170,15 @@ def test_stop_after_connect_keeps_the_connection_for_the_next_session():
         "unsubscribe_touch",
         "unsubscribe_posture",
     ]
-    assert commands == ["connect", *session, *session[:3], "wake_up", *session[3:]]
+    # The second session found the robot at rest: stop() rests it again.
+    assert commands == [
+        "connect",
+        *session,
+        *session[:3],
+        "wake_up",
+        "rest",
+        *session[3:],
+    ]
     assert not robot.connected and not connected
 
 
@@ -1412,7 +1421,7 @@ def test_perception_and_awareness_the_robot_lacks_are_skipped_with_a_warning(
             faces=PerceptionModuleSettings(enabled=True),
             people=PerceptionModuleSettings(enabled=True),
         ),
-        awareness=AwarenessSettings(enabled=True),
+        state=StateSettings(awareness=AwarenessSettings(enabled=True)),
     )
 
     async def run() -> list[str]:
@@ -1432,7 +1441,7 @@ def test_perception_and_awareness_the_robot_lacks_are_skipped_with_a_warning(
     with caplog.at_level("WARNING"):
         commands = asyncio.run(run())
     assert commands == ["connect", "subscribe_touch", "subscribe_posture"]
-    for key in ("perception.faces", "perception.people", "awareness is ignored"):
+    for key in ("perception.faces", "perception.people", "state.awareness is ignored"):
         assert key in caplog.text
 
 
