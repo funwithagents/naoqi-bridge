@@ -3,9 +3,9 @@
 Specified by [specs/naoqi-websocket-server.md](../../specs/naoqi-websocket-server.md).
 Two objects: ``ClientSession`` is the protocol over one connection-like object
 (commands in, results and the robot's touch / joints / audio / camera frame / log
-events out), and
-``NaoqiWebsocketServer`` owns the bridge and the listener, serving one session at a
-time, built from a ``NaoqiWebsocketServerConfig``.
+events out), running the bridge while it lasts, and ``NaoqiWebsocketServer`` owns the
+bridge (connected at launch) and the listener, serving one session at a time, built
+from a ``NaoqiWebsocketServerConfig``.
 """
 
 from __future__ import annotations
@@ -16,10 +16,13 @@ import base64
 import io
 import json
 import logging
+import signal
 import socket
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
-from typing import Any, Protocol, Self
+from typing import Any, Protocol, Self, cast
 
 import websockets
 from websockets.asyncio.server import Server, ServerConnection
@@ -34,7 +37,7 @@ from .config import (
     as_str,
     parse_block,
 )
-from .errors import BridgeError, ViewerError
+from .errors import BridgeError
 from .robot import CAMERAS, Camera, RobotConnectionError
 
 __all__ = [
@@ -54,6 +57,12 @@ PROTOCOL_VERSION = 3
 
 # The quality the frames are JPEG-encoded at (specs/camera.md "Consumers").
 JPEG_QUALITY = 80
+
+# The messages queued for the client; a stream waits for room, a Log or a Touch is
+# dropped when full (specs/naoqi-websocket-server.md "The outgoing queue").
+OUTBOX_SIZE = 256
+# How long a closing session keeps sending what is queued before closing.
+FLUSH_S = 1.0
 
 # A command's ``commandData`` object.
 type CommandData = dict[str, Any]
@@ -134,13 +143,57 @@ def _behavior_payload(behavior: BehaviorInfos) -> dict[str, Any]:
     }
 
 
+class CommandDataError(ValueError):
+    """A ``commandData`` field missing or of the wrong type: the command's ``Error``."""
+
+
+def _field(data: CommandData, key: str) -> Any:
+    if key not in data:
+        raise CommandDataError(f"commandData is missing {key!r}")
+    return data[key]
+
+
+def _text(data: CommandData, key: str) -> str:
+    """A required string field of ``commandData``: checked, never coerced."""
+    value = _field(data, key)
+    if not isinstance(value, str):
+        raise CommandDataError(f"commandData.{key} must be a string, got {value!r}")
+    return value
+
+
+def _flag(data: CommandData, key: str) -> bool:
+    """A required boolean field: ``"false"`` is refused, not read as true."""
+    value = _field(data, key)
+    if not isinstance(value, bool):
+        raise CommandDataError(f"commandData.{key} must be a boolean, got {value!r}")
+    return value
+
+
+def _optional_text(data: CommandData, key: str) -> str | None:
+    """An optional string field: ``None`` when left out or ``null``."""
+    value = data.get(key)
+    if value is not None and not isinstance(value, str):
+        raise CommandDataError(f"commandData.{key} must be a string, got {value!r}")
+    return value
+
+
+def _optional_int(data: CommandData, key: str) -> int | None:
+    """An optional integer field (a boolean is not one): ``None`` when left out."""
+    value = data.get(key)
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise CommandDataError(f"commandData.{key} must be an integer, got {value!r}")
+    return value
+
+
 class ClientSession:
     """The protocol over one connection, for as long as it lasts.
 
-    ``serve()`` readies the robot, sends ``NaoqiState``, starts the streams the bridge
-    config enables, then reads commands until the connection ends; ``close()`` ends
-    the session from the server's side (a newer client, shutdown). Every command runs
-    as its own task, so a long one (``Dance``) doesn't block its stop command.
+    ``serve()`` starts the bridge (which applies the config's ``state`` block), sends
+    ``NaoqiState``, starts the streams the bridge config enables, then reads commands
+    until the connection ends; ``close()`` ends the session from the server's side (a
+    newer client, shutdown) and stops the bridge, which puts the robot back as it was
+    found. Every command runs as its own task, so a long one (``Dance``) doesn't block
+    its stop command. Every message goes out through one bounded queue, in order.
     """
 
     def __init__(
@@ -153,46 +206,46 @@ class ClientSession:
         self._config = config
         self._connection = connection
         self._closing = False
-        self._touch_subscribed = False
         self._closed = False
+        self._close_task: asyncio.Task[None] | None = None
+        self._started_bridge = False
+        self._touch_subscribed = False
         # Strong references so running tasks aren't garbage-collected mid-flight.
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._command_tasks: set[asyncio.Task[None]] = set()
         self._stream_tasks: set[asyncio.Task[None]] = set()
+        self._outbox: asyncio.Queue[tuple[str, str]] = asyncio.Queue(OUTBOX_SIZE)
+        self._writer: asyncio.Task[None] | None = None
 
         b = bridge
         self._verbs: dict[str, Verb] = {
             "GenericNao": self._generic,
-            "SetTTSLanguage": lambda d: b.set_tts_language(str(d["language"])),
-            "Say": lambda d: b.say(str(d["text"])),
+            "SetTTSLanguage": lambda d: b.set_tts_language(_text(d, "language")),
+            "Say": lambda d: b.say(_text(d, "text")),
             "StopSay": lambda d: b.stop_say(),
             "WakeUp": lambda d: b.wake_up(),
             "Rest": lambda d: b.rest(),
             "StandUp": lambda d: b.stand_up(),
             "SitDown": lambda d: b.sit_down(),
-            "ChangeEyesColor": lambda d: b.change_eyes_color(str(d["color"])),
-            "Dance": lambda d: b.dance(str(d["danceId"])),
-            "StopDance": lambda d: b.stop_dance(str(d["danceId"])),
+            "ChangeEyesColor": lambda d: b.change_eyes_color(_text(d, "color")),
+            "Dance": lambda d: b.dance(_text(d, "danceId")),
+            "StopDance": lambda d: b.stop_dance(_text(d, "danceId")),
             "ExpressiveReaction": lambda d: b.expressive_reaction(
-                str(d["reactionType"])
+                _text(d, "reactionType")
             ),
             "StopExpressiveReaction": lambda d: b.stop_expressive_reaction(
-                str(d["reactionType"])
+                _text(d, "reactionType")
             ),
-            "BodyAction": lambda d: b.body_action(str(d["bodyActionId"])),
-            "StopBodyAction": lambda d: b.stop_body_action(str(d["bodyActionId"])),
-            "RunApp": lambda d: b.run_app(str(d["appId"])),
-            "StopApp": lambda d: b.stop_app(str(d["appId"])),
-            "StartAwareness": lambda d: b.start_awareness(
-                engagement_mode=str(d.get("engagementMode", "Unengaged")),  # type: ignore[arg-type]
-                tracking_mode=str(d.get("trackingMode", "Head")),  # type: ignore[arg-type]
-                person_id=None if d.get("personId") is None else int(d["personId"]),
-            ),
+            "BodyAction": lambda d: b.body_action(_text(d, "bodyActionId")),
+            "StopBodyAction": lambda d: b.stop_body_action(_text(d, "bodyActionId")),
+            "RunApp": lambda d: b.run_app(_text(d, "appId")),
+            "StopApp": lambda d: b.stop_app(_text(d, "appId")),
+            "StartAwareness": self._start_awareness,
             "StopAwareness": lambda d: b.stop_awareness(),
             "SetBreathingEnabled": lambda d: b.set_breathing_enabled(
-                bool(d["enabled"]), str(d["chainName"])
+                _flag(d, "enabled"), _text(d, "chainName")
             ),
-            "RunBehavior": lambda d: b.run_behavior(str(d["name"])),
-            "StopBehavior": lambda d: b.stop_behavior(str(d["name"])),
+            "RunBehavior": lambda d: b.run_behavior(_text(d, "name")),
+            "StopBehavior": lambda d: b.stop_behavior(_text(d, "name")),
         }
         self._queries: dict[str, Query] = {
             "GetDanceBehaviors": lambda: [
@@ -215,30 +268,51 @@ class ClientSession:
 
     async def serve(self) -> None:
         """Run the session until the connection ends (or ``close()`` is called)."""
-        await self._open()
+        if self._closing:  # closed before it began: nothing to start
+            await self.close()
+            return
+        self._writer = asyncio.create_task(self._write())
         try:
-            async for raw in self._connection:
-                await self._receive(raw)
+            if await self._open():
+                async for raw in self._connection:
+                    if self._closing:  # a command sent during a close is dropped
+                        break
+                    self._receive(raw)
         except websockets.ConnectionClosed:
             pass
         finally:
             await self.close()
 
     async def close(self) -> None:
-        """End the session: stop its streams, reset the robot, close the connection.
-        A no-op once done, so the server and ``serve()`` can both call it."""
-        if self._closing:
-            return
-        self._closing = True
+        """End the session: cancel its commands, stop its streams and the bridge (which
+        puts the robot back), close the connection. One close: a call while it runs
+        waits for it, and a cancel of one caller doesn't interrupt it."""
+        if self._close_task is None:
+            self._closing = True
+            self._close_task = asyncio.create_task(self._close())
+        await asyncio.shield(self._close_task)
+
+    async def _close(self) -> None:
+        commands = list(self._command_tasks)
+        for task in commands:
+            task.cancel()  # each verb stops as a cancelled verb does (bridge.md)
+        await asyncio.gather(*commands, return_exceptions=True)
         await self._stop_streams()
         if self._touch_subscribed:
             self._bridge.on_touch.unsubscribe(self._on_touch)
             self._touch_subscribed = False
-        self._log(logging.INFO, "Reset Nao state after disconnection")
-        await self._ritual_step(self._bridge.change_eyes_color("white"))
-        await self._ritual_step(self._bridge.set_breathing_enabled(False, "Body"))
-        await self._ritual_step(self._bridge.rest())
-        await self._connection.close()
+        if self._started_bridge:
+            self._started_bridge = False
+            try:
+                await self._bridge.stop()  # waits for a start() still in flight
+            except Exception:
+                logger.exception("Stopping the bridge after the client failed")
+        logger.info("Client session ended")
+        await self._flush()
+        try:
+            await self._connection.close()
+        except Exception:
+            logger.exception("Closing the client's connection failed")
         self._closed = True
 
     def _robot(self) -> dict[str, Any] | None:
@@ -253,49 +327,66 @@ class ClientSession:
             "postures": list(info.postures),
         }
 
-    async def _open(self) -> None:
-        self._log(logging.INFO, "Init Nao state after connection")
-        await self._ritual_step(self._bridge.change_eyes_color("cyan"))
-        await self._ritual_step(self._bridge.wake_up())
-        await self._ritual_step(self._bridge.set_breathing_enabled(True, "Body"))
+    async def _send_state(self, *, connected: bool) -> None:
         await self._send(
             "NaoqiState",
             {
                 "protocolVersion": PROTOCOL_VERSION,
-                "connected": self._bridge.running,
+                "connected": connected,
                 "fakeRobot": self._bridge.backend == "fake",
-                "robot": self._robot(),
+                "robot": self._robot() if connected else None,
             },
         )
-        if self._closing:  # closed while opening: nothing left to stream to
-            return
+
+    async def _open(self) -> bool:
+        """Start the bridge for this client, send ``NaoqiState`` (the first message),
+        then start the streams. ``False`` when the session can't go on."""
+        logger.info("Client connected: starting the robot session")
+        self._started_bridge = True
+        try:
+            await self._bridge.start()
+        except Exception as e:  # told to the client, which may retry
+            self._started_bridge = False  # a failed start() undoes itself
+            if not isinstance(e, (BridgeError, RobotConnectionError)):
+                logger.exception("Starting the bridge for the client failed")
+            await self._send_state(connected=False)
+            self._log(logging.ERROR, f"Could not start the robot session: {e}")
+            return False
+        if self._closing:  # closed while starting: nothing left to stream to
+            return False
+        await self._send_state(connected=True)
+        self._log(logging.INFO, "Robot session started")
         streams = self._config.bridge.streams
         self._bridge.on_touch.subscribe(self._on_touch)  # always on, as on the bridge
         self._touch_subscribed = True
         if streams.joints.enabled:
-            self._spawn(self._stream_joints(), self._stream_tasks)
+            self._spawn_stream(self._stream_joints(), "joints")
         if streams.audio.enabled:
-            self._spawn(self._stream_audio(), self._stream_tasks)
+            self._spawn_stream(self._stream_audio(), "audio")
         for camera in CAMERAS:
             if getattr(streams.cameras, camera).enabled:
-                self._spawn(self._stream_frames(camera), self._stream_tasks)
+                self._spawn_stream(self._stream_frames(camera), f"{camera} camera")
         if streams.depth_camera.enabled:
-            self._spawn(self._stream_depth_frames(), self._stream_tasks)
+            self._spawn_stream(self._stream_depth_frames(), "depth camera")
+        return True
 
-    async def _ritual_step(self, step: Awaitable[None]) -> None:
-        """One step of the connect / disconnect ritual: a failure is a warning, and
-        the ritual goes on."""
-        try:
-            await step
-        except BridgeError as e:
-            self._log(logging.WARNING, f"Session ritual step skipped: {e}")
-
-    def _spawn(
-        self, coro: Coroutine[Any, Any, None], tasks: set[asyncio.Task[None]]
-    ) -> None:
+    def _spawn_stream(self, coro: Coroutine[Any, Any, None], name: str) -> None:
+        """A stream task; one that fails is reported, and its stream stays silent."""
         task = asyncio.create_task(coro)
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        self._stream_tasks.add(task)
+
+        def done(task: asyncio.Task[None]) -> None:
+            self._stream_tasks.discard(task)
+            if task.cancelled() or task.exception() is None:
+                return
+            error = task.exception()
+            logger.error("The %s stream stopped", name, exc_info=error)
+            self._post(
+                "Log",
+                {"log": f"The {name} stream stopped: {error!r}", "logLevel": "ERROR"},
+            )
+
+        task.add_done_callback(done)
 
     async def _stop_streams(self) -> None:
         tasks = list(self._stream_tasks)
@@ -305,26 +396,54 @@ class ClientSession:
 
     # --- outgoing ---
 
+    async def _write(self) -> None:
+        """The one writer: sends the queued messages in order."""
+        while True:
+            message_id, text = await self._outbox.get()
+            try:
+                await self._connection.send(text)
+            except websockets.ConnectionClosed:
+                pass
+            except Exception:
+                logger.exception("failed to send a %s message", message_id)
+            finally:
+                self._outbox.task_done()
+
+    async def _flush(self) -> None:
+        """Send what is queued, for at most ``FLUSH_S``, then stop the writer."""
+        if self._writer is None:
+            return
+        with suppress(TimeoutError):
+            async with asyncio.timeout(FLUSH_S):
+                await self._outbox.join()
+        self._writer.cancel()
+        await asyncio.gather(self._writer, return_exceptions=True)
+
     async def _send(self, message_id: str, data: Any) -> None:
+        """Queue a message, waiting for room (a slow client slows the streams)."""
+        if self._closing:
+            return
+        await self._outbox.put(
+            (message_id, json.dumps({"id": message_id, "data": data}))
+        )
+
+    def _post(self, message_id: str, data: Any) -> None:
+        """Queue a message from a callback that can't wait: dropped when full."""
         if self._closing:
             return
         try:
-            await self._connection.send(json.dumps({"id": message_id, "data": data}))
-        except websockets.ConnectionClosed:
-            pass
-        except Exception:
-            logger.exception("failed to send a %s message", message_id)
+            self._outbox.put_nowait(
+                (message_id, json.dumps({"id": message_id, "data": data}))
+            )
+        except asyncio.QueueFull:
+            logger.warning(
+                "The client's queue is full: a %s message was dropped", message_id
+            )
 
     def _log(self, level: int, message: str) -> None:
         """Log, and mirror the line to the client as a ``Log`` message."""
         logger.log(level, message)
-        if not self._closing:
-            self._spawn(
-                self._send(
-                    "Log", {"log": message, "logLevel": logging.getLevelName(level)}
-                ),
-                self._tasks,
-            )
+        self._post("Log", {"log": message, "logLevel": logging.getLevelName(level)})
 
     # --- streams ---
 
@@ -334,10 +453,7 @@ class ClientSession:
             logging.INFO,
             f"Touch detected with key = {event.part}, touched = {event.touched}",
         )
-        self._spawn(
-            self._send("Touch", {"part": event.part, "touched": event.touched}),
-            self._tasks,
-        )
+        self._post("Touch", {"part": event.part, "touched": event.touched})
 
     async def _stream_joints(self) -> None:
         async for state in self._bridge.joints.changes():
@@ -399,7 +515,7 @@ class ClientSession:
 
     # --- incoming ---
 
-    async def _receive(self, raw: str | bytes) -> None:
+    def _receive(self, raw: str | bytes) -> None:
         """Dispatch one incoming message; a bad one is reported, never fatal."""
         logger.info("Received message: %s", raw)
         try:
@@ -414,12 +530,14 @@ class ClientSession:
         except Exception as e:  # noqa: BLE001 - reported to the client, never fatal
             self._log(logging.ERROR, f"Bad message ignored: {e!r}")
             return
-        self._spawn(
-            self._run_command(command_uuid, command_id, command_data), self._tasks
+        task = asyncio.create_task(
+            self._run_command(command_uuid, command_id, command_data)
         )
+        self._command_tasks.add(task)
+        task.add_done_callback(self._command_tasks.discard)
 
     async def _run_command(
-        self, command_uuid: str, command_id: str, command_data: CommandData
+        self, command_uuid: str, command_id: str, command_data: Any
     ) -> None:
         self._log(
             logging.INFO, f"applying command '{command_id}' with data = {command_data}"
@@ -427,7 +545,11 @@ class ClientSession:
         result, data, message = False, None, ""
         try:
             if command_id in self._verbs:
-                await self._verbs[command_id](command_data)
+                if not isinstance(command_data, dict):
+                    raise CommandDataError(
+                        f"commandData must be an object, got {command_data!r}"
+                    )
+                await self._verbs[command_id](cast(CommandData, command_data))
                 result = True
             elif command_id in self._queries:
                 result, data = True, self._queries[command_id]()
@@ -454,7 +576,20 @@ class ClientSession:
         )
 
     async def _generic(self, command_data: CommandData) -> None:
-        self._log(logging.INFO, f"text = {command_data['text']}")
+        self._log(logging.INFO, f"text = {_text(command_data, 'text')}")
+
+    async def _start_awareness(self, command_data: CommandData) -> None:
+        """Only the fields given reach the bridge: the others take its defaults."""
+        modes: dict[str, Any] = {}
+        engagement = _optional_text(command_data, "engagementMode")
+        if engagement is not None:
+            modes["engagement_mode"] = engagement
+        tracking = _optional_text(command_data, "trackingMode")
+        if tracking is not None:
+            modes["tracking_mode"] = tracking
+        await self._bridge.start_awareness(
+            person_id=_optional_int(command_data, "personId"), **modes
+        )
 
 
 def _lan_ip() -> str:
@@ -472,9 +607,10 @@ def _lan_ip() -> str:
 class NaoqiWebsocketServer:
     """The bridge plus a WebSocket listener serving one ``ClientSession`` at a time.
 
-    ``start_connection()`` starts the bridge and listens; ``stop_connection()``
-    undoes both. ``attach(connection)`` is what the listener calls for each accepted
-    connection, and a host with its own transport can call it too.
+    ``start_connection()`` connects the bridge and listens; each client's session then
+    runs the bridge (``start()`` / ``stop()``) while it lasts; ``stop_connection()``
+    undoes everything. ``attach(connection)`` is what the listener calls for each
+    accepted connection, and a host with its own transport can call it too.
     """
 
     def __init__(self, config: NaoqiWebsocketServerConfig | None = None) -> None:
@@ -482,6 +618,7 @@ class NaoqiWebsocketServer:
         self.naoqi_bridge = NaoqiBridge(self.config.bridge)
         self._server: Server | None = None
         self._session: ClientSession | None = None
+        self._attaching = asyncio.Lock()
 
     @property
     def address(self) -> tuple[str, int] | None:
@@ -497,16 +634,16 @@ class NaoqiWebsocketServer:
         return self._session
 
     async def start_connection(self) -> bool:
-        """Start the bridge and listen; ``False``, with nothing left running, if the
-        robot is unreachable or the listener can't bind."""
-        logger.info("Starting nao connection")
+        """Connect the bridge and listen; ``False``, with nothing left running, if the
+        robot is unreachable, the bridge refuses the robot or the listener can't bind."""
+        logger.info("Connecting to the robot")
         try:
-            await self.naoqi_bridge.start()
+            await self.naoqi_bridge.connect()
         except RobotConnectionError as e:
             logger.error("Could not connect to the robot: %s", e)
             return False
-        except ViewerError as e:
-            logger.error("Could not open the viewer: %s", e)
+        except BridgeError as e:  # the viewer, a stream the robot can't serve
+            logger.error("Could not connect the bridge: %s", e)
             return False
         settings = self.config.server
         host = settings.host or _lan_ip()
@@ -514,31 +651,38 @@ class NaoqiWebsocketServer:
             self._server = await websockets.serve(self.attach, host, settings.port)
         except OSError as e:
             logger.error("Could not listen on %s:%d: %s", host, settings.port, e)
-            await self.naoqi_bridge.stop()
+            await self.naoqi_bridge.disconnect()
             return False
         logger.info("WebSocket server listening on %s:%d", *(self.address or (host, 0)))
         return True
 
     async def stop_connection(self) -> None:
-        """End the client's session, close the listener, stop the bridge."""
-        logger.info("Stopping nao connection")
-        if self._session is not None:
-            await self._session.close()
-        if self._server is not None:
-            self._server.close()
-            await self._server.wait_closed()
-            self._server = None
-        await self.naoqi_bridge.stop()
+        """Stop listening, end the client's session (which stops the bridge), then
+        disconnect the bridge; every step runs even if one fails."""
+        logger.info("Stopping the WebSocket server")
+        server, self._server = self._server, None
+        try:
+            if server is not None:
+                server.close()
+            if self._session is not None:
+                await self._session.close()
+            if server is not None:
+                await server.wait_closed()
+        finally:
+            await self.naoqi_bridge.disconnect()
 
     async def attach(self, connection: Connection | ServerConnection) -> None:
-        """Serve ``connection`` as the client until it ends, replacing the current one."""
-        if self._session is not None:
-            logger.info(
-                "Received connection from another client, disconnecting previous one"
-            )
-            await self._session.close()
+        """Serve ``connection`` as the client until it ends, replacing the current one
+        once it has closed; connections are taken in the order they arrive."""
         session = ClientSession(self.naoqi_bridge, self.config, connection)
-        self._session = session
+        async with self._attaching:
+            previous = self._session
+            if previous is not None:
+                logger.info(
+                    "Received connection from another client, disconnecting previous one"
+                )
+                await previous.close()
+            self._session = session
         try:
             await session.serve()
         finally:
@@ -546,14 +690,48 @@ class NaoqiWebsocketServer:
                 self._session = None
 
 
+async def _until_ended() -> None:
+    """Wait for Enter, Ctrl-C or SIGTERM. stdin is read on a daemon thread, which
+    never holds up the exit; with no stdin (a service), only a signal ends the wait."""
+    loop = asyncio.get_running_loop()
+    ended: asyncio.Future[None] = loop.create_future()
+
+    def end() -> None:
+        if not ended.done():
+            ended.set_result(None)
+
+    def read_stdin() -> None:
+        try:
+            input("Press Enter to end...\n")
+        except (EOFError, OSError):
+            logger.info("No terminal on stdin: running until Ctrl-C or SIGTERM")
+            return
+        loop.call_soon_threadsafe(end)
+
+    task = asyncio.current_task()
+    handles_sigterm = False
+    if task is not None:
+        with suppress(NotImplementedError, RuntimeError):  # Windows: no handlers
+            loop.add_signal_handler(signal.SIGTERM, task.cancel)
+            handles_sigterm = True
+    threading.Thread(target=read_stdin, name="stdin", daemon=True).start()
+    try:
+        await ended
+    finally:
+        if handles_sigterm:
+            loop.remove_signal_handler(signal.SIGTERM)
+
+
 async def _main(config: NaoqiWebsocketServerConfig) -> None:
     server = NaoqiWebsocketServer(config)
     if not await server.start_connection():
         logger.error("failed to connect to the robot, exiting")
         raise SystemExit(1)
-    await asyncio.to_thread(input, "Press Enter to end...\n")
-    logger.info("Ending received")
-    await server.stop_connection()
+    try:
+        await _until_ended()
+        logger.info("Ending received")
+    finally:
+        await server.stop_connection()
 
 
 def main() -> None:
@@ -577,7 +755,10 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
-    asyncio.run(_main(config))
+    try:
+        asyncio.run(_main(config))
+    except (KeyboardInterrupt, asyncio.CancelledError):  # Ctrl-C, SIGTERM: a clean end
+        pass
 
 
 if __name__ == "__main__":

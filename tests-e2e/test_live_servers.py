@@ -3,12 +3,14 @@
 On any target: the MCP server as a subprocess over stdio, driven by the `mcp` client the
 way Claude Desktop drives it, so a stray libqi line on stdout would break the session;
 on a sim, it connects to the run's sim. With `room_to_move`: the WebSocket server, whose
-connect ritual wakes the robot and starts breathing, with every stream on.
+`state` block wakes the robot and starts breathing while its client is attached, with
+the joints and the audio on.
 """
 
 import asyncio
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
 
-from naoqi_bridge import AudioStream, JointsStream, StreamSettings
+from naoqi_bridge import AudioStream, JointsStream, StateSettings, StreamSettings
 from naoqi_bridge.naoqi_websocket_server import (
     NaoqiWebsocketServer,
     NaoqiWebsocketServerConfig,
@@ -62,11 +64,14 @@ def test_the_mcp_server_drives_the_robot_over_stdio(tmp_path: Path):
 @pytest.mark.requires("room_to_move", "audio_in")
 def test_the_websocket_server_streams_the_robot_to_its_client():
     config = NaoqiWebsocketServerConfig(
-        bridge=live_config(
-            StreamSettings(
-                joints=JointsStream(enabled=True, period_s=0.2),
-                audio=AudioStream(enabled=True, channel="front"),
-            )
+        bridge=replace(
+            live_config(
+                StreamSettings(
+                    joints=JointsStream(enabled=True, period_s=0.2),
+                    audio=AudioStream(enabled=True, channel="front"),
+                )
+            ),
+            state=StateSettings(awake=True, breathing={"Body": True}),
         ),
         server=WebsocketServerSettings(host="127.0.0.1", port=0),
     )
@@ -90,8 +95,8 @@ def test_the_websocket_server_streams_the_robot_to_its_client():
                             seen.setdefault(message["id"], []).append(message["data"])
                     return seen[message_id]
 
-                # After the connect ritual, whose wake_up stands a Pepper up: 16 s on
-                # the 2.5 sim.
+                # After start() applies the state, whose wake-up stands a Pepper up:
+                # 16 s on the 2.5 sim.
                 state = (await until("NaoqiState", timeout_s=40.0))[0]
                 await until("Joints", 2)
                 await until("Audio", 2)
@@ -115,7 +120,7 @@ def test_the_websocket_server_streams_the_robot_to_its_client():
                 results = [e["resultType"] for e in ended]
             return state, set(seen), results
         finally:
-            await server.stop_connection()  # the disconnect ritual rests the robot
+            await server.stop_connection()  # puts the robot back as found
 
     state, kinds, results = asyncio.run(run())
     assert state["connected"] is True

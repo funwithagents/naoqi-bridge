@@ -23,6 +23,12 @@
         }
       }
     },
+    "state": {
+      "awake": true,
+      "breathing": {
+        "Body": true
+      }
+    },
     "sim": {
       "spawn": "auto",
       "config": {

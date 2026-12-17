@@ -1,6 +1,6 @@
 # WebSocket sessions on the bridge's lifecycle
 
-**Status:** In progress
+**Status:** Done
 
 Implements the settled behavior in `specs/naoqi-websocket-server.md` ("Lifecycle", "Single client", the streams, the commands): the server connects the bridge at launch and runs it per client, so the config's `state` block replaces the server's connect and disconnect ritual (audit D1), and the session handling is fixed (audit B5 to B9, B16). It leaves out an `ApplyState` / `ReadState` command and the bridge verb behind it, a follow-up through [state.md](../specs/state.md).
 
