@@ -111,7 +111,7 @@ The bridge holds the `NaoqiViewer` for the session and exposes nothing of it: th
 ### Installing it: the `[viewer]` extra
 
 - `naoqi-bridge[viewer]` adds `naoqi-viewer`, with `qi`'s platform marker (naoqi-viewer needs `qi`), so the viewer exists on macOS arm64, Linux x86_64 and Windows x64, as `real` does.
-- naoqi-viewer is not on PyPI: `[tool.uv.sources]` takes it from `https://github.com/funwithagents/naoqi-viewer`, pinned to a commit. **That pin is naoqi-sim's**: `[sim]` already installs naoqi-viewer through `naoqi-sim[viewer]`, at the commit naoqi-sim pins, and one environment holds one naoqi-viewer. The two pins move together: bumping naoqi-sim means setting naoqi-viewer to the commit naoqi-sim now pins ([project.md](project.md)).
+- naoqi-viewer is not on PyPI: `[tool.uv.sources]` takes it from `https://github.com/funwithagents/naoqi-viewer`, pinned to a commit. **That pin is naoqi-sim's**: `[sim]` already installs naoqi-viewer through `naoqi-sim[viewer,webcam]`, at the commit naoqi-sim pins, and one environment holds one naoqi-viewer. The two pins move together: bumping naoqi-sim means setting naoqi-viewer to the commit naoqi-sim now pins ([project.md](project.md)).
 - `[sim]` alone is enough for the viewer (it brings naoqi-viewer); `[viewer]` is for a `real` setup that doesn't want naoqi-sim.
 - Aldebaran's meshes are naoqi-viewer's: `uv run naoqi-viewer fetch-meshes` once per machine, after its license prompt, for `variant: "aldebaran"` (or `auto`, which uses them when installed). The bridge never runs it.
 
@@ -122,7 +122,7 @@ The bridge holds the `NaoqiViewer` for the session and exposes nothing of it: th
 
 ### Example files
 
-`examples/configs/real.json` and `full.json` carry `"viewer": { "enabled": false, "config": { "ghost": true } }`: the window is one switch away, and a bridge doesn't open one unasked.
+`examples/configs/real.json` and `full.json` carry `"viewer": { "enabled": false, "config": { "ghost": true, "cameras_display": true, "people_display": true } }`: the window is one switch away, with the commanded pose, the head cameras and the people NAOqi perceives drawn in it, and a bridge doesn't open one unasked.
 
 ## Open questions
 

@@ -219,7 +219,7 @@ The bridge is the focus, so the examples are bridge configs, one per way of runn
 
 `examples/configs/` holds a **profile** per setup, each a bare `NaoqiBridgeConfig` document, kept in sync with this spec:
 - `fake.json`: the fake.
-- `real.json`: a Nao or a Pepper on the network, `robot.ip` to edit, a disabled `viewer` block with the ghost on ([viewer.md](viewer.md), "Example files"). The robot's model is read at connect, so one file serves both.
+- `real.json`: a Nao or a Pepper on the network, `robot.ip` to edit, a disabled `viewer` block with the ghost, the head cameras and the people drawn ([viewer.md](viewer.md), "Example files"). The robot's model is read at connect, so one file serves both.
 - `sim-nao.json` and `sim-pepper.json`: the sim on 2.1 and on 2.5 ([sim.md](sim.md), "Example files").
 - `full.json`: every field of the config, on the fake, with a `sim` block and a disabled `viewer` block; the control panel's default ([control_panel.md](control_panel.md)). A test fails when a field of the config is missing from it, so it stays the place to look a field up.
 

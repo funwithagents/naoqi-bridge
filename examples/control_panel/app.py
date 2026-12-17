@@ -66,6 +66,15 @@ APP = App(
     bare=True,
 )
 
+# Each section in a frame of its own, so the page reads as a few blocks, not a list.
+PAGE_CSS = """
+.section {
+    border: 1px solid var(--border-color-primary);
+    border-radius: var(--radius-lg);
+    padding: var(--spacing-xl);
+}
+"""
+
 REFRESH_S = 0.5
 # The picture has its own, faster timer so the face boxes follow a moving face.
 CAMERA_REFRESH_S = 0.2
@@ -92,31 +101,26 @@ def _count(n: int) -> str:
 
 
 def state_table(state: PanelState) -> str:
-    """The snapshot as a Markdown table in two halves side by side: the robot on the
-    left, what it senses and plays on the right."""
+    """The snapshot as a two-column Markdown table, one field a row: the robot, then
+    what it senses and plays. Narrow, so it fits beside the camera."""
     touch = "  ".join(
         f"{name} {'●' if state.touch.get(name) else '○'}"
         for name in TOUCH_NAMES.values()
     )
-    left = [
+    rows = [
         ("backend", state.backend),
         ("robot", state.robot),
         ("motors", state.motors),
         ("posture", state.posture),
         ("awareness", state.awareness),
-    ]
-    right = [
         ("touch", touch),
         ("faces / people", f"{_count(state.faces)} / {_count(state.people)}"),
         ("running", ", ".join(state.running) or "—"),
         ("busy", ", ".join(state.busy) or "—"),
         ("mic", f"{state.mic_sample_rate} Hz" if state.mic_sample_rate else "—"),
     ]
-    lines = ["| | | | |", "|---|---|---|---|"]
-    lines += [
-        f"| **{a}** | {va} | **{b}** | {vb} |"
-        for (a, va), (b, vb) in zip(left, right, strict=True)
-    ]
+    lines = ["| | |", "|---|---|"]
+    lines += [f"| **{name}** | {value} |" for name, value in rows]
     return "\n".join(lines)
 
 
@@ -380,84 +384,115 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
     with gr.Accordion("Config (read-only)", open=False):
         config_json = gr.JSON(value=dataclasses.asdict(config))
 
-    with gr.Row():
-        with gr.Column():
-            gr.Markdown("## Motors and posture")
-            with gr.Row():
-                wake_up = gr.Button("Wake up")
-                rest = gr.Button("Rest")
-            with gr.Row():
-                stand = gr.Button("Stand")
-                sit = gr.Button("Sit")
-                stop_move = gr.Button("Stop move", variant="stop")
-        with gr.Column():
-            gr.Markdown("## Speech")
-            text = gr.Textbox(label="Text", value="Hello, I am a Naoqi robot.")
-            with gr.Row():
-                say = gr.Button("Say")
-                stop_say = gr.Button("Stop", variant="stop")
-            with gr.Row(equal_height=True):
-                language = gr.Dropdown(
-                    list(LANGUAGES), value="English", label="Language"
-                )
-                set_language = gr.Button("Set", scale=0)
-        with gr.Column():
-            gr.Markdown("## Eyes and breathing")
-            with gr.Row(equal_height=True):
-                eyes = gr.Dropdown(list(EYE_COLORS), value="white", label="Eyes")
-                set_eyes = gr.Button("Apply", scale=0)
-            with gr.Row(equal_height=True):
-                chain = gr.Dropdown(
-                    list(BREATHING_CHAINS), value="Body", label="Breathing"
-                )
-                breathe_on = gr.Button("On", scale=0)
-                breathe_off = gr.Button("Off", scale=0)
-
-    gr.Markdown("## Catalog")
-    with gr.Row():
-        pickers: dict[str, tuple[gr.Dropdown, gr.Button, gr.Button]] = {}
-        for kind, title, items in (
-            ("dance", "Dance", catalog.dances),
-            ("reaction", "Reaction", catalog.reactions),
-            ("body_action", "Body action", catalog.body_actions),
-            ("app", "App", catalog.apps),
-        ):
+    # The sections in the order of use, each in a panel of its own: first what the robot
+    # senses and its state, to watch; then what to make it do, the most used first; the
+    # settings and the logs last, folded.
+    with gr.Column(variant="panel", elem_classes="section"):
+        gr.Markdown("## What the robot senses")
+        with gr.Row():
             with gr.Column():
-                choices = catalog_choices(items)
-                dropdown = gr.Dropdown(
-                    choices, value=choices[0][1] if choices else None, label=title
+                camera_choice = gr.Radio(
+                    cameras, value=cameras[0] if cameras else None, label="Camera"
                 )
-                with gr.Row():
-                    play = gr.Button("Play")
-                    halt = gr.Button("Stop", variant="stop")
-                pickers[kind] = (dropdown, play, halt)
-    with gr.Row(equal_height=True):
-        behavior = gr.Textbox(label="Behavior (Naoqi name)", scale=4)
-        run_behavior = gr.Button("Run", scale=1)
-        stop_behavior = gr.Button("Stop", variant="stop", scale=1)
+                picture = gr.Image(show_label=False, interactive=False, height=240)
+                mic_level = gr.Slider(
+                    0, 1, value=0, step=0.001, label="Mic level", interactive=False
+                )
+            with gr.Column():
+                faces_md = gr.Markdown("### Faces")
+                gr.Markdown("### People")
+                people_md = gr.Markdown()
+                awareness_md = gr.Markdown("### Awareness")
+            with gr.Column():
+                gr.Markdown("### State")
+                state_md = gr.Markdown()
 
-    gr.Markdown("## Awareness and perception")
-    with gr.Row(equal_height=True):
-        engagement = gr.Dropdown(
-            list(ENGAGEMENT_MODES),
-            value=config.awareness.engagement_mode,
-            label="Engagement",
-        )
-        tracking = gr.Dropdown(
-            list(TRACKING_MODES), value=config.awareness.tracking_mode, label="Tracking"
-        )
-        person = gr.Number(
-            label="Person id (empty: automatic)", precision=0, value=None
-        )
-        start_awareness = gr.Button("Start awareness")
-        stop_awareness = gr.Button("Stop awareness", variant="stop")
-    with gr.Row():
-        face_detection = gr.Checkbox(
-            config.perception.faces.enabled, label="Face detection"
-        )
-        people_perception = gr.Checkbox(
-            config.perception.people.enabled, label="People perception"
-        )
+    with gr.Column(variant="panel", elem_classes="section"):
+        gr.Markdown("## Speak and play")
+        with gr.Row(equal_height=True):
+            text = gr.Textbox(label="Text", value="Hello, I am a Naoqi robot.", scale=4)
+            say = gr.Button("Say", scale=1)
+            stop_say = gr.Button("Stop", variant="stop", scale=1)
+        pickers: dict[str, tuple[gr.Dropdown, gr.Button, gr.Button]] = {}
+        for pair in (
+            (
+                ("dance", "Dance", catalog.dances),
+                ("reaction", "Reaction", catalog.reactions),
+            ),
+            (
+                ("body_action", "Body action", catalog.body_actions),
+                ("app", "App", catalog.apps),
+            ),
+        ):
+            with gr.Row():
+                for kind, title, items in pair:
+                    with gr.Column():
+                        choices = catalog_choices(items)
+                        dropdown = gr.Dropdown(
+                            choices,
+                            value=choices[0][1] if choices else None,
+                            label=title,
+                        )
+                        with gr.Row():
+                            play = gr.Button("Play")
+                            halt = gr.Button("Stop", variant="stop")
+                        pickers[kind] = (dropdown, play, halt)
+        with gr.Row(equal_height=True):
+            behavior = gr.Textbox(label="Behavior (Naoqi name)", scale=4)
+            run_behavior = gr.Button("Run", scale=1)
+            stop_behavior = gr.Button("Stop", variant="stop", scale=1)
+
+    with gr.Column(variant="panel", elem_classes="section"):
+        gr.Markdown("## Motors and posture")
+        with gr.Row():
+            wake_up = gr.Button("Wake up")
+            rest = gr.Button("Rest")
+            stand = gr.Button("Stand")
+            sit = gr.Button("Sit")
+            stop_move = gr.Button("Stop move", variant="stop")
+
+    with gr.Column(variant="panel", elem_classes="section"):
+        gr.Markdown("## Awareness and perception")
+        with gr.Row(equal_height=True):
+            engagement = gr.Dropdown(
+                list(ENGAGEMENT_MODES),
+                value=config.awareness.engagement_mode,
+                label="Engagement",
+            )
+            tracking = gr.Dropdown(
+                list(TRACKING_MODES),
+                value=config.awareness.tracking_mode,
+                label="Tracking",
+            )
+            person = gr.Number(
+                label="Person id (empty: automatic)", precision=0, value=None
+            )
+            start_awareness = gr.Button("Start awareness")
+            stop_awareness = gr.Button("Stop awareness", variant="stop")
+        with gr.Row():
+            face_detection = gr.Checkbox(
+                config.perception.faces.enabled, label="Face detection"
+            )
+            people_perception = gr.Checkbox(
+                config.perception.people.enabled, label="People perception"
+            )
+
+    with gr.Accordion("Settings", open=False), gr.Row(equal_height=True):
+        language = gr.Dropdown(list(LANGUAGES), value="English", label="Language")
+        set_language = gr.Button("Set", scale=0)
+        eyes = gr.Dropdown(list(EYE_COLORS), value="white", label="Eyes")
+        set_eyes = gr.Button("Apply", scale=0)
+        chain = gr.Dropdown(list(BREATHING_CHAINS), value="Body", label="Breathing")
+        breathe_on = gr.Button("On", scale=0)
+        breathe_off = gr.Button("Off", scale=0)
+
+    with gr.Accordion("Logs", open=False), gr.Tabs():
+        with gr.Tab("Log"):
+            log_box = gr.Textbox(show_label=False, lines=12, interactive=False)
+        with gr.Tab("Events"):
+            events_box = gr.Textbox(show_label=False, lines=12, interactive=False)
+        with gr.Tab("Joints"):
+            joints_md = gr.Markdown()
 
     controls = [
         config_json,
@@ -470,44 +505,8 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
         people_perception,
         engagement,
         tracking,
+        camera_choice,
     ]
-
-    # What the robot senses: the picture (left) beside the faces, the people and
-    # awareness (right), each heading carrying its live summary.
-    with gr.Row():
-        with gr.Column():
-            gr.Markdown("## Camera")
-            camera_choice = gr.Radio(
-                cameras, value=cameras[0] if cameras else None, label="Show"
-            )
-            picture = gr.Image(label="Camera", interactive=False, height=240)
-            mic_level = gr.Slider(
-                0, 1, value=0, step=0.001, label="Mic level", interactive=False
-            )
-        with gr.Column():
-            gr.Markdown("## Perception")
-            faces_md = gr.Markdown("### Faces")
-            gr.Markdown("### People")
-            people_md = gr.Markdown()
-            awareness_md = gr.Markdown("### Awareness")
-    controls.append(camera_choice)
-
-    # Last, the state (left) and the logs (right).
-    with gr.Row():
-        with gr.Column():
-            gr.Markdown("## State")
-            state_md = gr.Markdown()
-        with gr.Column():
-            gr.Markdown("## Logs")
-            with gr.Tabs():
-                with gr.Tab("Log"):
-                    log_box = gr.Textbox(show_label=False, lines=12, interactive=False)
-                with gr.Tab("Events"):
-                    events_box = gr.Textbox(
-                        show_label=False, lines=12, interactive=False
-                    )
-                with gr.Tab("Joints"):
-                    joints_md = gr.Markdown()
 
     def on_start() -> list[Any]:
         reasons = session.start(model)
@@ -694,6 +693,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         build_page(
             launch.model, launch.session, started_at_launch=launch.started_at_launch
-        ).launch(server_name=launch.options.host, server_port=launch.options.port)
+        ).launch(
+            server_name=launch.options.host,
+            server_port=launch.options.port,
+            css=PAGE_CSS,
+        )
     finally:
         launch.session.stop()

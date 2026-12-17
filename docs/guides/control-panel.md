@@ -49,14 +49,14 @@ In the **Setup** tab, change `backend`:
 
 ## The Robot tab
 
-- **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
-- **Speech**: Say and Stop, the speech language.
-- **Eyes and breathing**: the eyes' colour; breathing on or off per chain.
-- **Catalog**: a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop, plus any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
-- **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
-- **Camera**: the chosen camera with each face boxed and labelled with its id, and the depth camera's picture on a Pepper that streams it. Under it is the mic level.
-- **Perception**: the faces in view, the people present (`●` the one awareness follows, `◎` the one it was asked to engage), whom awareness follows.
-- **State and logs**: the robot, motors, posture, awareness, touch, what is running; the log of each verb's outcome; the events (arrivals, departures, touches, posture changes, awareness changes); the joints in degrees.
+The sections come in the order you use them, each in a frame of its own:
+
+1. **What the robot senses**: the chosen camera with each face boxed and labelled with its id (and the depth camera's picture on a Pepper that streams it), the mic level under it; the faces in view, the people present (`●` the one awareness follows, `◎` the one it was asked to engage) and whom awareness follows; the state table (the robot, motors, posture, awareness, touch, what is running).
+2. **Speak and play**: Say and Stop; a Dance, a Reaction, a Body action, an App from the robot's catalog, each with Play and Stop; any behaviour by its Naoqi name. Items configured as exclusive are marked ([api.md](../reference/api.md#exclusive-items)).
+3. **Motors and posture**: Wake up, Rest, Stand, Sit (greyed on a Pepper, which has no Sit), Stop move.
+4. **Awareness and perception**: start awareness in a mode, optionally toward a person by id; face detection and people perception on or off.
+5. **Settings**, folded: the speech language, the eyes' colour, breathing on or off per chain.
+6. **Logs**, folded: each verb's outcome; the events (arrivals, departures, touches, posture changes, awareness changes); the joints in degrees.
 
 Every button that starts something lasting has a Stop beside it. Stop cancels the verb, and the bridge stops the effect on the robot before the verb returns ([api.md](../reference/api.md#cancellation)).
 

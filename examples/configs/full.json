@@ -1,18 +1,78 @@
 {
   "backend": "fake",
-  "robot": { "ip": "", "port": 9559, "connect_timeout_s": 5.0 },
-  "streams": {
-    "joints": { "enabled": true, "period_s": 0.2 },
-    "audio": { "enabled": true, "channel": "front" },
-    "cameras": {
-      "top": { "enabled": true, "resolution": "qvga", "fps": 10 },
-      "bottom": { "enabled": false, "resolution": "qvga", "fps": 10 }
-    },
-    "depth_camera": { "enabled": false, "resolution": "qqvga", "fps": 10 }
+  "robot": {
+    "ip": "",
+    "port": 9559,
+    "connect_timeout_s": 5.0
   },
-  "perception": { "faces": { "enabled": true }, "people": { "enabled": true } },
-  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
-  "exclusive": { "kinds": [], "behaviors": [] },
-  "sim": { "spawn": "auto", "config": { "naoqi": { "version": "2.1" }, "viewer": { "headless": false }, "video_input": { "top": { "source": "render" } } } },
-  "viewer": { "enabled": false, "config": { "ghost": true } }
+  "streams": {
+    "joints": {
+      "enabled": true,
+      "period_s": 0.2
+    },
+    "audio": {
+      "enabled": true,
+      "channel": "front"
+    },
+    "cameras": {
+      "top": {
+        "enabled": true,
+        "resolution": "qvga",
+        "fps": 10
+      },
+      "bottom": {
+        "enabled": false,
+        "resolution": "qvga",
+        "fps": 10
+      }
+    },
+    "depth_camera": {
+      "enabled": false,
+      "resolution": "qqvga",
+      "fps": 10
+    }
+  },
+  "perception": {
+    "faces": {
+      "enabled": true
+    },
+    "people": {
+      "enabled": true
+    }
+  },
+  "awareness": {
+    "enabled": false,
+    "engagement_mode": "Unengaged",
+    "tracking_mode": "Head"
+  },
+  "exclusive": {
+    "kinds": [],
+    "behaviors": []
+  },
+  "sim": {
+    "spawn": "auto",
+    "config": {
+      "naoqi": {
+        "version": "2.1"
+      },
+      "viewer": {
+        "headless": false,
+        "cameras_display": true,
+        "people_display": true
+      },
+      "video_input": {
+        "top": {
+          "source": "webcam"
+        }
+      }
+    }
+  },
+  "viewer": {
+    "enabled": false,
+    "config": {
+      "ghost": true,
+      "cameras_display": true,
+      "people_display": true
+    }
+  }
 }

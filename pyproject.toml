@@ -17,9 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The sim backend (specs/sim.md): naoqi-sim, with its window and render camera. It needs
-# qi, so it exists where qi does.
-sim = ["naoqi-sim[viewer]; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')"]
+# The sim backend (specs/sim.md): naoqi-sim, with its window, its render camera and the
+# webcam as the robot's camera. It needs qi, so it exists where qi does.
+sim = ["naoqi-sim[viewer,webcam]; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')"]
 # The live-tier harness (specs/testing_support.md): naoqi_bridge.testing, a pytest plugin.
 test = ["pytest>=9.1.1"]
 # The viewer (specs/viewer.md): a naoqi-viewer window mirroring the robot. It needs qi too.

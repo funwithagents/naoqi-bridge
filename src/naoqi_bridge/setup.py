@@ -118,7 +118,7 @@ _RAW_BLOCKS: dict[str, tuple[str, str, bool]] = {
 
 # The imports each extra provides, tried by check_setup.
 _EXTRA_IMPORTS: dict[str, tuple[str, ...]] = {
-    SIM_EXTRA: ("naoqi_sim", "naoqi_viewer"),
+    SIM_EXTRA: ("naoqi_sim", "naoqi_viewer", "cv2"),
     VIEWER_EXTRA: ("naoqi_viewer",),
 }
 _EXTRA_TITLES = {
