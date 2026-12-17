@@ -33,6 +33,7 @@ from examples.control_panel.app import (  # noqa: E402
     DEFAULT_CONFIG_FILE,
     NO_SESSION,
     Launch,
+    awareness_modes,
     build_page,
     faces_markdown,
     open_panel,
@@ -815,3 +816,11 @@ def test_the_person_id_field_is_empty_for_automatic_and_a_whole_number_otherwise
     assert person_id(" 4 ") == 4
     with pytest.raises(ValueError, match="person id must be a whole number"):
         person_id("four")
+
+
+def test_the_awareness_controls_start_fully_engaged_unless_the_config_says() -> None:
+    assert awareness_modes(NaoqiBridgeConfig()) == ("FullyEngaged", "Head")
+    config = NaoqiBridgeConfig.from_dict(
+        {"state": {"awareness": {"engagement_mode": "SemiEngaged"}}}
+    )
+    assert awareness_modes(config) == ("SemiEngaged", "Head")

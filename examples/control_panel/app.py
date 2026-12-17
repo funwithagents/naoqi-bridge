@@ -98,11 +98,12 @@ NO_SESSION = "— (no session)"
 
 
 def awareness_modes(config: NaoqiBridgeConfig) -> tuple[str, str]:
-    """The awareness modes the controls start on: the config's ``state.awareness``, or
-    NAOqi's defaults when it leaves awareness alone."""
+    """The awareness modes the controls start on: the config's ``state.awareness``, or,
+    when it leaves awareness alone, FullyEngaged (awareness stays on whom it engages,
+    what a person driving the panel by hand wants) and the head."""
     awareness = config.state.awareness
     if awareness is None:
-        return ENGAGEMENT_MODES[0], TRACKING_MODES[0]
+        return "FullyEngaged", TRACKING_MODES[0]
     return awareness.engagement_mode, awareness.tracking_mode
 
 
