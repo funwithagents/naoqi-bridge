@@ -11,6 +11,7 @@ from naoqi_sim import NaoqiSimConfig
 from naoqi_viewer import NaoqiViewerConfig
 
 from naoqi_bridge.config import (
+    AbilitySettings,
     AudioStream,
     AwarenessSettings,
     CameraStream,
@@ -20,12 +21,14 @@ from naoqi_bridge.config import (
     ExclusiveSettings,
     JointsStream,
     JsonConfig,
+    LedSettings,
     MissingExtraError,
     NaoqiBridgeConfig,
     PerceptionModuleSettings,
     PerceptionSettings,
     RobotSettings,
     SimSettings,
+    StateSettings,
     StreamSettings,
     ViewerSettings,
 )
@@ -50,8 +53,10 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
     )
     # Nor does it make the robot run its perception modules.
     assert not (config.perception.faces.enabled or config.perception.people.enabled)
-    # Nor start basic awareness, which moves the robot.
-    assert not config.awareness.enabled
+    # Nor set any of the robot's state: every field leaves it as found.
+    assert config.state == StateSettings()
+    assert config.state.awareness is None and config.state.awake is None
+    assert config.state.restore_after_behaviors and config.state.restore_at_stop
     # A camera, once enabled, asks for QVGA at 10 fps unless told otherwise.
     assert config.streams.cameras.top == CameraStream(
         enabled=False, resolution="qvga", fps=10
@@ -76,6 +81,9 @@ def test_the_default_config_is_the_offline_fake_with_no_streams():
         StreamSettings,
         PerceptionModuleSettings,
         PerceptionSettings,
+        AbilitySettings,
+        LedSettings,
+        StateSettings,
         SimSettings,
         NaoqiBridgeConfig,
         McpServerSettings,
@@ -103,16 +111,42 @@ def test_a_full_config_loads_every_field():
                 },
             },
             "perception": {"faces": {"enabled": True}, "people": {"enabled": True}},
-            "awareness": {
-                "enabled": True,
-                "engagement_mode": "FullyEngaged",
-                "tracking_mode": "BodyRotation",
+            "state": {
+                "autonomous_life": "solitary",
+                "awake": True,
+                "posture": "Stand",
+                "breathing": {"Body": False, "Arms": True},
+                "awareness": {
+                    "enabled": True,
+                    "engagement_mode": "FullyEngaged",
+                    "tracking_mode": "BodyRotation",
+                },
+                "abilities": {"blinking": True, "background_movement": False},
+                "leds": {"eyes": "blue"},
+                "language": "French",
+                "volume": 60,
+                "restore_after_behaviors": False,
+                "restore_at_stop": False,
             },
         }
     )
-    assert config.awareness == AwarenessSettings(
-        enabled=True, engagement_mode="FullyEngaged", tracking_mode="BodyRotation"
+    assert config.state == StateSettings(
+        autonomous_life="solitary",
+        awake=True,
+        posture="Stand",
+        breathing={"Body": False, "Arms": True},
+        awareness=AwarenessSettings(
+            enabled=True, engagement_mode="FullyEngaged", tracking_mode="BodyRotation"
+        ),
+        abilities=AbilitySettings(blinking=True, background_movement=False),
+        leds=LedSettings(eyes="blue"),
+        language="French",
+        volume=60,
+        restore_after_behaviors=False,
+        restore_at_stop=False,
     )
+    # Breathing's chains keep their order: Body off, then the arms on.
+    assert list(config.state.breathing or {}) == ["Body", "Arms"]
     assert config.perception == PerceptionSettings(
         faces=PerceptionModuleSettings(enabled=True),
         people=PerceptionModuleSettings(enabled=True),
@@ -204,21 +238,58 @@ def test_a_full_config_loads_every_field():
             {"perception": {"faces": {"enabled": "yes"}}},
             "perception.faces.enabled must be a boolean",
         ),
-        (  # awareness is a block of its own, beside perception
+        (  # awareness is in the state block, not beside perception
             {"perception": {"awareness": {"enabled": True}}},
             "unknown key 'perception.awareness'",
         ),
+        (  # nor at the top any more
+            {"awareness": {"enabled": True}},
+            "awareness has moved into the state block: use state.awareness",
+        ),
         (
-            {"awareness": {"engagement_mode": "Engaged"}},
+            {"state": {"awareness": {"engagement_mode": "Engaged"}}},
             (
-                "awareness.engagement_mode must be one of 'Unengaged', "
+                "state.awareness.engagement_mode must be one of 'Unengaged', "
                 "'SemiEngaged', 'FullyEngaged', got 'Engaged'"
             ),
         ),
         (
-            {"awareness": {"enabled": True, "tracking_mode": "Body"}},
-            "awareness.tracking_mode must be one of",
+            {"state": {"awareness": {"enabled": True, "tracking_mode": "Body"}}},
+            "state.awareness.tracking_mode must be one of",
         ),
+        ({"state": {"mood": "happy"}}, "unknown key 'state.mood'"),
+        (
+            {"state": {"autonomous_life": "asleep"}},
+            "state.autonomous_life must be one of 'disabled', 'solitary'",
+        ),
+        ({"state": {"awake": "yes"}}, "state.awake must be a boolean"),
+        (
+            {"state": {"awake": False, "posture": "Stand"}},
+            "state.posture needs the motors on",
+        ),
+        ({"state": {"posture": ""}}, "state.posture must not be empty"),
+        (
+            {"state": {"breathing": {"Torso": True}}},
+            "state.breathing.Torso must be one of 'Body', 'Arms'",
+        ),
+        (
+            {"state": {"breathing": {"Body": 1}}},
+            "state.breathing.Body must be a boolean",
+        ),
+        ({"state": {"breathing": []}}, "state.breathing must be an object"),
+        (
+            {"state": {"abilities": {"dancing": True}}},
+            "unknown key 'state.abilities.dancing'",
+        ),
+        (
+            {"state": {"abilities": {"blinking": "on"}}},
+            "state.abilities.blinking must be a boolean",
+        ),
+        ({"state": {"leds": {"ears": 1.0}}}, "unknown key 'state.leds.ears'"),
+        ({"state": {"leds": {"eyes": 3}}}, "state.leds.eyes must be a string"),
+        ({"state": {"volume": 101}}, "state.volume must be an integer from 0 to 100"),
+        ({"state": {"volume": 50.5}}, "state.volume must be an integer"),
+        ({"state": {"language": ""}}, "state.language must not be empty"),
         ({"streams": []}, "streams must be an object"),
         ([], "config must be an object"),
     ],

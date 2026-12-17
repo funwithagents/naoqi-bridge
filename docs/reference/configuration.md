@@ -1,6 +1,6 @@
 # Configuration reference: `NaoqiBridgeConfig`
 
-Every field of the bridge's config, its default and what it does; then the two server configs that wrap it, and the CLIs. This is the consumer's home for the config; the design and the validation rules are in [specs/config.md](../../specs/config.md). The ready-made files in [examples/configs/](../../examples/configs/) are server configs, one per setup.
+Every field of the bridge's config, its default and what it does; then the two server configs that wrap it, and the CLIs. This is the consumer's home for the config; the design and the validation rules are in [specs/config.md](../../specs/config.md). The ready-made files in [examples/configs/](../../examples/configs/) are bridge configs, one per setup.
 
 `NaoqiBridgeConfig` is one declarative object, built from a dict, a JSON string or a JSON file: `NaoqiBridge.from_dict(...)`, `.from_json(...)` and `.from_json_file(...)` take the same input and build the bridge; `NaoqiBridgeConfig.from_dict(...)` and friends build the config alone. `NaoqiBridge("fake")` is the shorthand for a config with everything at its default. **Every block is optional**: `NaoqiBridgeConfig()` is valid, and is the offline fake with no streams.
 
@@ -21,7 +21,19 @@ Every field of the bridge's config, its default and what it does; then the two s
     "faces": { "enabled": false },
     "people": { "enabled": false }
   },
-  "awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" },
+  "state": {
+    "autonomous_life": null,
+    "awake": null,
+    "posture": null,
+    "breathing": null,
+    "awareness": null,
+    "abilities": { "blinking": null, "background_movement": null, "listening_movement": null, "speaking_movement": null },
+    "leds": { "eyes": null },
+    "language": null,
+    "volume": null,
+    "restore_after_behaviors": true,
+    "restore_at_stop": true
+  },
   "exclusive": {
     "kinds": [],
     "behaviors": []
@@ -74,19 +86,29 @@ Naoqi's perception modules process the camera on the robot only while someone su
 | `faces.enabled` | `false` | Run Naoqi's face detection for `bridge.faces` |
 | `people.enabled` | `false` | Run Naoqi's people perception for `bridge.people` |
 
-The person basic awareness follows (`bridge.awareness`) has no switch: it only listens to awareness's events. Starting awareness itself is the `awareness` block's job, below.
+The person basic awareness follows (`bridge.awareness`) has no switch: it only listens to awareness's events. Starting awareness itself is `state.awareness`'s job, below.
 
-## `awareness`: basic awareness at start
+## `state`: the robot's state
 
-Naoqi's basic awareness turns the robot toward people and other stimuli. The bridge starts it at `start()` only when asked here, or at any time with `start_awareness(...)` ([api.md](api.md#perception)). Awareness the session started is stopped at `stop()`; awareness that was already running when the bridge connected (Autonomous Life, say) is left running.
+The state the robot keeps between verbs: Autonomous Life, the motors, the posture, breathing, basic awareness, the autonomous abilities, the eyes, the language, the volume. Every field is `null` by default, which means "leave it as found": the default config sets nothing on the robot. A field given here is set at `start()`, after the robot is connected and its streams are subscribed ([specs/state.md](../../specs/state.md)).
 
 | Field | Default | What it does |
 |---|---|---|
-| `enabled` | `false` | Start basic awareness at `start()` |
-| `engagement_mode` | `"Unengaged"` | `Unengaged`, `SemiEngaged` or `FullyEngaged`: how long it stays on someone |
-| `tracking_mode` | `"Head"` | `Head`, `BodyRotation`, `WholeBody` or `MoveContextually`: how it follows them |
+| `autonomous_life` | `null` | Autonomous Life's state: `disabled`, `solitary`, `interactive` or `safeguard`. NAOqi wakes the robot for `solitary` and `interactive`, and rests it for `disabled` |
+| `awake` | `null` | `true` turns the motors on (`wake_up`), `false` rests the robot |
+| `posture` | `null` | A posture to go to (`Stand`, `Sit`, …), once the motors are on. With `awake: false` it's a `ConfigError`; with `awake` left out and the motors off, it's skipped. A posture the robot doesn't have (a Pepper's `Sit`) is logged and skipped |
+| `breathing` | `null` | Chains to switches, applied in order: `{"Body": false, "Arms": true}` turns every chain off, then the arms on. Chains: `Body`, `Arms`, `Head`, `LArm`, `RArm`, `Legs` |
+| `awareness` | `null` | Basic awareness: `{"enabled": true, "engagement_mode": "SemiEngaged", "tracking_mode": "Head"}` starts it in those modes, `{"enabled": false}` stops it. Modes as for `start_awareness` ([api.md](api.md#perception)): `Unengaged` (the default), `SemiEngaged`, `FullyEngaged`; `Head` (the default), `BodyRotation`, `WholeBody`, `MoveContextually` |
+| `abilities` | each `null` | `blinking`, `background_movement`, `listening_movement`, `speaking_movement`: `true` or `false`. NAOqi 2.1 has no blinking or speaking ability: those are logged and skipped there |
+| `leds.eyes` | `null` | The eyes' colour, a name `change_eyes_color` takes: `white`, `red`, `green`, `blue`, `yellow`, `magenta`, `cyan` |
+| `language` | `null` | The text-to-speech language, one the robot has installed: `"English"`, `"French"`, … |
+| `volume` | `null` | The output volume, 0 to 100 |
+| `restore_after_behaviors` | `true` | Read the state before the first behavior the bridge starts (`run_behavior`, a catalog verb) and put back what changed once the last one ends, failed or was cancelled. The verb returns once it's done |
+| `restore_at_stop` | `true` | At `stop()`, put back the state found at `start()`: a robot found at rest is rested again, awareness found stopped is stopped |
 
-It moves the robot, so it is a block of its own rather than a `perception` switch. With the motors off it starts all the same and the head doesn't move.
+The fields are set in this order, because some calls change others: `autonomous_life`, `awake`, `posture`, `breathing`, `abilities`, `awareness`, `leds`, `language`, `volume`. Only what differs from the robot's own state is set. A field the robot refuses is logged as a warning and skipped: the session starts anyway.
+
+The eyes can't be read back from NAOqi, so the bridge knows the colour it set last (here or with `change_eyes_color`), and puts back only that.
 
 ## `exclusive`: behaviors that play alone
 

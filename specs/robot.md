@@ -73,6 +73,10 @@ Every method is **blocking** (the bridge calls them via `asyncio.to_thread`) and
 | `subscribe_posture(cb)` / `unsubscribe_posture()` | `ALMemory` subscribers on `PostureChanged` and `PostureFamilyChanged`; `cb(key, value)`, `value` the posture or family name |
 | `set_breathing(chain_name, enabled)` | `ALMotion.setBreathEnabled` |
 | `fade_eyes(color)` | `ALLeds.fadeRGB("FaceLeds", color, 0)` |
+| `read_state() -> StateRead` | The robot's state in one call ([state.md](state.md) "The seam"): `ALAutonomousLife.getState`, `ALMotion.robotIsWakeUp`, the posture and its family, `ALMotion.getBreathEnabled` per leaf, `read_awareness`, the abilities, `ALTextToSpeech.getLanguage`, `ALAudioDevice.getOutputVolume`; a read that fails leaves its field `None` |
+| `set_autonomous_life(state)` | `ALAutonomousLife.setState` |
+| `set_ability(ability, enabled)` | `ALAutonomousLife.setAutonomousAbilityEnabled` when the robot has it (NAOqi 2.5, 2.8), else `ALAutonomousMoves`: `setBackgroundStrategy("backToNeutral"\|"none")`, `setExpressiveListeningEnabled`; `NotSupportedError` for blinking and speaking there |
+| `set_volume(volume)` | `ALAudioDevice.setOutputVolume` |
 | `start_awareness(engagement_mode, tracking_mode)` / `stop_awareness()` | `ALBasicAwareness.setEngagementMode`, `setTrackingMode`, `startAwareness` / `stopAwareness` |
 | `read_awareness() -> AwarenessRead` | `ALBasicAwareness.isAwarenessRunning`, `getEngagementMode`, `getTrackingMode` |
 | `list_packages() -> list[dict]` | `PackageManager.packages2()` (raw Naoqi package dicts) |
@@ -145,6 +149,7 @@ Touch, posture, perception and awareness follow ALMemory keys through `ALMemory.
 
 What the fake does is set by what the tests exercise:
 
+- **The state** ([state.md](state.md)): the fake holds every field `read_state` returns, as the sims answer at boot (Autonomous Life `disabled`, at rest, breathing off on the four leaves, awareness stopped, the abilities off, `English`, volume 50); its setters change them, and `set_autonomous_life` wakes the robot for `solitary` and `interactive` and rests it for `disabled`, as measured. `ABILITIES` (a class attribute, all four) is what it has: a test sets fewer for a NAOqi 2.1, and `set_ability` on another raises `NotSupportedError`. A test changes a field directly, as a behavior would on the robot.
 - **Which robot:** `read_robot()` returns the class attribute `ROBOT`, `NAO_V5` (`Nao`, `5.0.0`, a NAO's eight postures); `PEPPER` (`Juliette`, `1.1.0`, its four) is there for a test to set on the class before the bridge connects, since the bridge reads it at `connect()`. It is a read and isn't recorded. `go_to_posture` answers `False` at once for a posture `ROBOT` doesn't name, as Naoqi does. The fake's joints, camera pose and field of view stay a NAO's whatever `ROBOT` says (open question 2).
 - **Recording:** each Protocol call appends `(method_name, {args})` to `commands`; `connected` mirrors `connect()`/`close()`.
 - **Package list:** `list_packages()` returns a fixed `packages2`-shaped list. The bridge classifies it with the same code it uses for a real robot. It yields 4 dances, 4 apps, 6 arm actions, and reactions for every type of `REACTION_TYPES` (`Happy`, `Proud`, `Laugh`, `Sad`, `HeadTouched`, and one `Stand/Emotions` animation for each other type, tagged as the library tags it), plus a `Sit/` emotion that the classifier must ignore. Every package has an `en_US`/`fr_FR` name and an `en_US` description, and comes in one of two shapes: root packages (one behavior at `path == "."`, which takes the package's name and description, as dances and apps do) and sub-behavior packages (several behaviors at their own paths, as `animations`, `dialog_touch` and `dialog_move_arms` are).

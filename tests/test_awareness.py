@@ -22,6 +22,7 @@ from naoqi_bridge import (
     NotRunningError,
     PerceptionModuleSettings,
     PerceptionSettings,
+    StateSettings,
 )
 from naoqi_bridge.fake_robot import FakeNaoqiRobot, fake_person
 from naoqi_bridge.robot import AwarenessRead
@@ -166,8 +167,12 @@ def awareness_calls(robot: FakeNaoqiRobot) -> list[str]:
 
 def test_the_config_starts_awareness_in_its_modes_and_stop_stops_it():
     config = NaoqiBridgeConfig(
-        awareness=AwarenessSettings(
-            enabled=True, engagement_mode="SemiEngaged", tracking_mode="BodyRotation"
+        state=StateSettings(
+            awareness=AwarenessSettings(
+                enabled=True,
+                engagement_mode="SemiEngaged",
+                tracking_mode="BodyRotation",
+            )
         )
     )
 
@@ -200,8 +205,10 @@ def test_awareness_stopped_in_the_session_is_not_stopped_again():
 
 def test_awareness_running_before_the_session_outlives_it():
     # Started by someone else (Autonomous Life, another client): the session may change
-    # its modes, and leaves it running.
-    config = NaoqiBridgeConfig(awareness=AwarenessSettings(enabled=True))
+    # its modes, and puts them back at stop, leaving it running.
+    config = NaoqiBridgeConfig(
+        state=StateSettings(awareness=AwarenessSettings(enabled=True))
+    )
 
     async def run() -> tuple[AwarenessReport, FakeNaoqiRobot]:
         with pytest.MonkeyPatch.context() as patch:
@@ -220,8 +227,37 @@ def test_awareness_running_before_the_session_outlives_it():
 
     during, robot = asyncio.run(run())
     assert during.running and during.engagement_mode == "FullyEngaged"
-    assert awareness_calls(robot) == ["start_awareness", "start_awareness"]
-    assert robot.awareness.running
+    assert awareness_calls(robot) == [
+        "start_awareness",
+        "start_awareness",
+        "start_awareness",
+    ]
+    assert robot.awareness == AwarenessRead(True, "SemiEngaged", "Head")
+
+
+def test_the_config_stops_awareness_found_running_and_stop_restarts_it():
+    config = NaoqiBridgeConfig(
+        state=StateSettings(awareness=AwarenessSettings(enabled=False))
+    )
+
+    async def run() -> tuple[AwarenessReport, FakeNaoqiRobot]:
+        with pytest.MonkeyPatch.context() as patch:
+            init = FakeNaoqiRobot.__init__
+
+            def running_already(self: FakeNaoqiRobot, *args: Any, **kw: Any) -> None:
+                init(self, *args, **kw)
+                self.awareness = AwarenessRead(True, "SemiEngaged", "Head")
+
+            patch.setattr(FakeNaoqiRobot, "__init__", running_already)
+            async with NaoqiBridge(config) as bridge:
+                during = bridge.awareness.value
+                robot = fake(bridge)
+        return during, robot
+
+    during, robot = asyncio.run(run())
+    assert not during.running
+    assert awareness_calls(robot) == ["stop_awareness", "start_awareness"]
+    assert robot.awareness == AwarenessRead(True, "SemiEngaged", "Head")
 
 
 def test_starting_awareness_on_a_person_engages_them_and_back_to_automatic_restarts():

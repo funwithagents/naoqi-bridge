@@ -7,6 +7,7 @@ code:
   - src/naoqi_bridge/robot.py
   - src/naoqi_bridge/real_robot.py
   - src/naoqi_bridge/fake_robot.py
+  - src/naoqi_bridge/state.py
   - src/naoqi_bridge/naoqi_websocket_server.py
 tests:
   - tests/test_awareness.py
@@ -64,16 +65,16 @@ await bridge.stop_awareness()
   - **Awareness moving on ends it.** Once awareness has followed the person engaged, following someone else (a `HumanTracked` with another id) ends it too, which tells it when people perception is off. A `HumanTracked` before awareness first followed them is a leftover of the earlier choice and keeps it; losing everyone (`HumanLost`, `-1`) keeps it too, as awareness may find them again.
   - Otherwise it stays until the next `start_awareness` or `stop_awareness`. On a Nao this matters: a person moving in front of the robot is lost and comes back under a new id within seconds (measured: engaged as 151, gone 3 s later, back as 166, which `FullyEngaged` awareness then followed).
 - **Running and the modes are read, not followed.** NAOqi signals no change of them, so the bridge reads them (`isAwarenessRunning`, `getEngagementMode`, `getTrackingMode`) at `start()` and after each of its verbs. A change made outside the bridge (Autonomous Life, another client) shows at the bridge's next read.
-- **The report is always on in a session, with no switch**, like posture: listening to two events and three reads cost the robot nothing. Awareness itself runs only when asked: by `start_awareness`, or at `start()` by the `awareness` block ("Config: the `awareness` block" below).
-- **A session's awareness ends with it.** When awareness was not running and this session started it (with `start_awareness` or the `awareness` block), `stop()` stops it, so the head doesn't go on following people after the bridge is gone. Awareness that was running before the session (Autonomous Life, another client) is left running, in whatever modes the session left it; `stop_awareness` during the session hands that back to nobody, so `stop()` doesn't stop it again.
+- **The report is always on in a session, with no switch**, like posture: listening to two events and three reads cost the robot nothing. Awareness itself runs only when asked: by `start_awareness`, or at `start()` by the config's `state.awareness` ("Config: `state.awareness`" below).
+- **A session puts awareness back as it found it.** With `state.restore_at_stop` (on by default), `stop()` puts awareness back as `start()` found it, with the rest of the robot's state ([state.md](state.md) "Restoring at `stop()`"): awareness the session started is stopped, so the head doesn't go on following people after the bridge is gone; awareness that was running before the session (Autonomous Life, another client) runs on, in the modes it had. A behavior the bridge ran that stopped or changed awareness has it put back once it ends ([state.md](state.md) "Restoring after behaviors").
 - **Published on a change** of any field but `ts`.
 
 - They are instant verbs ([bridge.md](bridge.md) "Cancellation"): mode switches, no motors check. On a stopped bridge they raise `NotRunningError`.
 
-### Config: the `awareness` block
+### Config: `state.awareness`
 
 ```json
-"awareness": { "enabled": false, "engagement_mode": "Unengaged", "tracking_mode": "Head" }
+"state": { "awareness": { "enabled": true, "engagement_mode": "SemiEngaged", "tracking_mode": "Head" } }
 ```
 
 ```python
@@ -84,16 +85,16 @@ class AwarenessSettings(JsonConfig):
     tracking_mode: TrackingMode = "Head"
 ```
 
-- **`enabled`** starts basic awareness at `start()` in the two modes, as `start_awareness(engagement_mode=…, tracking_mode=…)` would; the modes apply only then. Off by default: awareness moves the robot, which the default config never does.
-- **A block of its own, beside `perception`**, not inside it: `perception`'s switches make the robot sense, awareness makes it act (the head, and with `BodyRotation`, `WholeBody` or `MoveContextually`, the body); and NAOqi's awareness subscribes to people perception itself, whatever `perception.people` says.
+- **A field of the robot's state** ([state.md](state.md) "The `state` block"), `null` by default: awareness left as found. **`enabled: true`** starts it at `start()` in the two modes, as `start_awareness(engagement_mode=…, tracking_mode=…)` would; **`enabled: false`** stops it. Awareness moves the robot, which the default config never does.
+- **Not under `perception`**: `perception`'s switches make the robot sense, awareness makes it act (the head, and with `BodyRotation`, `WholeBody` or `MoveContextually`, the body); and NAOqi's awareness subscribes to people perception itself, whatever `perception.people` says. The top-level `awareness` block of 1.0 is refused, naming `state.awareness`.
 - An unknown mode is a `ConfigError` naming the key and the known modes. With the motors off, awareness starts all the same and the head does not move (no motors check, as for the verb).
 
 ### Lifecycle
 
-- **`start()`**, after the posture, before perception's modules: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture) and reads its state; after perception's modules, starts awareness when the `awareness` block enables it (a failure is logged and leaves awareness as it was). On a robot without `ALBasicAwareness` (`awareness` missing from `bridge.capabilities`, [bridge.md](bridge.md) "Capabilities"), `connect()` warns, `start()` neither follows nor starts it, and `start_awareness` raises `NotSupportedError`.
-- **`stop()`**, before perception: stops awareness when this session started it ("A session's awareness ends with it"); after perception's modules, unsubscribes its events; `bridge.awareness` publishes its inactive value.
+- **`start()`**, after the posture, before perception's modules: subscribes awareness's two events (a failure is logged and leaves `bridge.awareness` inactive, as for posture) and reads its state; after perception's modules, the state step starts or stops awareness when `state.awareness` says ([state.md](state.md) "At `start()`"; a failure is logged and leaves awareness as it was). On a robot without `ALBasicAwareness` (`awareness` missing from `bridge.capabilities`, [bridge.md](bridge.md) "Capabilities"), `connect()` warns, `start()` neither follows nor sets it, and `start_awareness` raises `NotSupportedError`.
+- **`stop()`**, before perception: puts awareness back as `start()` found it, with the rest of the state ("A session puts awareness back as it found it"); after perception's modules, unsubscribes its events; `bridge.awareness` publishes its inactive value.
 - **The observable belongs to the bridge** and outlives its sessions, as `bridge.posture` does. NAOqi's callbacks arrive on NAOqi's threads and are marshalled onto the loop.
-- **The code** is `awareness.py`'s `Awareness`, which owns the observable and awareness's NAOqi callbacks; `perception.py`'s `Perception` tells it who left (`people_left`), so the person engaged leaving ends the engagement; the verbs, and whether the session started awareness, are on `NaoqiBridge`, under one lock.
+- **The code** is `awareness.py`'s `Awareness`, which owns the observable and awareness's NAOqi callbacks; `perception.py`'s `Perception` tells it who left (`people_left`), so the person engaged leaving ends the engagement; the verbs are on `NaoqiBridge`, under one lock; setting and putting back awareness with the rest of the state is `state.py`'s.
 
 ### The seam ([robot.md](robot.md))
 
@@ -126,7 +127,7 @@ class NaoqiRobot(Protocol):
 - the followed person from `HumanTracked`, `None` on `-1` and `HumanLost`, `None` when the bridge stops awareness; NAOqi's state read at `start()`; inactive outside a session;
 - `start_awareness` reporting it running in its modes, and changing them in place; with `person_id`, the person engaged and followed, and back to automatic restarting awareness; NAOqi answering `False` recorded as a request all the same, `HumanTracked` confirming it; a person `bridge.people` does not hold, and an unknown mode, refused before anything reaches the robot;
 - the engagement ending with the person leaving, and with awareness moving on to someone else (an earlier choice's event not ending it), not with the people switch turning off;
-- the `awareness` block parsed, off by default, an unknown mode refused, not accepted under `perception`; the block starting awareness in its modes; `stop()` stopping awareness the session started (by the block or the verb), not twice after `stop_awareness`, and leaving awareness that ran before the session;
+- `state.awareness` parsed, `null` by default, an unknown mode refused, not accepted under `perception` nor at the top; starting awareness in its modes, or stopping it; `stop()` stopping awareness the session started (by the config or the verb), not twice after `stop_awareness`, and putting back awareness that ran before the session in its modes;
 - the real robot: the three calls and the reads on the stub.
 
 **Live tier:** `tests-e2e/test_live_perception.py`, gated on `face_props` and `room_to_move` ([testing_support.md](testing_support.md)): with awareness started, a face prop in front of the robot becomes the person `bridge.awareness` follows, chosen by awareness itself; with two faces, one to each side, awareness first follows one of its choosing, then the other once `start_awareness(engagement_mode="FullyEngaged", person_id=…)` asks for them. `tests-e2e/test_live_verbs.py` starts awareness in `SemiEngaged` / `Head` and stops it, and checks `running` and the modes as NAOqi answers them.
@@ -135,7 +136,7 @@ class NaoqiRobot(Protocol):
 
 - **[perception.md](perception.md):** the people awareness follows (`Person.person_id`), the population whose departures end an engagement; NAOqi's awareness subscribes to people perception itself.
 - **[bridge.md](bridge.md):** `bridge.awareness`, the verbs, their place in `start()` / `stop()`.
-- **[config.md](config.md):** the `awareness` block.
+- **[config.md](config.md), [state.md](state.md):** `state.awareness`, and awareness put back after behaviors and at `stop()`.
 - **[naoqi-websocket-server.md](naoqi-websocket-server.md):** the `StartAwareness` and `StopAwareness` commands.
 - **[robot.md](robot.md):** the seam's awareness calls; the fake's controls.
 - **[observable.md](observable.md):** the report keeps `CHANGE_HISTORY`.

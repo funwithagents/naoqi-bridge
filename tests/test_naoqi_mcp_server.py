@@ -288,9 +288,11 @@ def test_leaving_serve_cancels_the_behaviors_still_running():
     assert elapsed < 1.0  # the app's 5 s didn't hold the shutdown
     assert not still_serving
     assert still_running == []
-    # the cancel stopped the app itself, before the bridge closed the robot
-    assert commands[-5:] == [
+    # the cancel stopped the app itself, then the bridge put back the state found at
+    # start (the robot at rest) and closed the robot
+    assert commands[-6:] == [
         "stop_behavior",
+        "rest",
         "unsubscribe_awareness",
         "unsubscribe_touch",
         "unsubscribe_posture",

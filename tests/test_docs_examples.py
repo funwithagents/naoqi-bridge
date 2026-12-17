@@ -155,7 +155,7 @@ def test_the_configuration_reference_shows_every_block_of_the_config() -> None:
         "robot",
         "streams",
         "perception",
-        "awareness",
+        "state",
         "exclusive",
         "sim",
         "viewer",

@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from qi_stub import StubSession
 
+from naoqi_bridge.errors import NotSupportedError
 from naoqi_bridge.real_robot import RealNaoqiRobot, yuv422_to_bgr
 from naoqi_bridge.robot import POSTURE_KEYS, TOUCH_KEYS, RobotConnectionError
 
@@ -812,3 +813,103 @@ def test_awareness_starts_in_its_modes_stops_and_is_read_back(
         "SemiEngaged",
         "WholeBody",
     )
+
+
+# --- The state (specs/state.md "The seam") ---------------------------------------
+
+
+def test_real_backend_reads_the_state_with_abilities_on_autonomous_life(
+    stub_qi: type[StubSession],
+):
+    stub_qi.returns = {
+        ("ALAutonomousLife", "getState"): "solitary",
+        ("ALMotion", "robotIsWakeUp"): True,
+        ("ALRobotPosture", "getPosture"): "Stand",
+        ("ALRobotPosture", "getPostureFamily"): "Standing",
+        ("ALMotion", "getBreathEnabled"): lambda chain: chain == "Head",
+        ("ALBasicAwareness", "isAwarenessRunning"): False,
+        ("ALBasicAwareness", "getEngagementMode"): "Unengaged",
+        ("ALBasicAwareness", "getTrackingMode"): "Head",
+        ("ALAutonomousLife", "getAutonomousAbilityEnabled"): (
+            lambda name: name == "AutonomousBlinking"
+        ),
+        ("ALTextToSpeech", "getLanguage"): "French",
+        ("ALAudioDevice", "getOutputVolume"): 60,
+    }
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    read = robot.read_state()
+    assert (read.autonomous_life, read.awake) == ("solitary", True)
+    assert (read.posture, read.posture_family) == ("Stand", "Standing")
+    assert read.breathing == {"Head": True, "LArm": False, "RArm": False, "Legs": False}
+    assert read.awareness is not None and not read.awareness.running
+    assert read.abilities == {
+        "blinking": True,
+        "background_movement": False,
+        "listening_movement": False,
+        "speaking_movement": False,
+    }
+    assert (read.language, read.volume) == ("French", 60)
+    assert not any(service == "ALAutonomousMoves" for service, _, _ in stub_qi.calls)
+
+
+def test_real_backend_falls_back_on_autonomous_moves_without_abilities(
+    stub_qi: type[StubSession],
+):
+    # NAOqi 2.1: no abilities on ALAutonomousLife, two switches on ALAutonomousMoves.
+    stub_qi.missing = {("ALAutonomousLife", "getAutonomousAbilityEnabled")}
+    stub_qi.returns = {
+        ("ALAutonomousMoves", "getBackgroundStrategy"): "none",
+        ("ALAutonomousMoves", "getExpressiveListeningEnabled"): True,
+    }
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    assert robot.read_state().abilities == {
+        "blinking": None,
+        "background_movement": False,
+        "listening_movement": True,
+        "speaking_movement": None,
+    }
+    stub_qi.calls.clear()
+    robot.set_ability("background_movement", True)
+    robot.set_ability("listening_movement", False)
+    assert stub_qi.calls == [
+        ("ALAutonomousMoves", "setBackgroundStrategy", ("backToNeutral",)),
+        ("ALAutonomousMoves", "setExpressiveListeningEnabled", (False,)),
+    ]
+    with pytest.raises(NotSupportedError, match="no blinking ability"):
+        robot.set_ability("blinking", True)
+
+
+def test_real_backend_sets_abilities_life_and_volume(stub_qi: type[StubSession]):
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    robot.set_ability("speaking_movement", False)
+    robot.set_autonomous_life("disabled")
+    robot.set_volume(40)
+    assert stub_qi.calls == [
+        (
+            "ALAutonomousLife",
+            "setAutonomousAbilityEnabled",
+            ("SpeakingMovement", False),
+        ),
+        ("ALAutonomousLife", "setState", ("disabled",)),
+        ("ALAudioDevice", "setOutputVolume", (40,)),
+    ]
+
+
+def test_real_backend_leaves_a_field_it_cannot_read_unknown(
+    stub_qi: type[StubSession],
+):
+    def refused(*_: Any) -> Any:
+        raise RuntimeError("ALAudioDevice is not ready")
+
+    stub_qi.returns = {
+        ("ALAudioDevice", "getOutputVolume"): refused,
+        ("ALTextToSpeech", "getLanguage"): "English",
+    }
+    robot = RealNaoqiRobot("10.0.0.5")
+    robot.connect()
+    read = robot.read_state()
+    assert read.volume is None
+    assert read.language == "English"

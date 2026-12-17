@@ -1,20 +1,25 @@
 ---
 code:
+  - src/naoqi_bridge/state.py
   - src/naoqi_bridge/config.py
   - src/naoqi_bridge/bridge.py
   - src/naoqi_bridge/robot.py
   - src/naoqi_bridge/real_robot.py
   - src/naoqi_bridge/fake_robot.py
-  - src/naoqi_bridge/awareness.py
+  - src/naoqi_bridge/setup.py
+  - examples/configs/full.json
 tests:
+  - tests/test_state.py
   - tests/test_config.py
-  - tests/test_bridge.py
   - tests/test_awareness.py
+  - tests/test_real_robot.py
+  - tests/test_control_panel.py
+  - tests-e2e/test_live_state.py
 ---
 
 # The robot's state (`state` block, `bridge.read_state()`)
 
-**Status:** Draft
+**Status:** Implemented
 
 ## Purpose
 
@@ -46,7 +51,7 @@ This spec gives the state one home:
 Measured on naoqi-sim's 2.1 (a Nao), 2.5 (a Pepper) and 2.8 (a Nao), Dec 17, 2026: every call above exists on all three, apart from the abilities on 2.1.
 
 - **Breathing is kept per leaf chain.** NAOqi accepts `Body`, `Arms`, `Head`, `LArm`, `RArm` and `Legs` (and `Leg` on a Pepper), and the groups are views over the leaves: `Body` on turns all four on, `Arms` on turns `LArm` and `RArm` on, and `getBreathEnabled("Body")` answers `True` only when all of them are on. The state holds the four leaves, so a restore is exact whatever group a behavior used. A Pepper's `Legs` answers like the others.
-- **The posture is compared by family**, as NAOqi names it (`Standing`, `Sitting`, `Crouching`…), not by name, which flickers between neighbours (`Sit` and `SitRelax`) and differs between a Pepper's `Stand` and `StandInit` ([bridge.md](bridge.md) "Posture").
+- **The posture is compared by family**, as NAOqi names it (`Standing`, `Sitting`, `Crouching`…), not by name, which flickers between neighbours (`Sit` and `SitRelax`) and differs between a Pepper's `Stand` and `StandInit` ([bridge.md](bridge.md) "Posture"). **Except Crouch**, compared by name: NAOqi 2.1 calls its family `Standing`, so a robot left crouched would otherwise pass for standing. The posture set is the name read (or the config's), and a name the robot doesn't list (a posture read mid-move) is skipped.
 
 ### The LEDs
 
@@ -132,7 +137,7 @@ Applying the config, restoring after behaviors and restoring at stop all set fie
 
 - **The behaviors that count:** those the bridge starts, with `run_behavior` or a catalog verb (`dance`, `expressive_reaction`, `body_action`, `run_app`). Not `say` or the posture verbs: their effects are what the caller asked for.
 - **Read when the first starts.** When a behavior is about to start and none is in flight, the bridge reads the state before handing the behavior to NAOqi: the state to restore. Behaviors started while others play don't read it again, so with overlapping behaviors the state is the one from before the first.
-- **The bridge's own verbs update it.** A verb that sets a field while behaviors play (`stop_awareness`, `set_breathing_enabled`, `change_eyes_color`, `set_tts_language`, `set_volume`, `set_autonomous_ability`, `set_autonomous_life`, `wake_up` / `rest`, `stand_up` / `sit_down`) writes its value into the state to restore. So a caller who stops awareness during a dance finds it stopped after the dance, not restarted.
+- **The bridge's own verbs update it.** A verb that sets a field while behaviors play (`start_awareness` / `stop_awareness`, `set_breathing_enabled`, `change_eyes_color`, `set_tts_language`, `set_volume`, `set_autonomous_ability`, `set_autonomous_life`, `wake_up` / `rest`, `stand_up` / `sit_down`) writes its value into the state to restore; `set_autonomous_life` also writes the motors, the posture and awareness it left, since NAOqi's `setState` changes them. So a caller who stops awareness during a dance finds it stopped after the dance, not restarted.
 - **Restored when the last ends**, whether it ended on its own, failed or was cancelled: the bridge reads the state again and sets back only the fields that differ, in "The order of a change". A behavior that changed nothing costs one read and moves nothing.
 - **The verb waits for the restore.** The verb whose behavior was the last returns (or raises, or re-raises the `CancelledError`) once the restore is done, so a caller who awaits a dance and then sends the next verb finds the robot settled. A cancel arriving during the restore doesn't interrupt it: like `rest`, a half-applied restore would leave the state unknown.
 - **Verbs during a restore wait for it.** A verb that speaks or moves, sent by another caller while a restore runs, waits for it to end, then runs. A restore is bounded: each field's call is one NAOqi call, and the slowest, waking a Pepper, takes under 20 s.
@@ -159,19 +164,19 @@ await bridge.set_autonomous_ability(ability: Ability, enabled: bool)
 ```python
 @dataclass(frozen=True)
 class RobotState:
-    autonomous_life: str
-    awake: bool
+    autonomous_life: str | None
+    awake: bool | None
     posture: str | None
     posture_family: str | None
-    breathing: Mapping[str, bool]          # Head, LArm, RArm, Legs
-    awareness: AwarenessRead               # running, engagement_mode, tracking_mode
+    breathing: Mapping[str, bool | None]   # Head, LArm, RArm, Legs
+    awareness: AwarenessRead | None        # running, engagement_mode, tracking_mode
     abilities: Mapping[str, bool | None]   # None: the robot lacks it
-    leds: Mapping[str, str | None]        # eyes: the last colour the bridge set
-    language: str
-    volume: int
+    leds: Mapping[str, str | None]         # eyes: the last colour the bridge set
+    language: str | None
+    volume: int | None
 ```
 
-- **`read_state()`** is a read: no motors needed, never `BusyError`. About ten NAOqi calls, made in one thread.
+- **`read_state()`** is a read: no motors needed, never `BusyError`. About fifteen NAOqi calls, made in one thread. A field NAOqi couldn't read is `None` (the seam's rule below), so is an ability the robot lacks.
 - **`set_volume`** and **`set_autonomous_ability(…, False)`** change nothing on the body: allowed while an exclusive item plays. `change_eyes_color` stays refused while one plays. **`set_autonomous_ability(…, True)`** and **`set_autonomous_life`** can move the robot: refused with `BusyError` while one plays, as `start_awareness` is. `set_autonomous_life` needs no motors check: it wakes or rests the robot itself.
 - They are instant verbs ([bridge.md](bridge.md) "Cancellation"). A value outside its range, an unknown ability or state is a `ValueError` before anything reaches the robot; an ability the robot lacks is `NotSupportedError`.
 - The existing verbs keep their contracts; those listed under "The bridge's own verbs update it" also update the state to restore.

@@ -17,11 +17,13 @@ The names are Naoqi's. A face is in the image; a person is someone Naoqi tracks,
   "backend": "real",
   "robot": { "ip": "192.168.1.42" },
   "perception": { "faces": { "enabled": true }, "people": { "enabled": true } },
-  "awareness": { "enabled": true, "engagement_mode": "FullyEngaged", "tracking_mode": "Head" }
+  "state": {
+    "awareness": { "enabled": true, "engagement_mode": "FullyEngaged", "tracking_mode": "Head" }
+  }
 }
 ```
 
-Faces and people are off by default because they cost the robot: Naoqi processes the camera only while someone subscribes. Every field is in [../reference/configuration.md](../reference/configuration.md#perception-the-robots-own-perception).
+Faces and people are off by default because they cost the robot: Naoqi processes the camera only while someone subscribes. Basic awareness, which moves the robot, is part of the robot's state: `state.awareness` starts it at `start()`, and the bridge puts it back as it found it at `stop()`. Every field is in [../reference/configuration.md](../reference/configuration.md#perception-the-robots-own-perception).
 
 ## Greet whoever arrives
 
@@ -94,7 +96,7 @@ await bridge.start_awareness(engagement_mode="FullyEngaged", person_id=person.pe
 await bridge.awareness.wait_for(lambda a: a.tracked_person_id == person.person_id)
 ```
 
-`tracked_person_id` turning to the person is the confirmation: Naoqi's own answer to the request is unreliable. `engagement_mode` says how long it stays on someone (`Unengaged`: any stimulus takes it away; `SemiEngaged`: it glances and comes back; `FullyEngaged`), `tracking_mode` how it follows them (`Head`, `BodyRotation`, `WholeBody`, `MoveContextually`). `stop_awareness()` stops it, and so does the end of the session when the session started it.
+`tracked_person_id` turning to the person is the confirmation: Naoqi's own answer to the request is unreliable. `engagement_mode` says how long it stays on someone (`Unengaged`: any stimulus takes it away; `SemiEngaged`: it glances and comes back; `FullyEngaged`), `tracking_mode` how it follows them (`Head`, `BodyRotation`, `WholeBody`, `MoveContextually`). `stop_awareness()` stops it, and the end of the session puts it back as the session found it ([The robot's state](../reference/api.md#the-robots-state)).
 
 ## What the values promise, and what they don't
 

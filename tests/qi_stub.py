@@ -37,6 +37,8 @@ class _StubService:
         self._name = name
 
     def __getattr__(self, method: str) -> Any:
+        if (self._name, method) in StubSession.missing:  # as an older NAOqi lacks it
+            raise AttributeError(method)
         if method == "subscriber":
 
             def subscriber(key: str) -> _StubSubscriber:
@@ -98,6 +100,8 @@ class StubSession:
     registered: ClassVar[dict[str, Any]] = {}
     # What services() lists, as qi answers it: one dict per service.
     service_names: ClassVar[list[str]] = []
+    # The (service, method) pairs the robot doesn't have.
+    missing: ClassVar[set[tuple[str, str]]] = set()
 
     def connect(self, url: str, _async: bool = False) -> _StubFuture:
         assert _async, "connect must be asynchronous so a silent host can time out"

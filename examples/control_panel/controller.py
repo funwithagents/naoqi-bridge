@@ -36,9 +36,17 @@ from naoqi_bridge import (
     PeopleReport,
     Person,
     PostureState,
+    RobotState,
     TouchEvent,
 )
-from naoqi_bridge.config import Backend, EngagementMode, ExclusiveKind, TrackingMode
+from naoqi_bridge.config import (
+    Ability,
+    AutonomousLifeState,
+    Backend,
+    EngagementMode,
+    ExclusiveKind,
+    TrackingMode,
+)
 from naoqi_bridge.robot import CAMERAS, Camera
 
 _logger = logging.getLogger(__name__)
@@ -655,6 +663,18 @@ class ControlPanelController:
     def set_face_detection(self, enabled: bool) -> None:
         self._call(self._bridge.set_face_detection(enabled))
 
+    def read_state(self) -> RobotState:
+        return self._call(self._bridge.read_state())
+
+    def set_volume(self, volume: int) -> None:
+        self._call(self._bridge.set_volume(volume))
+
+    def set_autonomous_life(self, state: str) -> None:
+        self._call(self._bridge.set_autonomous_life(cast(AutonomousLifeState, state)))
+
+    def set_autonomous_ability(self, ability: str, enabled: bool) -> None:
+        self._call(self._bridge.set_autonomous_ability(cast(Ability, ability), enabled))
+
     def set_people_perception(self, enabled: bool) -> None:
         self._call(self._bridge.set_people_perception(enabled))
 
@@ -734,6 +754,48 @@ def awareness_text(report: AwarenessReport) -> str:
         else "following nobody"
     )
     return f"{following} ({report.engagement_mode}, {report.tracking_mode})"
+
+
+def _switch(value: bool | None) -> str:
+    return "—" if value is None else ("on" if value else "off")
+
+
+def state_markdown(state: RobotState) -> str:
+    """``read_state()`` as a two-column Markdown table: a field NAOqi couldn't read, or
+    an ability the robot lacks, shows as '—'."""
+    awareness = state.awareness
+    rows = [
+        ("Autonomous Life", state.autonomous_life or "—"),
+        ("motors", _switch(state.awake)),
+        (
+            "posture",
+            f"{state.posture} ({state.posture_family})" if state.posture else "—",
+        ),
+        (
+            "breathing",
+            ", ".join(f"{k} {_switch(v)}" for k, v in state.breathing.items()) or "—",
+        ),
+        (
+            "awareness",
+            "—"
+            if awareness is None
+            else (
+                f"on ({awareness.engagement_mode}, {awareness.tracking_mode})"
+                if awareness.running
+                else "off"
+            ),
+        ),
+        (
+            "abilities",
+            ", ".join(f"{k} {_switch(v)}" for k, v in state.abilities.items()) or "—",
+        ),
+        ("eyes", state.leds.get("eyes") or "— (not set by the bridge)"),
+        ("language", state.language or "—"),
+        ("volume", "—" if state.volume is None else str(state.volume)),
+    ]
+    return "\n".join(
+        ["| | |", "|---|---|", *(f"| **{name}** | {value} |" for name, value in rows)]
+    )
 
 
 def describe_touch(event: TouchEvent) -> str:
