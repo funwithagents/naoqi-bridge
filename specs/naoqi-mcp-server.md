@@ -8,7 +8,7 @@ tests:
 
 # Naoqi MCP server
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # The `apply_state` verb, and the state on the servers
 
-**Status:** In progress
+**Status:** Done
 
 Implements the settled behavior in `specs/state.md` ("`apply_state`", "Verbs"), `specs/naoqi-websocket-server.md` (`ReadState`, `ApplyState`) and `specs/naoqi-mcp-server.md` (`read_state`, `apply_state`): a public verb applying a `state` block's fields at any moment of a session, and the two servers reading and changing the robot's state through it. It leaves out the control panel, which keeps its single-field controls.
 

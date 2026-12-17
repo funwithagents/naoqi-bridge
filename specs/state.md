@@ -19,7 +19,7 @@ tests:
 
 # The robot's state (`state` block, `bridge.read_state()`)
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

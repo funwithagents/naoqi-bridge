@@ -73,6 +73,8 @@ def test_tools_are_described_by_their_docstrings():
         "run_app",
         "stop_app",
         "get_running",
+        "read_state",
+        "apply_state",
     }
     assert tools["dance"].description.startswith("Make Nao start a dance.")
     assert "get_dance_list" in tools["dance"].description
@@ -138,6 +140,58 @@ def test_list_tools_return_json_the_model_can_feed_back():
     assert set(dances[0]["localized_name"]) == {"en_US", "fr_FR"}
     assert reactions == list(REACTION_TYPES)
     assert len(actions) == 6
+
+
+def test_apply_state_sets_what_it_names_and_read_state_reads_it_back():
+    async def run() -> tuple[str, str, str, dict[str, Any]]:
+        server = NaoqiMcpServer()
+        async with server.naoqi_bridge:
+            asleep = await call(server, "apply_state", state={"posture": "Stand"})
+            typo = await call(server, "apply_state", state={"volum": 30})
+            done = await call(
+                server,
+                "apply_state",
+                state={
+                    "awake": True,
+                    "breathing": {"Body": True},
+                    "awareness": {"enabled": True, "engagement_mode": "SemiEngaged"},
+                    "volume": 30,
+                },
+            )
+            return asleep, typo, done, json.loads(await call(server, "read_state"))
+
+    asleep, typo, done, state = asyncio.run(run())
+    assert asleep == (
+        "Nao failed to apply the state: "
+        "apply_state: the motors are off; call wake_up() first"
+    )
+    assert typo.startswith("Nao failed to apply the state: unknown key 'volum'")
+    assert done == "Nao's state is set"
+    assert state["awake"] is True
+    assert state["breathing"] == {
+        "Head": True,
+        "LArm": True,
+        "RArm": True,
+        "Legs": True,
+    }
+    assert state["awareness"] == {
+        "running": True,
+        "engagement_mode": "SemiEngaged",
+        "tracking_mode": "Head",
+    }
+    assert (state["volume"], state["language"]) == (30, "English")
+    assert set(state) == {
+        "autonomous_life",
+        "awake",
+        "posture",
+        "posture_family",
+        "breathing",
+        "awareness",
+        "abilities",
+        "leds",
+        "language",
+        "volume",
+    }
 
 
 # --- Behaviors return once started --------------------------------------------

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .config import BREATH_LEAVES, StateSettings
+from .config import BREATH_LEAVES, StateChange
 from .robot import AwarenessRead, NaoqiRobot, StateRead
 
 if TYPE_CHECKING:
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 __all__ = [
     "POSTURE_MAX_TRIES",
     "POSTURE_SPEED",
+    "Applied",
     "RobotState",
     "StateTarget",
     "apply_state",
@@ -86,7 +87,7 @@ class StateTarget:
     """A state to reach; ``None`` (or a key left out) leaves a field as found."""
 
     # Set by the bridge alone: disabled at start, put back at stop (specs/state.md
-    # "Autonomous Life"); never by the config's ``state`` block.
+    # "Autonomous Life"); never by a ``StateChange``.
     autonomous_life: str | None = None
     awake: bool | None = None
     posture: str | None = None
@@ -101,9 +102,9 @@ class StateTarget:
     volume: int | None = None
 
     @classmethod
-    def from_settings(cls, settings: StateSettings) -> StateTarget:
-        """The config's ``state`` block: breathing's chains turned into leaves, in the
-        order given."""
+    def from_settings(cls, settings: StateChange) -> StateTarget:
+        """The config's ``state`` block, or a change ``apply_state`` takes: breathing's
+        chains turned into leaves, in the order given."""
         breathing: dict[str, bool] = {}
         for chain, on in (settings.breathing or {}).items():
             for leaf in breath_leaves(chain):
@@ -156,6 +157,15 @@ class StateTarget:
             self.breathing[leaf] = on
 
 
+@dataclass
+class Applied:
+    """What ``apply_state`` did: the fields set, and each field it couldn't set (a
+    call that failed, a posture skipped) with why."""
+
+    changed: set[str] = field(default_factory=set)
+    failed: dict[str, Exception] = field(default_factory=dict)
+
+
 def _posture_differs(current: StateRead, target: StateTarget) -> bool:
     """By family, which names flicker within (Sit and SitRelax, a Pepper's Stand and
     StandInit); by name when either is Crouch, whose family NAOqi 2.1 calls Standing."""
@@ -177,18 +187,20 @@ def apply_state(
     postures: tuple[str, ...],
     *,
     what: str,
-) -> set[str]:
+) -> Applied:
     """Reach ``target`` in "The order of a change", setting only the fields that differ
     from the robot's (the eyes, which can't be read, whenever known). ``postures`` are
     the ones the robot names (empty: unknown). A field that fails is logged and skipped.
-    Blocking; returns the fields set."""
-    changed: set[str] = set()
+    Blocking; returns the fields set and those that failed."""
+    applied = Applied()
+    changed = applied.changed
 
     def step(name: str, call: Callable[[], object]) -> None:
         try:
             call()
-        except Exception:
+        except Exception as e:
             logger.warning("%s: setting %s failed", what, name, exc_info=True)
+            applied.failed.setdefault(name, e)
             return
         changed.add(name)
 
@@ -207,12 +219,16 @@ def apply_state(
         if not current.awake:
             if awake is not False:
                 logger.info("%s: posture %s skipped: the motors are off", what, posture)
+                applied.failed["posture"] = RuntimeError("the motors are off")
         elif postures and posture not in postures:
             logger.warning(
                 "%s: posture %s skipped: this robot has %s",
                 what,
                 posture,
                 ", ".join(postures),
+            )
+            applied.failed["posture"] = RuntimeError(
+                f"this robot has no {posture} posture"
             )
         else:
 
@@ -260,4 +276,4 @@ def apply_state(
     volume = target.volume
     if volume is not None and current.volume != volume:
         step("volume", lambda: robot.set_volume(volume))
-    return changed
+    return applied

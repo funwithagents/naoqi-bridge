@@ -67,6 +67,7 @@ __all__ = [
     "RobotSettings",
     "SimSettings",
     "SimSpawn",
+    "StateChange",
     "StateSettings",
     "StreamSettings",
     "TrackingMode",
@@ -549,11 +550,11 @@ class LedSettings(JsonConfig):
 
 
 @dataclass(frozen=True)
-class StateSettings(JsonConfig):
-    """The robot's state (specs/state.md "The `state` block"): what ``start()`` sets,
-    each field ``None`` to leave it as found, and whether the bridge restores the state
-    after its behaviors and at ``stop()``. No Autonomous Life: the bridge disables it
-    for the session (specs/state.md "Autonomous Life")."""
+class StateChange(JsonConfig):
+    """The robot's state to set (specs/state.md "The `state` block"), each field
+    ``None`` to leave it as found: the ``state`` block's fields, and what
+    ``bridge.apply_state()`` takes. No Autonomous Life: the bridge disables it for
+    the session (specs/state.md "Autonomous Life")."""
 
     awake: bool | None = None
     posture: str | None = None
@@ -564,8 +565,6 @@ class StateSettings(JsonConfig):
     leds: LedSettings = field(default_factory=LedSettings)
     language: str | None = None
     volume: int | None = None
-    restore_after_behaviors: bool = True
-    restore_at_stop: bool = True
 
     def __post_init__(self) -> None:
         _require(
@@ -600,20 +599,45 @@ class StateSettings(JsonConfig):
             "must not be empty",
         )
 
+    def is_empty(self) -> bool:
+        """Whether the change sets no field."""
+        blank = StateChange()
+        return all(
+            getattr(self, name) == getattr(blank, name) for name in _STATE_READERS
+        )
+
+    @classmethod
+    def parse(cls, data: Any, path: str) -> Self:
+        return parse_block(cls, data, path, **_STATE_READERS)
+
+
+_STATE_READERS: dict[str, Reader[Any]] = {
+    "awake": _optional(as_bool),
+    "posture": _optional(as_str),
+    "breathing": _optional(_as_breathing),
+    "awareness": _optional(AwarenessSettings.parse),
+    "abilities": AbilitySettings.parse,
+    "leds": LedSettings.parse,
+    "language": _optional(as_str),
+    "volume": _optional(as_int),
+}
+
+
+@dataclass(frozen=True)
+class StateSettings(StateChange):
+    """The ``state`` block (specs/state.md): the fields ``start()`` sets, and whether
+    the bridge restores the state after its behaviors and at ``stop()``."""
+
+    restore_after_behaviors: bool = True
+    restore_at_stop: bool = True
+
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
         return parse_block(
             cls,
             data,
             path,
-            awake=_optional(as_bool),
-            posture=_optional(as_str),
-            breathing=_optional(_as_breathing),
-            awareness=_optional(AwarenessSettings.parse),
-            abilities=AbilitySettings.parse,
-            leds=LedSettings.parse,
-            language=_optional(as_str),
-            volume=_optional(as_int),
+            **_STATE_READERS,
             restore_after_behaviors=as_bool,
             restore_at_stop=as_bool,
         )
