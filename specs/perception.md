@@ -159,7 +159,7 @@ class PerceptionSettings(JsonConfig):
 
 ### Lifecycle
 
-- **`start()`**, after the posture and awareness's events ([awareness.md](awareness.md) "Lifecycle") and before the mic and camera feeds: subscribes each perception module the config enables (a failure is logged and leaves that observable inactive).
+- **`start()`**, after the posture and awareness's events ([awareness.md](awareness.md) "Lifecycle") and before the mic and camera feeds: subscribes each perception module the config enables and the robot has (a failure is logged and leaves that observable inactive). A module the robot lacks (`faces` / `people` missing from `bridge.capabilities`, [bridge.md](bridge.md) "Capabilities") was warned about at `connect()` and isn't asked for; `set_face_detection(True)` / `set_people_perception(True)` raise `NotSupportedError` there.
 - **`stop()`**, before the feeds: unsubscribes them; `bridge.faces` and `bridge.people` publish their inactive values (the people present leaving as `"stopped"`).
 - **The observables belong to the bridge** and outlive its sessions, as `bridge.posture` does.
 - **NAOqi's callbacks** arrive on NAOqi's threads and are marshalled onto the loop; a callback after the switch went off is dropped.

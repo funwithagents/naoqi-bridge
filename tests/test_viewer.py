@@ -6,7 +6,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import naoqi_viewer
 import pytest
@@ -14,10 +14,13 @@ from naoqi_sim import NaoqiSimConfig
 from naoqi_viewer import LaunchError, NaoqiViewerConfig
 
 from naoqi_bridge import (
+    DepthCameraStream,
     NaoqiBridge,
     NaoqiBridgeConfig,
+    NotSupportedError,
     RobotSettings,
     SimSettings,
+    StreamSettings,
     ViewerError,
     ViewerSettings,
 )
@@ -183,6 +186,35 @@ def test_the_viewer_opens_last_on_the_robot_and_closes_first(world: World):
     assert (launched.mode, launched.headless) == ("mirror", False)
     assert (launched.naoqi.url, launched.naoqi.rate_hz) == (ROBOT_URL, 25)
     assert launched.ghost
+
+
+def test_the_viewer_opens_at_connect_and_outlives_the_sessions(world: World):
+    bridge = NaoqiBridge(_real(ON))
+
+    async def scenario() -> list[str]:
+        await bridge.connect()
+        assert world.events == ["robot connected", "viewer launched"]
+        for _ in range(2):
+            await bridge.start()
+            await bridge.stop()
+        during = list(world.events)
+        await bridge.disconnect()
+        return during
+
+    during = asyncio.run(scenario())
+    assert during == ["robot connected", "viewer launched"]  # kept across stop()
+    assert world.events[2:] == ["viewer closed", "robot closed"]
+
+
+def test_a_refused_stream_opens_no_window(world: World):
+    config = replace(
+        _real(ON), streams=StreamSettings(depth_camera=DepthCameraStream(enabled=True))
+    )
+    bridge = NaoqiBridge(config)  # the fake has no depth camera
+    with pytest.raises(NotSupportedError, match="no depth camera"):
+        asyncio.run(bridge.connect())
+    assert world.launched == []
+    assert world.events == ["robot connected", "robot closed"]
 
 
 def test_a_bridge_on_the_fake_runs_without_its_viewer(world: World):

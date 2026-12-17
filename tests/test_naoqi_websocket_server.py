@@ -48,6 +48,7 @@ from naoqi_bridge.naoqi_websocket_server import (
     NaoqiWebsocketServerConfig,
     WebsocketServerSettings,
 )
+from naoqi_bridge.robot import CAPABILITIES
 
 LOOPBACK = WebsocketServerSettings(host="127.0.0.1", port=0)
 # The version is part of the contract: bumping it should take a test change too.
@@ -425,7 +426,7 @@ def test_frames_of_the_enabled_camera_stream_as_jpeg_during_the_session():
 def test_depth_frames_stream_as_raw_millimetres_during_the_session(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(FakeNaoqiRobot, "DEPTH_CAMERA", True)
+    monkeypatch.setattr(FakeNaoqiRobot, "CAPABILITIES", CAPABILITIES)
     config = NaoqiWebsocketServerConfig(
         bridge=NaoqiBridgeConfig(
             streams=StreamSettings(

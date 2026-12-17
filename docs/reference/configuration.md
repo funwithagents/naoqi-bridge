@@ -61,7 +61,7 @@ The streams that cost the robot something are off by default and subscribed at `
 | `audio.enabled` | `false` | Subscribe to the microphone, for `bridge.audio_input()` |
 | `audio.channel` | `"front"` | Which microphone: `front`, `rear`, `left` or `right`; mono at 16 kHz either way |
 | `cameras.top`, `cameras.bottom` | both off | One block per camera: `enabled`, `resolution` (`qqvga` 160×120, `qvga` 320×240, `vga` 640×480, `4vga` 1280×960), `fps` (1 to 30) |
-| `depth_camera` | off | A Pepper 1.8a's depth sensor, for `bridge.depth_camera`: `enabled`, `resolution` (`qqvga`, the default, or `qvga`: the sensor serves no more), `fps` (1 to 30). On a robot without one, `start()` raises `NotSupportedError` |
+| `depth_camera` | off | A Pepper 1.8a's depth sensor, for `bridge.depth_camera`: `enabled`, `resolution` (`qqvga`, the default, or `qvga`: the sensor serves no more), `fps` (1 to 30). On a robot without one, `connect()` raises `NotSupportedError` |
 
 A camera's `fps` is the rate the bridge pulls frames at, and a ceiling: over Wi-Fi a Nao v5 delivers QVGA at a few frames a second, over Ethernet at the asked 10 ([backends.md](backends.md)). On a Pepper's network, a QQVGA depth stream beside a QVGA top camera keeps both near 10 frames a second; a QVGA depth stream halves them.
 
@@ -104,7 +104,7 @@ A behavior can speak by itself, and often listens: an installed app above all. N
 }
 ```
 
-Nothing is exclusive by default. A name that matches no behavior and no package installed is logged at `start()` and ignored, so one config serves several robots. What the bridge didn't start (another client, Autonomous Life) is not covered, and neither is basic awareness already running: it keeps turning the head.
+Nothing is exclusive by default. A name that matches no behavior and no package installed is logged at `connect()` and ignored, so one config serves several robots. What the bridge didn't start (another client, Autonomous Life) is not covered, and neither is basic awareness already running: it keeps turning the head.
 
 ## `sim`: the simulator
 
@@ -115,11 +115,11 @@ Applies on `backend: "sim"` only; checked and ignored elsewhere ([../guides/simu
 | `spawn` | `"auto"` | `auto`: borrow the sim already running on this machine, else start one and stop it with the bridge. `never`: borrow only; none running is an error. `always`: start one; one already running is an error |
 | `config` | naoqi-sim's defaults, on NAOqi 2.1 | A [naoqi-sim](https://github.com/funwithagents/naoqi-sim) config, as its own config file holds it: `naoqi.version` (`"2.1"` a Nao v5, `"2.5"` a Pepper, `"2.8"` a Nao v6), `viewer` (the sim's window, `headless`), `audio_output` (the loudspeaker, `silent`, a recording), `audio_input` (your microphone, or a `fake` source tests play into), `video_input` (the cameras' sources), `speech`. Its keys and rules are naoqi-sim's; an error there is a `ConfigError` under `sim.config.`. Leave `naoqi.port` at its default: the bridge reaches a sim on port 9559 only |
 
-A borrowed sim must be the version `config.naoqi.version` asks for, or `start()` fails naming both. The device settings of `config` apply to a sim the bridge starts; a borrowed one runs as whoever started it set it up.
+A borrowed sim must be the version `config.naoqi.version` asks for, or `connect()` fails naming both. The device settings of `config` apply to a sim the bridge starts; a borrowed one runs as whoever started it set it up.
 
 ## `viewer`: a window on the robot
 
-A [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring the robot the bridge drives, opened at `start()` and closed at `stop()` ([../guides/viewer.md](../guides/viewer.md)). Needs the `[viewer]` extra (the `[sim]` extra brings it) and a display.
+A [naoqi-viewer](https://github.com/funwithagents/naoqi-viewer) window mirroring the robot the bridge drives, opened at `connect()` and closed at `disconnect()` ([../guides/viewer.md](../guides/viewer.md)). Needs the `[viewer]` extra (the `[sim]` extra brings it) and a display.
 
 | Field | Default | What it does |
 |---|---|---|

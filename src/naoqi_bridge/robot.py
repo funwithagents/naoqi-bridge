@@ -123,6 +123,23 @@ AWARENESS_KEYS: tuple[AwarenessKey, ...] = (
 )
 # Called on Naoqi's threads: (memory key, its value: a person id, -1, or nothing).
 type AwarenessCallback = Callable[[AwarenessKey, Any], None]
+# What a Naoqi offers (specs/bridge.md "Capabilities"), read once at connect().
+type RobotCapability = Literal[
+    "audio_in", "camera", "depth_camera", "faces", "people", "awareness"
+]
+CAPABILITIES: frozenset[RobotCapability] = frozenset(
+    {"audio_in", "camera", "depth_camera", "faces", "people", "awareness"}
+)
+# The service whose presence says each capability; depth_camera is asked of
+# ALVideoDevice instead (hasDepthCamera).
+CAPABILITY_SERVICES: dict[RobotCapability, str] = {
+    "audio_in": "ALAudioDevice",
+    "camera": "ALVideoDevice",
+    "faces": "ALFaceDetection",
+    "people": "ALPeoplePerception",
+    "awareness": "ALBasicAwareness",
+}
+
 # Called on Naoqi's threads: (channels, samples per channel, 16-bit LE PCM buffer).
 type AudioCallback = Callable[[int, int, bytes], None]
 AUDIO_SAMPLE_RATE = 16000
@@ -244,6 +261,7 @@ class NaoqiRobot(Protocol):
     def connect(self, cancel: threading.Event | None = None) -> None: ...
     def close(self) -> None: ...
     def read_robot(self) -> RobotRead: ...
+    def read_capabilities(self) -> frozenset[RobotCapability]: ...
     def set_language(self, language: str) -> None: ...
     def say(self, text: str) -> None: ...
     def stop_speech(self) -> None: ...
@@ -275,7 +293,6 @@ class NaoqiRobot(Protocol):
     ) -> None: ...
     def read_camera(self, camera: Camera) -> CameraRead | None: ...
     def unsubscribe_camera(self, camera: Camera) -> None: ...
-    def has_depth_camera(self) -> bool: ...
     def subscribe_depth_camera(
         self, resolution: DepthCameraResolution, fps: int
     ) -> None: ...

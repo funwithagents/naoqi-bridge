@@ -43,7 +43,7 @@ naoqi-viewer is a separate package: it owns the NAO MuJoCo model, the license-ga
 ```python
 @dataclass
 class ViewerSettings:
-    enabled: bool = False                     # open the viewer at start() (below, "Which robot it mirrors")
+    enabled: bool = False                     # open the viewer at connect() (below, "Which robot it mirrors")
     config: NaoqiViewerConfig | None = None   # naoqi-viewer's own config, minus what the bridge sets; None: its defaults
 ```
 
@@ -56,7 +56,7 @@ class ViewerSettings:
 
 ### Which robot it mirrors
 
-At `start()`, with `viewer.enabled`, the backend and the sim's lease decide whether the viewer opens, and on what:
+At `connect()`, with `viewer.enabled`, the backend and the sim's lease decide whether the viewer opens, and on what:
 
 | Backend | Viewer | Why |
 |---|---|---|
@@ -75,12 +75,13 @@ The viewer's qi calls (`ALMotion.getAngles`, `getTransform`) are the same on 2.1
 
 ### In the bridge's lifecycle
 
-- **`start()`** opens the viewer **last**, once the robot is connected, the streams subscribed and the catalog loaded, so a session that fails never flashes a window. `NaoqiViewer.launch()` blocks until the window has drawn its first frame (up to `launch_timeout_s`, 30 s by default) and runs in `asyncio.to_thread`. If it fails, everything already started is torn down (the robot closed, the sim released) and `start()` raises `ViewerError`. A cancel while it launches waits for the launch in its thread (bounded by `launch_timeout_s`), closes the viewer, then tears down as for any cancelled `start()` ([bridge.md](bridge.md), "Cancellation").
-- **`stop()`** closes the viewer **first**, before the robot, so the window never shows a disconnected robot. `NaoqiViewer.close()` sends `stop`, waits up to 5 s, then terminates the viewer process; it runs in `asyncio.to_thread` and is harmless if the window is already gone.
-- **The user closing the window** ends the viewer, not the session: the bridge keeps running and doesn't reopen it. The next `start()` after a `stop()` opens a new one.
+- **`connect()`** opens the viewer **last**, once the robot is connected, the config checked against what the robot offers and the catalog loaded, so a connection that fails never flashes a window. `NaoqiViewer.launch()` blocks until the window has drawn its first frame (up to `launch_timeout_s`, 30 s by default) and runs in `asyncio.to_thread`. If it fails, everything that came up is torn down (the robot closed, the sim released) and `connect()` raises `ViewerError`. A cancel while it launches waits for the launch in its thread (bounded by `launch_timeout_s`), closes the viewer, then tears down as for any cancelled `connect()` ([bridge.md](bridge.md), "Cancellation"). A `start()` on a disconnected bridge connects first, so it opens the viewer too, before it subscribes the streams.
+- **The window belongs to the connection, not to the session.** It stays open while the bridge is connected: a `stop()` that keeps the connection keeps the window, and the next `start()` finds it there ([bridge.md](bridge.md), "Construction and lifecycle").
+- **`disconnect()`** (and a `stop()` that disconnects) closes the viewer **first**, before the robot, so the window never shows a disconnected robot. `NaoqiViewer.close()` sends `stop`, waits up to 5 s, then terminates the viewer process; it runs in `asyncio.to_thread` and is harmless if the window is already gone.
+- **The user closing the window** ends the viewer, not the session: the bridge keeps running and doesn't reopen it. The next `connect()` after a `disconnect()` opens a new one.
 - **The window never outlives the bridge's process**: naoqi-viewer ties the viewer process to its control connection, so a crashed or killed server takes its window with it.
 - The viewer process's logs reach the `naoqi_viewer.viewer_process` logger, so the CLIs' logging shows them without setup. Its stdout is a pipe naoqi-viewer reads, never the process's fd 1, so the MCP server's stdio transport is untouched.
-- On macOS a window needs `mjpython`, which `launch()` picks from the environment (it comes with `mujoco`). A machine with no display (a server, CI) can't open one: that's a `ViewerError` from `start()`.
+- On macOS a window needs `mjpython`, which `launch()` picks from the environment (it comes with `mujoco`). A machine with no display (a server, CI) can't open one: that's a `ViewerError` from `connect()`.
 
 ### Errors
 
@@ -88,7 +89,7 @@ The viewer's qi calls (`ALMotion.getAngles`, `getTransform`) are the same on 2.1
 |---|---|
 | `viewer.enabled` on `real` or `sim` without naoqi-viewer | `ConfigError` at load, key `viewer.enabled`, naming `naoqi-bridge[viewer]` |
 | `mode`, `headless` or `naoqi.url` in `viewer.config`; anything naoqi-viewer's loader rejects | `ConfigError` at load, key under `viewer.config.` |
-| The viewer can't launch: no display, no `mjpython`, a missing scene file, `variant: "aldebaran"` without the meshes, a timeout (naoqi-viewer's `LaunchError`) | `ViewerError(BridgeError)` from `start()`, with naoqi-viewer's message (which says what to do), chained |
+| The viewer can't launch: no display, no `mjpython`, a missing scene file, `variant: "aldebaran"` without the meshes, a timeout (naoqi-viewer's `LaunchError`) | `ViewerError(BridgeError)` from `connect()`, with naoqi-viewer's message (which says what to do), chained |
 
 `ViewerError` lives in `errors.py` and is re-exported from the front door. The servers' CLIs exit 1 on it, as on an unreachable robot: the session they were asked for can't start ([config.md](config.md), "CLIs").
 
@@ -117,7 +118,7 @@ The bridge holds the `NaoqiViewer` for the session and exposes nothing of it: th
 
 ### Testing
 
-- **Fast tier**: the config rules above (the three refused fields, the `viewer.config.` prefix, the missing-extra rule per backend); `viewer_target` over the decision table, the two warnings included; the lifecycle against a stub `NaoqiViewer` replacing naoqi-viewer's: launched after the robot connects and with the URL the table gives, closed before the robot on `stop()`, a `LaunchError` turned into `ViewerError` with the robot closed and the sim released, a cancelled launch closed.
+- **Fast tier**: the config rules above (the three refused fields, the `viewer.config.` prefix, the missing-extra rule per backend); `viewer_target` over the decision table, the two warnings included; the lifecycle against a stub `NaoqiViewer` replacing naoqi-viewer's: launched after the robot connects and with the URL the table gives, kept across a `stop()` that keeps the connection, closed before the robot on `disconnect()`, a `LaunchError` turned into `ViewerError` with the robot closed and the sim released, a cancelled launch closed.
 - **Live tier**: a window needs a display, so it's opt-in and local, never in CI. With `NAOQI_E2E_VIEWER=1` ([testing.md](testing.md)), a test starts a bridge with the viewer on the target (the session's sim, borrowed, or the robot): `start()` returns with the window up, and after `stop()` the viewer process is gone. Whether the pose is right is naoqi-viewer's own live tier.
 
 ### Example files

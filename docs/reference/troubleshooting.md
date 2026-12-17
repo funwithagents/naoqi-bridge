@@ -13,7 +13,7 @@ What to check when the bridge doesn't install, connect, move or stream, by sympt
 
 ## It doesn't connect to the robot
 
-`start()` raises `RobotConnectionError` within `robot.connect_timeout_s` (5 s by default); the servers' CLIs exit 1 on it.
+`connect()` (or the `start()` that connects) raises `RobotConnectionError` within `robot.connect_timeout_s` (5 s by default); the servers' CLIs exit 1 on it.
 
 - **Is the address right?** Press the robot's chest button: it says its address. The robot and your machine must be on the same network.
 - **Is Naoqi up?** A robot that has just been switched on takes a minute or two before it answers on port 9559.
@@ -22,7 +22,7 @@ What to check when the bridge doesn't install, connect, move or stream, by sympt
 
 ## The simulator doesn't start
 
-`start()` raises `RobotConnectionError` with naoqi-sim's message, which says what to do.
+`connect()` (or the `start()` that connects) raises `RobotConnectionError` with naoqi-sim's message, which says what to do.
 
 | Message says | Do |
 |---|---|
@@ -42,9 +42,9 @@ The bridge reaches a simulator on port 9559 only: leave `sim.config.naoqi.port` 
 | `MotorsOffError` | The verb moves the body and the motors are off | `await bridge.wake_up()` first. The robot can go to rest on its own (a fall, the chest button), so the check is made every time |
 | `BusyError` | A behavior the config's `exclusive` block names is playing alone, or you started one while the robot was speaking or moving | Stop the item (`stop_app`, …) or wait for it to end ([api.md](api.md#exclusive-items)) |
 | `ValueError: unknown dance …` | The catalog doesn't hold this id; the message lists the ones it holds | Read the catalog (`get_dance_behaviors()`). A simulator has no dances, apps or body actions |
-| `NotSupportedError` | This robot can't do it: `sit_down` on a Pepper, the depth camera on a Nao | Read `bridge.robot_info` to offer only what the robot has |
+| `NotSupportedError` | This robot can't do it: `sit_down` on a Pepper, a stream it doesn't offer (the depth camera on a Nao), face detection or awareness it lacks | Read `bridge.robot_info` and `bridge.capabilities` to offer only what the robot has ([api.md](api.md#capabilities)) |
 | `CommandFailedError` | Naoqi refused, or the posture wasn't reached; Naoqi's error is chained | Read `__cause__`. A posture not reached is often a robot that was held or blocked |
-| `NotRunningError` | The session isn't started, or has stopped | Use the bridge inside `async with`, or after `start()` |
+| `NotRunningError` | The session isn't started, or has stopped; `NotConnectedError`, a subclass, when the bridge isn't even connected | Use the bridge inside `async with`, or after `start()` |
 | `BridgeError` on a stream | The stream is disabled in the config | Enable it under `streams` ([configuration.md](configuration.md#streams-what-the-bridge-subscribes-to-on-the-robot)) |
 
 ## A stream is silent or slow

@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
@@ -31,6 +31,7 @@ from .robot import (
     CAMERA_NAMES,
     CAMERA_RESOLUTION_CODES,
     CAMERA_SUBSCRIBER_NAMES,
+    CAPABILITY_SERVICES,
     DEPTH_CAMERA_INDEX,
     DEPTH_CAMERA_NAME,
     DEPTH_CAMERA_SUBSCRIBER_NAME,
@@ -53,6 +54,7 @@ from .robot import (
     PeopleCallback,
     PersonRead,
     PostureCallback,
+    RobotCapability,
     RobotConnectionError,
     RobotRead,
     TouchCallback,
@@ -332,6 +334,29 @@ class RealNaoqiRobot:
 
     # endregion
 
+    def read_capabilities(self) -> frozenset[RobotCapability]:
+        # One read of the service list; the depth camera is asked of ALVideoDevice
+        # (specs/bridge.md "Capabilities"). Nothing is subscribed.
+        names: set[str] = set()
+        for info in self._connected_session().services():
+            names.add(str(info["name"] if isinstance(info, Mapping) else info[0]))
+        offered: set[RobotCapability] = {
+            capability
+            for capability, service in CAPABILITY_SERVICES.items()
+            if service in names
+        }
+        if "camera" in offered:
+            try:
+                if self._service("ALVideoDevice").hasDepthCamera():
+                    offered.add("depth_camera")
+            except RuntimeError:
+                logger.warning(
+                    "Asking whether the robot has a depth camera failed; taken as "
+                    "absent",
+                    exc_info=True,
+                )
+        return frozenset(offered)
+
     def read_robot(self) -> RobotRead:
         # NAOqi answers a key it doesn't hold with None in its slot (a desktop naoqi-bin
         # publishes none of them); a failed read leaves the robot unknown.
@@ -535,9 +560,6 @@ class RealNaoqiRobot:
             self._service("ALVideoDevice").unsubscribe(handle)
 
     # region The depth camera (specs/depth_camera.md "The seam")
-
-    def has_depth_camera(self) -> bool:
-        return bool(self._service("ALVideoDevice").hasDepthCamera())
 
     def subscribe_depth_camera(
         self, resolution: DepthCameraResolution, fps: int

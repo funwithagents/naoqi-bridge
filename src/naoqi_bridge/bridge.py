@@ -21,7 +21,7 @@ import re
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -34,6 +34,7 @@ from .errors import (
     BusyError,
     CommandFailedError,
     MotorsOffError,
+    NotConnectedError,
     NotPlayingError,
     NotRunningError,
     NotSupportedError,
@@ -44,6 +45,7 @@ from .observable import Observable
 from .perception import FaceReport, PeopleReport, Perception
 from .robot import (
     CAMERAS,
+    CAPABILITIES,
     ENGAGEMENT_MODES,
     POSTURE_KEYS,
     TOUCH_KEYS,
@@ -52,6 +54,7 @@ from .robot import (
     EngagementMode,
     NaoqiRobot,
     PostureKey,
+    RobotCapability,
     RobotRead,
     TouchPart,
     TrackingMode,
@@ -476,8 +479,16 @@ class NaoqiBridge:
             config = NaoqiBridgeConfig(backend=config)
         self._config = config
 
+        # Connected while set; running while _started (specs/bridge.md "Construction
+        # and lifecycle"). _owns_connection: start() made the connection, so stop()
+        # drops it.
         self._robot: NaoqiRobot | None = None
+        self._started = False
+        self._owns_connection = False
+        # One lifecycle call at a time: a stop() during a start() waits for it.
+        self._lifecycle = asyncio.Lock()
         self._robot_info = UNKNOWN_ROBOT
+        self._capabilities: frozenset[RobotCapability] = frozenset()
         # The sim the bridge started or borrows, on the sim backend.
         self._sim: SimLease | None = None
         # The viewer window mirroring the robot, when the config opens one.
@@ -543,85 +554,96 @@ class NaoqiBridge:
         return self._config.backend
 
     @property
-    def running(self) -> bool:
+    def connected(self) -> bool:
+        """Connected or running: the robot is connected (specs/bridge.md "Construction
+        and lifecycle")."""
         return self._robot is not None
 
     @property
+    def running(self) -> bool:
+        return self._started
+
+    @property
     def robot(self) -> NaoqiRobot:
-        """The underlying robot (``FakeNaoqiRobot`` on ``fake``); only while running."""
+        """The underlying robot (``FakeNaoqiRobot`` on ``fake``); only while connected."""
         if self._robot is None:
-            raise NotRunningError("the bridge is not running; call start() first")
+            raise NotConnectedError(
+                "the bridge is not connected; call connect() or start() first"
+            )
         return self._robot
 
     @property
     def robot_info(self) -> RobotInfo:
-        """Which robot this is (a NAO, a Pepper), read at ``start()``; only while
-        running. A robot that couldn't be read has every field unknown."""
-        if self._robot is None:
-            raise NotRunningError("the bridge is not running; call start() first")
+        """Which robot this is (a NAO, a Pepper), read at ``connect()``; only while
+        connected. A robot that couldn't be read has every field unknown."""
+        _ = self.robot  # NotConnectedError while disconnected
         return self._robot_info
 
-    async def start(self) -> None:
+    @property
+    def capabilities(self) -> frozenset[RobotCapability]:
+        """What the robot offers, read at ``connect()`` (specs/bridge.md
+        "Capabilities"); only while connected."""
+        _ = self.robot  # NotConnectedError while disconnected
+        return self._capabilities
+
+    def _running_robot(self) -> NaoqiRobot:
+        """The robot, for a verb or a stream: ``NotConnectedError`` while disconnected,
+        ``NotRunningError`` while connected but not started."""
+        message = "the bridge is not running; call start() first"
+        if self._robot is None:
+            raise NotConnectedError(message)
+        if not self._started:
+            raise NotRunningError(message)
+        return self._robot
+
+    async def connect(self) -> None:
+        """Acquire the sim, connect the robot, read what it is and offers, check the
+        config against it, load the catalog and open the viewer; subscribe nothing and
+        move nothing. ``disconnect()`` ends it (specs/bridge.md "Construction and
+        lifecycle")."""
+        async with self._lifecycle:
+            await self._connect()
+
+    async def _connect(self) -> None:
         if self._robot is not None:
-            raise BridgeError("the bridge is already running")
-        streams = self._config.streams
+            state = "running" if self._started else "connected"
+            raise BridgeError(f"the bridge is already {state}")
         # The sim first: acquiring it is cancel-safe on its own (specs/sim.md).
         sim = await acquire_sim(self._config.sim) if self.backend == "sim" else None
         robot = build_robot(self._config)
         cancel_connect = threading.Event()
-        bring_up = asyncio.ensure_future(self._bring_up(robot, cancel_connect, sim))
+        up = asyncio.ensure_future(self._connect_up(robot, cancel_connect, sim))
         try:
-            await asyncio.shield(bring_up)
+            await asyncio.shield(up)
         except asyncio.CancelledError:
             # A connection in flight gives up; any other step can't be interrupted in
             # its thread: let it finish, then undo what came up (specs/bridge.md
             # "Cancellation", Lifecycle).
             cancel_connect.set()
             with contextlib.suppress(asyncio.CancelledError):
-                await _owned(self._abort_bring_up(robot, bring_up, sim))
+                await _owned(self._abort_connect(robot, up, sim))
             raise
         except BaseException:
-            await _owned(self._release_sim(sim))  # the bring-up tore itself down
+            await _owned(self._release_sim(sim))  # the connection undid itself
             raise
         self._robot = robot
         self._sim = sim
-        if streams.joints.enabled:
-            self._joints_task = asyncio.create_task(
-                self._joints_loop(robot, streams.joints.period_s)
-            )
 
-    async def _bring_up(
+    async def _connect_up(
         self,
         robot: NaoqiRobot,
         cancel_connect: threading.Event,
         sim: SimLease | None,
     ) -> None:
-        """Connect ``robot`` (giving up once ``cancel_connect`` is set), subscribe the
-        enabled streams, load the catalog and, last, open the viewer; a failure after
-        the connection tears down what already came up."""
-        streams = self._config.streams
+        """Connect ``robot`` (giving up once ``cancel_connect`` is set), read which
+        robot it is and what it offers, check the config against it, load the catalog
+        and, last, open the viewer; a failure after the connection closes it."""
         await asyncio.to_thread(robot.connect, cancel_connect)
         self._loop = asyncio.get_running_loop()
         try:
             self._robot_info = await self._read_robot(robot)
-            try:
-                await asyncio.to_thread(robot.subscribe_touch, self._forward_touch)
-            except Exception:
-                logger.warning(
-                    "Touch subscription failed; on_touch will not emit", exc_info=True
-                )
-            await self._start_posture(robot)
-            await self._awareness.start(robot)
-            await self._perception.start(robot, self._config.perception)
-            await self._start_configured_awareness(robot)
-            if streams.audio.enabled:
-                await self._mic.start(robot, streams.audio.channel)
-            for camera, feed in self._cameras.items():
-                settings = getattr(streams.cameras, camera)
-                if settings.enabled:
-                    await feed.start(robot, settings)
-            if streams.depth_camera.enabled:
-                await self._start_depth_camera(robot)
+            self._capabilities = await self._read_capabilities(robot)
+            self._check_config()
             packages = await asyncio.to_thread(robot.list_packages)
             self._catalog = build_catalog(packages)
             self._warn_unknown_exclusive_names(packages)
@@ -629,17 +651,107 @@ class NaoqiBridge:
             if url is not None:
                 self._viewer = await open_viewer(self._config.viewer, url)
         except BaseException:
-            await self._teardown(robot)
+            await self._close_connection(robot)
             raise
 
-    async def _start_depth_camera(self, robot: NaoqiRobot) -> None:
-        """Start the depth feed on a robot that has a depth camera; one that has none
-        is refused, never left silently empty (specs/depth_camera.md "Lifecycle")."""
-        if not await asyncio.to_thread(robot.has_depth_camera):
-            raise NotSupportedError(
-                "this robot has no depth camera; disable streams.depth_camera"
+    async def _abort_connect(
+        self,
+        robot: NaoqiRobot,
+        up: asyncio.Future[None],
+        sim: SimLease | None,
+    ) -> None:
+        """Wait for a cancelled ``connect()``'s steps to settle, close what they
+        opened (a failed connection already closed itself), and release the sim."""
+        await asyncio.wait({up})
+        if up.cancelled() or up.exception() is None:
+            await self._close_connection(robot)
+        await self._release_sim(sim)
+
+    async def start(self) -> None:
+        """Go to running: connect first when disconnected (``stop()`` then disconnects
+        too), then subscribe what the config enables and the robot offers
+        (specs/bridge.md "Construction and lifecycle")."""
+        async with self._lifecycle:
+            if self._started:
+                raise BridgeError("the bridge is already running")
+            owns = self._robot is None
+            if owns:
+                await self._connect()
+            robot = self.robot
+            up = asyncio.ensure_future(self._start_up(robot))
+            try:
+                await asyncio.shield(up)
+            except asyncio.CancelledError:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await _owned(self._abort_start(robot, up, owns))
+                raise
+            except BaseException:
+                if owns:  # the steps undid themselves; the connection was start()'s
+                    await _owned(self._drop_connection(robot))
+                raise
+            self._started = True
+            self._owns_connection = owns
+            streams = self._config.streams
+            if streams.joints.enabled:
+                self._joints_task = asyncio.create_task(
+                    self._joints_loop(robot, streams.joints.period_s)
+                )
+
+    async def _start_up(self, robot: NaoqiRobot) -> None:
+        """Subscribe touch and posture, follow awareness, subscribe perception, start
+        the configured awareness and the enabled streams, skipping what the robot
+        doesn't offer; a failure undoes what came up."""
+        streams = self._config.streams
+        offered = self._capabilities
+        try:
+            try:
+                await asyncio.to_thread(robot.subscribe_touch, self._forward_touch)
+            except Exception:
+                logger.warning(
+                    "Touch subscription failed; on_touch will not emit", exc_info=True
+                )
+            await self._start_posture(robot)
+            if "awareness" in offered:
+                await self._awareness.start(robot)
+            perception = self._config.perception
+            await self._perception.start(
+                robot,
+                replace(
+                    perception,
+                    faces=replace(
+                        perception.faces,
+                        enabled=perception.faces.enabled and "faces" in offered,
+                    ),
+                    people=replace(
+                        perception.people,
+                        enabled=perception.people.enabled and "people" in offered,
+                    ),
+                ),
             )
-        await self._depth_camera.start(robot, self._config.streams.depth_camera)
+            if "awareness" in offered:
+                await self._start_configured_awareness(robot)
+            if streams.audio.enabled:
+                await self._mic.start(robot, streams.audio.channel)
+            for camera, feed in self._cameras.items():
+                settings = getattr(streams.cameras, camera)
+                if settings.enabled:
+                    await feed.start(robot, settings)
+            if streams.depth_camera.enabled:
+                await self._depth_camera.start(robot, streams.depth_camera)
+        except BaseException:
+            await self._stop_down(robot)
+            raise
+
+    async def _abort_start(
+        self, robot: NaoqiRobot, up: asyncio.Future[None], owns: bool
+    ) -> None:
+        """Wait for a cancelled ``start()``'s steps to settle, undo them (failed ones
+        already undid themselves), and drop the connection when it was ``start()``'s."""
+        await asyncio.wait({up})
+        if up.cancelled() or up.exception() is None:
+            await self._stop_down(robot)
+        if owns:
+            await self._drop_connection(robot)
 
     @staticmethod
     async def _read_robot(robot: NaoqiRobot) -> RobotInfo:
@@ -657,40 +769,150 @@ class NaoqiBridge:
         )
         return info
 
-    async def _abort_bring_up(
-        self,
-        robot: NaoqiRobot,
-        bring_up: asyncio.Future[None],
-        sim: SimLease | None,
-    ) -> None:
-        """Wait for a cancelled ``start()``'s bring-up to settle, then tear down what
-        it brought up (a failed one already tore itself down), and release the sim."""
-        await asyncio.wait({bring_up})
-        if bring_up.cancelled() or bring_up.exception() is None:
-            await self._teardown(robot)
-        await self._release_sim(sim)
+    @staticmethod
+    async def _read_capabilities(robot: NaoqiRobot) -> frozenset[RobotCapability]:
+        """What the robot offers; every capability, with a warning, when the read
+        fails, so nothing is refused (specs/bridge.md "Capabilities")."""
+        try:
+            offered = await asyncio.to_thread(robot.read_capabilities)
+        except Exception:
+            logger.warning(
+                "Reading what the robot offers failed; nothing is refused",
+                exc_info=True,
+            )
+            return CAPABILITIES
+        logger.info(
+            "The robot offers: %s", ", ".join(sorted(offered)) or "none of them"
+        )
+        return offered
+
+    def _check_config(self) -> None:
+        """Refuse an enabled stream the robot can't serve; warn about perception and
+        awareness it lacks, which ``start()`` then skips (specs/bridge.md
+        "Capabilities")."""
+        offered = self._capabilities
+        streams = self._config.streams
+        if streams.audio.enabled and "audio_in" not in offered:
+            raise NotSupportedError(
+                "this robot has no audio input (ALAudioDevice); disable streams.audio"
+            )
+        for camera in CAMERAS:
+            if getattr(streams.cameras, camera).enabled and "camera" not in offered:
+                raise NotSupportedError(
+                    "this robot serves no camera images (ALVideoDevice); "
+                    f"disable streams.cameras.{camera}"
+                )
+        if streams.depth_camera.enabled and "depth_camera" not in offered:
+            raise NotSupportedError(
+                "this robot has no depth camera; disable streams.depth_camera"
+            )
+        perception = self._config.perception
+        skipped = [
+            (key, what)
+            for key, on, capability, what in (
+                (
+                    "perception.faces",
+                    perception.faces.enabled,
+                    "faces",
+                    "face detection (ALFaceDetection)",
+                ),
+                (
+                    "perception.people",
+                    perception.people.enabled,
+                    "people",
+                    "people perception (ALPeoplePerception)",
+                ),
+                (
+                    "awareness",
+                    self._config.awareness.enabled,
+                    "awareness",
+                    "basic awareness (ALBasicAwareness)",
+                ),
+            )
+            if on and capability not in offered
+        ]
+        for key, what in skipped:
+            logger.warning("%s is ignored: this robot has no %s", key, what)
 
     async def stop(self) -> None:
-        robot = self._robot
-        if robot is None:
-            return
-        self._robot = None
-        await _owned(self._shut_down(robot))  # owned once begun, past a cancel
+        """Undo ``start()``: back to connected after an explicit ``connect()``,
+        disconnected when ``start()`` made the connection. A no-op when not running."""
+        async with self._lifecycle:
+            if not self._started:
+                return
+            self._started = False  # not running from the moment stop() begins
+            robot = self.robot
+            if self._owns_connection:
+                self._robot = None
+            await _owned(self._stop_and_drop(robot, self._owns_connection))
 
-    async def _shut_down(self, robot: NaoqiRobot) -> None:
-        await self._close_viewer()  # first: the window never shows a robot gone
+    async def disconnect(self) -> None:
+        """Stop when running, close the viewer and the robot, release the sim. A no-op
+        when disconnected."""
+        async with self._lifecycle:
+            robot = self._robot
+            if robot is None:
+                return
+            was_running = self._started
+            self._started = False
+            self._robot = None  # not connected from the moment disconnect() begins
+            await _owned(self._stop_and_drop(robot, True, stop=was_running))
+
+    async def _stop_and_drop(
+        self, robot: NaoqiRobot, drop: bool, *, stop: bool = True
+    ) -> None:
+        if stop:
+            await self._stop_down(robot)
+        if drop:
+            await self._drop_connection(robot)
+
+    async def _stop_down(self, robot: NaoqiRobot) -> None:
+        """Undo ``start()``'s steps: every one runs, even when one fails."""
         self._end_posture()
         if self._joints_task is not None:
             self._joints_task.cancel()
             await asyncio.gather(self._joints_task, return_exceptions=True)
             self._joints_task = None
             self._joints.set(None)
-        await self._teardown(robot)
-        self._robot_info = UNKNOWN_ROBOT
+        if self._awareness_owned:
+            # This session started it: it doesn't outlive the session.
+            self._awareness_owned = False
+            try:
+                await asyncio.to_thread(robot.stop_awareness)
+            except Exception:
+                logger.warning("Stopping basic awareness failed", exc_info=True)
+        await self._perception.stop()
+        await self._awareness.stop()
+        await self._depth_camera.stop()
+        for feed in self._cameras.values():
+            await feed.stop()
+        await self._mic.stop()
+        for step in (robot.unsubscribe_touch, robot.unsubscribe_posture):
+            try:
+                await asyncio.to_thread(step)
+            except Exception:
+                logger.exception("Teardown step %s failed", step.__name__)
         self._running.clear()
         self._running_behaviors.clear()
+
+    async def _drop_connection(self, robot: NaoqiRobot) -> None:
+        """Close the connection and release the sim; the bridge is disconnected."""
+        self._robot = None
+        self._owns_connection = False
+        await self._close_connection(robot)
         sim, self._sim = self._sim, None
         await self._release_sim(sim)
+
+    async def _close_connection(self, robot: NaoqiRobot) -> None:
+        """Close the viewer (first: the window never shows a robot gone), then the
+        robot, and forget what was read of it."""
+        await self._close_viewer()
+        try:
+            await asyncio.to_thread(robot.close)
+        except Exception:
+            logger.exception("Teardown step close failed")
+        self._robot_info = UNKNOWN_ROBOT
+        self._capabilities = frozenset()
 
     @staticmethod
     async def _release_sim(sim: SimLease | None) -> None:
@@ -724,33 +946,12 @@ class NaoqiBridge:
         self._awareness_owned = not was_running
         await self._awareness.refresh(None)
 
-    async def _teardown(self, robot: NaoqiRobot) -> None:
-        await self._close_viewer()
-        if self._awareness_owned:
-            # This session started it: it doesn't outlive the session.
-            self._awareness_owned = False
-            try:
-                await asyncio.to_thread(robot.stop_awareness)
-            except Exception:
-                logger.warning("Stopping basic awareness failed", exc_info=True)
-        await self._perception.stop()
-        await self._awareness.stop()
-        await self._depth_camera.stop()
-        for feed in self._cameras.values():
-            await feed.stop()
-        await self._mic.stop()
-        for step in (robot.unsubscribe_touch, robot.unsubscribe_posture, robot.close):
-            try:
-                await asyncio.to_thread(step)
-            except Exception:
-                logger.exception("Teardown step %s failed", step.__name__)
-
     async def __aenter__(self) -> Self:
         await self.start()
         return self
 
     async def __aexit__(self, *exc: object) -> None:
-        await self.stop()
+        await self.disconnect()
 
     # endregion
 
@@ -810,7 +1011,7 @@ class NaoqiBridge:
         is disabled, ``NotRunningError`` when the bridge is not running."""
         if not self._config.streams.audio.enabled:
             raise BridgeError("the audio stream is disabled (streams.audio.enabled)")
-        _ = self.robot  # NotRunningError while stopped
+        self._running_robot()  # NotRunningError while stopped
         return self._mic.subscribe(preroll_s=preroll_s)
 
     def _forward_touch(self, key: TouchPart, value: float) -> None:
@@ -908,7 +1109,7 @@ class NaoqiBridge:
         return started
 
     def _posture_move_ended(self, run: asyncio.Future[Any]) -> None:
-        robot = self._robot
+        robot = self._robot if self._started else None
         if self._move_run is not run or robot is None:
             return
         self._posture_read = asyncio.ensure_future(self._read_posture(robot, run))
@@ -960,7 +1161,15 @@ class NaoqiBridge:
         ``NotRunningError`` while stopped; a robot exception becomes
         ``CommandFailedError``, chained to it. Cancelled, it returns at once and the
         call runs on to its end in its thread."""
-        robot = self.robot
+        return await self._call(verb, self._running_robot(), call, started)
+
+    @staticmethod
+    async def _call[T](
+        verb: str,
+        robot: NaoqiRobot,
+        call: Callable[[NaoqiRobot], T],
+        started: Callable[[asyncio.Future[T]], None] | None = None,
+    ) -> T:
         run = asyncio.ensure_future(asyncio.to_thread(call, robot))
         if started is not None:
             started(run)
@@ -983,7 +1192,7 @@ class NaoqiBridge:
         future. Cancelled, it sends ``stop`` and waits for ``call`` to return before
         re-raising, so the robot has stopped what the verb started (specs/bridge.md
         "How a spanning verb stops")."""
-        robot = self.robot
+        robot = self._running_robot()
         run = asyncio.ensure_future(asyncio.to_thread(call, robot))
         if started is not None:
             started(run)
@@ -1085,7 +1294,7 @@ class NaoqiBridge:
     def _require_free(self, verb: str) -> None:
         """``BusyError`` while an exclusive item plays (specs/bridge.md "Exclusive
         behaviors"). ``NotRunningError`` first while stopped."""
-        _ = self.robot
+        self._running_robot()
         playing = self._exclusive_playing()
         if playing is not None:
             raise BusyError(
@@ -1113,6 +1322,14 @@ class NaoqiBridge:
                 f"{verb}: {what} runs alone, and {busy}; start it once nothing else runs"
             )
 
+    def _require_capability(
+        self, verb: str, capability: RobotCapability, what: str
+    ) -> None:
+        """``NotSupportedError`` when the robot doesn't offer ``capability``
+        (specs/bridge.md "Capabilities")."""
+        if capability not in self._capabilities:
+            raise NotSupportedError(f"{verb}: this robot has no {what}")
+
     async def _require_awake(self, verb: str) -> None:
         """``MotorsOffError`` unless the robot's motors are on. The robot is asked each
         time: it can go to rest without the bridge (fall manager, chest button)."""
@@ -1121,8 +1338,9 @@ class NaoqiBridge:
 
     async def is_awake(self) -> bool:
         """Whether the robot's motors are on, asked of the robot each time: it can go
-        to rest without the bridge (fall manager, chest button)."""
-        return await self._act("is_awake", lambda r: r.is_awake())
+        to rest without the bridge (fall manager, chest button). A read: it needs the
+        connection only, not a running bridge."""
+        return await self._call("is_awake", self.robot, lambda r: r.is_awake())
 
     async def set_tts_language(self, language: str) -> None:
         """Set the text-to-speech language (e.g. 'English', 'French')."""
@@ -1230,6 +1448,10 @@ class NaoqiBridge:
             present = ", ".join(str(p.person_id) for p in people.people) or "nobody"
             raise ValueError(f"person {person_id} is not present; present: {present}")
         verb = "start_awareness"
+        self._running_robot()  # NotRunningError while stopped
+        self._require_capability(
+            verb, "awareness", "basic awareness (ALBasicAwareness)"
+        )
         self._require_free(verb)
         async with self._awareness_lock:
             current = self.awareness.value
@@ -1261,20 +1483,35 @@ class NaoqiBridge:
         """Run Naoqi's face detection for ``bridge.faces``, or stop it
         (specs/perception.md "Verbs")."""
         await self._perception_switch(
-            "set_face_detection", self._perception.set_faces, enabled
+            "set_face_detection",
+            self._perception.set_faces,
+            enabled,
+            "faces",
+            "face detection (ALFaceDetection)",
         )
 
     async def set_people_perception(self, enabled: bool) -> None:
         """Run Naoqi's people perception for ``bridge.people``, or stop it; stopped,
         everyone present leaves as ``"stopped"``."""
         await self._perception_switch(
-            "set_people_perception", self._perception.set_people, enabled
+            "set_people_perception",
+            self._perception.set_people,
+            enabled,
+            "people",
+            "people perception (ALPeoplePerception)",
         )
 
     async def _perception_switch(
-        self, verb: str, switch: Callable[[bool], Coroutine[Any, Any, None]], on: bool
+        self,
+        verb: str,
+        switch: Callable[[bool], Coroutine[Any, Any, None]],
+        on: bool,
+        capability: RobotCapability,
+        what: str,
     ) -> None:
-        _ = self.robot  # NotRunningError while stopped
+        self._running_robot()  # NotRunningError while stopped
+        if on:
+            self._require_capability(verb, capability, what)
         try:
             await switch(on)
         except Exception as e:
@@ -1336,7 +1573,7 @@ class NaoqiBridge:
     def _entry[T](self, kind: str, entries: Mapping[str, T], item_id: str) -> T:
         """The catalog entry ``item_id`` of ``kind``. ``NotRunningError`` while stopped;
         ``ValueError`` naming the known ids for an unknown one."""
-        _ = self.robot  # NotRunningError while stopped
+        self._running_robot()  # NotRunningError while stopped
         entry = entries.get(item_id)
         if entry is None:
             known = ", ".join(entries) or "none"

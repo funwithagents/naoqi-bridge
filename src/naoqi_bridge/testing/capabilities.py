@@ -16,6 +16,7 @@ import pytest
 
 if TYPE_CHECKING:
     from ..bridge import RobotInfo, RobotModel
+    from ..robot import RobotCapability
 
 logger = logging.getLogger(__name__)
 
@@ -133,10 +134,14 @@ def read_capability_settings(env: Mapping[str, str], target: str) -> CapabilityS
 
 
 class Catalog(Protocol):
-    """What the probe reads of a started bridge: its catalog, and which robot it is."""
+    """What the probe reads of a connected bridge: its catalog, which robot it is and
+    what it offers."""
 
     @property
     def robot_info(self) -> RobotInfo: ...
+
+    @property
+    def capabilities(self) -> frozenset[RobotCapability]: ...
 
     def get_dance_behaviors(self) -> list[Any]: ...
     def get_body_action_behaviors(self) -> list[Any]: ...
@@ -168,8 +173,8 @@ def _safely[T](what: str, read: Callable[[], T], absent: T) -> T:
 def probe_capabilities(
     session: Any, catalog: Catalog, *, owns_fake_audio: bool
 ) -> Probe:
-    """Probe the target over `session` (a connected `qi.Session`) and the catalog of a
-    bridge started on it. `owns_fake_audio`: the session started the sim, with the
+    """Probe the target over `session` (a connected `qi.Session`) and a bridge
+    connected to it: its catalog, which robot it is and what it offers. `owns_fake_audio`: the session started the sim, with the
     `fake` audio input, so a test can play into its microphone and put props in its
     world."""
     listed: frozenset[str] | None = _safely(
@@ -197,17 +202,20 @@ def probe_capabilities(
     elif listed is not None:
         caps.add("touch_sensors")  # a robot's sensors are physical
 
-    def source(device: str, service: str) -> bool:
+    def source(device: str, capability: RobotCapability) -> bool:
+        # A sim offers devices it may not feed: its own source keys say whether it
+        # does. Elsewhere, what the bridge read (specs/bridge.md "Capabilities"). An
+        # unreadable service list can't tell a sim from a robot: nothing is claimed.
         if on_sim:
             return memory(f"NaoqiSim/{device}/Source") != "none"
-        return service in services
+        return listed is not None and capability in catalog.capabilities
 
     probes: dict[str, Callable[[], bool]] = {
-        "audio_in": lambda: source("Audio", "ALAudioDevice"),
-        "camera": lambda: source("Camera", "ALVideoDevice"),
+        "audio_in": lambda: source("Audio", "audio_in"),
+        "camera": lambda: source("Camera", "camera"),
         # A sim reports a depth camera it never feeds (specs/depth_camera.md).
         "depth_camera": lambda: (
-            not on_sim and bool(session.service("ALVideoDevice").hasDepthCamera())
+            not on_sim and listed is not None and "depth_camera" in catalog.capabilities
         ),
         "dances": lambda: bool(catalog.get_dance_behaviors()),
         "body_actions": lambda: bool(catalog.get_body_action_behaviors()),

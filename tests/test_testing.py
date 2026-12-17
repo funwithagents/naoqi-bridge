@@ -13,7 +13,7 @@ import pytest
 
 from naoqi_bridge import NaoqiBridgeConfig, RobotInfo
 from naoqi_bridge.fake_robot import NAO_V5, PEPPER, FakeNaoqiRobot
-from naoqi_bridge.robot import RobotRead
+from naoqi_bridge.robot import CAPABILITIES, RobotCapability, RobotRead
 from naoqi_bridge.testing import (
     LiveTarget,
     live_bridge_dict,
@@ -88,6 +88,10 @@ class StubNaoqi:
         raise RuntimeError(f"no service {name}")
 
 
+# What a NAO V5 offers: everything but a depth camera.
+NAO_CAPABILITIES: frozenset[RobotCapability] = CAPABILITIES - {"depth_camera"}
+
+
 class StubCatalog:
     def __init__(
         self,
@@ -95,9 +99,12 @@ class StubCatalog:
         body_actions: int = 0,
         apps: int = 0,
         robot: RobotRead = NAO_V5,
+        capabilities: frozenset[RobotCapability] = NAO_CAPABILITIES,
     ) -> None:
         self._counts = (dances, body_actions, apps)
         self.robot_info = RobotInfo.from_read(robot)
+        # What the probe's bridge read at connect() (specs/bridge.md "Capabilities").
+        self.capabilities = capabilities
 
     def get_dance_behaviors(self) -> list[Any]:
         return [object()] * self._counts[0]
@@ -207,7 +214,9 @@ def test_a_stock_robot_meets_the_nao_profile():
 def test_a_robot_without_a_video_device_has_no_camera():
     services = [s for s in ROBOT_SERVICES if s != "ALVideoDevice"]
     probe = probe_capabilities(
-        StubNaoqi(services), StubCatalog(dances=1), owns_fake_audio=False
+        StubNaoqi(services),
+        StubCatalog(dances=1, capabilities=NAO_CAPABILITIES - {"camera"}),
+        owns_fake_audio=False,
     )
     assert "camera" not in probe.caps
     assert {"dances", "audio_in", "touch_sensors"} <= probe.caps
@@ -216,7 +225,7 @@ def test_a_robot_without_a_video_device_has_no_camera():
 def test_a_robot_with_a_depth_camera_offers_depth_camera():
     pepper = probe_capabilities(
         StubNaoqi(ROBOT_SERVICES, depth_camera=True),
-        StubCatalog(robot=PEPPER),
+        StubCatalog(robot=PEPPER, capabilities=CAPABILITIES),
         owns_fake_audio=False,
     )
     nao = probe_capabilities(
@@ -232,7 +241,7 @@ def test_a_sim_reporting_a_depth_camera_does_not_offer_one():
     # naoqi-sim's virtual robots report a depth camera that never serves a frame.
     probe = probe_capabilities(
         StubNaoqi(SIM_SERVICES, sim_memory("2.5.10.7"), depth_camera=True),
-        StubCatalog(robot=PEPPER),
+        StubCatalog(robot=PEPPER, capabilities=CAPABILITIES),
         owns_fake_audio=True,
     )
     assert "depth_camera" not in probe.caps

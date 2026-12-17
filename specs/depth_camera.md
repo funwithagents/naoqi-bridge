@@ -105,7 +105,8 @@ DepthCameraFeed()
 ### Lifecycle and the robot without one
 
 - **`bridge.depth_camera` exists from construction**, enabled or not, like `bridge.cameras` ([camera.md](camera.md) "The feed"), so a consumer wires itself before the session starts.
-- **`start()`** starts the depth feed after the colour cameras, when `streams.depth_camera.enabled` is set. **It first asks the robot** (`robot.has_depth_camera()`, `ALVideoDevice.hasDepthCamera()`), never its model ([robot.md](robot.md) "The robot"). A robot that has none fails `start()` with **`NotSupportedError`** ("this robot has no depth camera; disable streams.depth_camera"), and `start()` tears down what came up, as for any failed bring-up ([bridge.md](bridge.md) "Lifecycle"). The bridge never pretends: a config that asks for depth on a NAO is a mistake to report, not a stream to leave silently empty.
+- **`connect()` asks the robot first**, when `streams.depth_camera.enabled` is set: the `depth_camera` capability (`ALVideoDevice.hasDepthCamera()`, [bridge.md](bridge.md) "Capabilities"), never its model ([robot.md](robot.md) "The robot"). A robot that has none fails `connect()` with **`NotSupportedError`** ("this robot has no depth camera; disable streams.depth_camera") before anything is subscribed, and `connect()` tears down what came up, as for any failed connection ([bridge.md](bridge.md) "Construction and lifecycle"). The bridge never pretends: a config that asks for depth on a NAO is a mistake to report, not a stream to leave silently empty.
+- **`start()`** starts the depth feed after the colour cameras, when `streams.depth_camera.enabled` is set.
 - **A camera that answers but never serves** (a naoqi-sim) starts, then warns once after `CAMERA_DOWN_S` that nothing feeds it, as the colour feed does for a sim's unfed camera.
 - **`stop()`** stops the depth feed before the colour cameras: it cancels the task, publishes `None`, and unsubscribes on the robot.
 
@@ -146,21 +147,21 @@ class DepthCameraRead:
     transform: tuple[float, ...]       # ALMotion.getTransform("CameraDepth", FRAME_ROBOT, True)
 
 class NaoqiRobot(Protocol):
-    def has_depth_camera(self) -> bool: ...
+    def read_capabilities(self) -> frozenset[RobotCapability]: ...   # "depth_camera" in it: this robot has one
     def subscribe_depth_camera(self, resolution: DepthCameraResolution, fps: int) -> None: ...
     def read_depth_camera(self) -> DepthCameraRead | None: ...   # None: Naoqi returned no image
     def unsubscribe_depth_camera(self) -> None: ...
 ```
 
-- `RealNaoqiRobot`: `has_depth_camera` is `ALVideoDevice.hasDepthCamera()`. `subscribe_depth_camera` clears the stale handles of `NaoqiBridgeCameraDepth` (`_0` … `_6`, as for the colour cameras), then `subscribeCamera("NaoqiBridgeCameraDepth", 2, code, 17, fps)`. `read_depth_camera` is the colour read's three calls (`getImageRemote`, `getTransform("CameraDepth", 2, True)`, `releaseImage`) through the same private helper, and **checks what came back**: an image whose colorspace isn't 17, or whose buffer isn't `width × height × 2` bytes, is a failed read (`ValueError`, logged and retried by the feed), since Naoqi substitutes silently. `unsubscribe_depth_camera` gives the handle back; `close()` gives back one still held.
+- `RealNaoqiRobot`: `depth_camera` is in `read_capabilities()` when `ALVideoDevice.hasDepthCamera()` says so ([robot.md](robot.md) "The consumed slice"). `subscribe_depth_camera` clears the stale handles of `NaoqiBridgeCameraDepth` (`_0` … `_6`, as for the colour cameras), then `subscribeCamera("NaoqiBridgeCameraDepth", 2, code, 17, fps)`. `read_depth_camera` is the colour read's three calls (`getImageRemote`, `getTransform("CameraDepth", 2, True)`, `releaseImage`) through the same private helper, and **checks what came back**: an image whose colorspace isn't 17, or whose buffer isn't `width × height × 2` bytes, is a failed read (`ValueError`, logged and retried by the feed), since Naoqi substitutes silently. `unsubscribe_depth_camera` gives the handle back; `close()` gives back one still held.
 - Constants in `robot.py`: `DEPTH_CAMERA_INDEX = 2`, `DEPTH_CAMERA_NAME = "CameraDepth"`, `DEPTH_CAMERA_SUBSCRIBER_NAME = "NaoqiBridgeCameraDepth"`, `DEPTH_COLORSPACE = 17`. The resolution codes are the colour cameras'.
 
 ### `fake` backend support
 
-- `FakeNaoqiRobot.DEPTH_CAMERA: bool = False`: the fake is a NAO V5, which has none, so `has_depth_camera()` answers it. A test sets it on the class, as it sets `PEPPER`; the two are independent (a Pepper 1.8 has none either).
+- `FakeNaoqiRobot.CAPABILITIES` holds no `depth_camera`: the fake is a NAO V5, which has none. A test adds it on the class, as it sets `PEPPER`; the two are independent (a Pepper 1.8 has none either).
 - The depth camera is paced like the fake's colour cameras: a new frame every `camera_period_s` (the subscribed `1 / fps` while it is `"fps"`), the same one in between, frozen while it is `None`.
 - The image, deterministic and different frame to frame: row 0 has no reading (0); every other pixel is `1000 + 4000 · x / (width − 1) + index mod 256` mm, a ramp from 1 m on the left to 5 m on the right that the frame index shifts. `fov` and `transform` are the Pepper 1.8a's above (`FAKE_DEPTH_CAMERA_FOV`, `FAKE_DEPTH_CAMERA_TRANSFORM`).
-- `subscribe_depth_camera` and `unsubscribe_depth_camera` are recorded in `commands`; reads and `has_depth_camera()` are not.
+- `subscribe_depth_camera` and `unsubscribe_depth_camera` are recorded in `commands`; reads are not.
 
 ### The WebSocket server ([naoqi-websocket-server.md](naoqi-websocket-server.md))
 
@@ -179,15 +180,15 @@ The MCP server exposes no depth camera, as it exposes no colour camera ([camera.
 
 ### Testing ([testing.md](testing.md), [testing_support.md](testing_support.md))
 
-`tests/` on the fake (`DEPTH_CAMERA` set) and a stub `qi`:
+`tests/` on the fake (`depth_camera` among its `CAPABILITIES`) and a stub `qi`:
 - the feed publishes each new depth frame once, in order, `frame_id` from 1; `latest()` is `None` outside a session; `frames()` ends with it;
 - `depth` is a read-only `(height, width)` `uint16` view of `data` with the fake's values; `fov` and `camera_transform` are what the fake served;
 - `frames()` on a disabled depth camera raises `BridgeError` naming `streams.depth_camera.enabled`, on a stopped bridge `NotRunningError`;
 - the bridge subscribes the depth camera with the configured settings only when enabled, and gives it back at `stop()`;
-- a robot without one (the fake's default) fails `start()` with `NotSupportedError`, the robot closed and no subscription left;
+- a robot without one (the fake's default) fails `connect()`, and a `start()` that connects, with `NotSupportedError`, the robot closed and nothing subscribed;
 - a failing depth read keeps the last frame and warns once after a shortened `CAMERA_DOWN_S`;
 - the config: the default block, `qqvga` / `qvga` accepted, `vga` / `4vga` and a bad `fps` refused with their key paths;
-- on a stub `qi`: `has_depth_camera` asks `hasDepthCamera`; the subscription clears the stale handles then asks index 2 in colorspace 17; a read pulls the image, then `CameraDepth`'s pose, then releases; a buffer in another colorspace or of the wrong size is a `ValueError`;
+- on a stub `qi`: `read_capabilities` asks `hasDepthCamera`; the subscription clears the stale handles then asks index 2 in colorspace 17; a read pulls the image, then `CameraDepth`'s pose, then releases; a buffer in another colorspace or of the wrong size is a `ValueError`;
 - the WebSocket session sends a `DepthFrame` per published frame whose decoded data is the frame's.
 
 **Live tier.** A new probed capability, **`depth_camera`**: Naoqi serves depth frames. Absent on naoqi-sim (whose depth device is fed nothing, though it reports one), elsewhere `ALVideoDevice.hasDepthCamera()`. A test gated on it enables the depth camera at `qqvga`, 10 fps, waits up to 3 s for `latest()`, and asserts a 160×120 frame of `width × height × 2` bytes, a plausible pose (last row `0 0 0 1`, the sensor between 0.85 and 1.3 m on a Pepper), a field of view between 0.5 and 1.5 rad each way, readings on at least a tenth of the pixels and every reading under 10 m, and at least 5 frames in the next second; it records the rate and the share of pixels read. It runs on a real Pepper 1.8a only: not in CI, which has only sims. On the Pepper 1.8a (Dec 8, 2026, the head down at rest, Autonomous Life off), three runs gave 6, 7 and 7 fps at 10 asked, with readings on 75 to 77% of the pixels: the sensor serves somewhat below the rate asked at QQVGA (8 new frames a second pulled flat out at 10 asked, 18 at 30).
@@ -197,7 +198,7 @@ The MCP server exposes no depth camera, as it exposes no colour camera ([camera.
 - **[camera.md](camera.md):** the colour feeds, whose pull, lifecycle and failure handling the depth feed shares; `camera.py` holds both.
 - **[config.md](config.md):** the `streams.depth_camera` block; `DepthCameraStream`, `DepthCameraResolution`.
 - **[bridge.md](bridge.md):** `bridge.depth_camera`; its place in `start()` / `stop()`; `NotSupportedError` for a robot without one; `DepthFrame` exported from the front door.
-- **[robot.md](robot.md):** the four seam methods, `DepthCameraRead`, the constants; the fake's `DEPTH_CAMERA` and paced depth frames.
+- **[robot.md](robot.md):** the three seam methods and the `depth_camera` capability, `DepthCameraRead`, the constants; the fake's `CAPABILITIES` and paced depth frames.
 - **[naoqi-websocket-server.md](naoqi-websocket-server.md):** the `DepthFrame` message.
 - **[testing_support.md](testing_support.md):** the `depth_camera` capability.
 - **[sim.md](sim.md):** a sim reports a depth camera it never feeds.

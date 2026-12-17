@@ -345,6 +345,45 @@ def test_a_start_cancelled_while_connecting_stops_the_sim(
     assert machine.events == ["sim started", "sim stopped"]
 
 
+def test_a_connected_bridge_keeps_its_sim_across_sessions(
+    machine: Machine, robot: FakeNaoqiRobot
+):
+    # After an explicit connect(), stop() keeps the lease: two sessions, one sim.
+    bridge = _bridge()
+
+    async def scenario() -> list[str]:
+        await bridge.connect()
+        for _ in range(2):
+            await bridge.start()
+            await bridge.stop()
+        during = list(machine.events)
+        await bridge.disconnect()
+        return during
+
+    during = asyncio.run(scenario())
+    assert during == ["sim started", "robot connected"]
+    assert machine.events[2:] == ["robot closed", "sim stopped"]
+
+
+def test_start_and_stop_alone_release_the_sim_as_before(
+    machine: Machine, robot: FakeNaoqiRobot
+):
+    bridge = _bridge()
+
+    async def scenario() -> None:
+        await bridge.start()
+        await bridge.stop()
+
+    asyncio.run(scenario())
+    assert machine.events == [
+        "sim started",
+        "robot connected",
+        "robot closed",
+        "sim stopped",
+    ]
+    assert not bridge.connected
+
+
 def test_a_start_cancelled_while_the_sim_starts_leaves_nothing_running(
     machine: Machine, robot: FakeNaoqiRobot
 ):

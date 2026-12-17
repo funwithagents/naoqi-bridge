@@ -18,6 +18,7 @@ from typing import Any, Literal
 from .config import AudioChannel, CameraResolution, DepthCameraResolution
 from .robot import (
     AUDIO_SAMPLE_RATE,
+    CAPABILITIES,
     AudioCallback,
     AwarenessCallback,
     AwarenessKey,
@@ -31,6 +32,7 @@ from .robot import (
     PersonRead,
     PostureCallback,
     PostureKey,
+    RobotCapability,
     RobotConnectionError,
     RobotRead,
     TouchCallback,
@@ -397,11 +399,12 @@ class FakeNaoqiRobot:
     DEFAULT_SPEECH_DURATION_S = 1.0
     DEFAULT_POSTURE_DURATION_S = 2.0
     # Which robot it is (read_robot): a NAO V5; a test sets PEPPER on the class before
-    # the bridge starts, since the bridge reads it at start().
+    # the bridge connects, since the bridge reads it at connect().
     ROBOT: RobotRead = NAO_V5
-    # Whether it has a depth camera (has_depth_camera): a NAO V5 has none; a test sets
-    # True on the class for a Pepper 1.8a's, independently of ROBOT.
-    DEPTH_CAMERA: bool = False
+    # What it offers (read_capabilities): everything but a depth camera, as a NAO V5.
+    # A test sets it on the class, independently of ROBOT, to add the depth camera
+    # (a Pepper 1.8a's) or take a module away.
+    CAPABILITIES: frozenset[RobotCapability] = CAPABILITIES - {"depth_camera"}
 
     def __init__(self) -> None:
         self.commands: list[tuple[str, dict[str, Any]]] = []
@@ -481,6 +484,11 @@ class FakeNaoqiRobot:
 
     def read_robot(self) -> RobotRead:
         return self.ROBOT
+
+    def read_capabilities(self) -> frozenset[RobotCapability]:
+        if not self.connected:
+            raise RobotConnectionError("not connected")
+        return self.CAPABILITIES
 
     def close(self) -> None:
         self._record("close")
@@ -678,16 +686,11 @@ class FakeNaoqiRobot:
         with self._lock:
             self._cameras.pop(camera, None)
 
-    def has_depth_camera(self) -> bool:
-        if not self.connected:
-            raise RobotConnectionError("not connected")
-        return self.DEPTH_CAMERA
-
     def subscribe_depth_camera(
         self, resolution: DepthCameraResolution, fps: int
     ) -> None:
         self._record("subscribe_depth_camera", resolution=resolution, fps=fps)
-        if not self.DEPTH_CAMERA:  # as ALVideoDevice refuses a camera it doesn't have
+        if "depth_camera" not in self.CAPABILITIES:  # as ALVideoDevice refuses it
             raise RuntimeError(
                 "ALVideoDevice refused to subscribe NaoqiBridgeCameraDepth"
             )

@@ -350,10 +350,19 @@ def test_the_probe_connects_reads_the_robot_and_disconnects_quietly(
         "Connected to the fake robot (a NAO (Nao 5.0.0), motors off), then disconnected."
     )
     (robot,) = built
-    names = [name for name, _ in robot.commands]
-    assert names[0] == "connect" and names[-1] == "close"
-    # Quiet: nothing that moves the robot or subscribes a stream.
-    assert not {"start_awareness", "subscribe_audio", "subscribe_camera"} & set(names)
+    # A connection: nothing that moves the robot or subscribes anything, the
+    # enabled streams included.
+    assert [name for name, _ in robot.commands] == ["connect", "close"]
+
+
+def test_the_probe_reports_a_stream_the_robot_cannot_serve() -> None:
+    # The fake is a NAO V5: no depth camera, which a connection checks.
+    outcome = setup.probe({"streams": {"depth_camera": {"enabled": True}}})
+    assert outcome["ok"] is False
+    assert outcome["message"] == (
+        "Could not connect to the fake robot: this robot has no depth camera; "
+        "disable streams.depth_camera"
+    )
 
 
 def test_the_probe_reports_a_problem_or_a_failure_and_never_raises() -> None:
