@@ -1073,9 +1073,7 @@ class NaoqiBridge:
     async def read_state(self) -> RobotState:
         """The robot's state, as NAOqi answers it, and the eyes' colour the bridge last
         set (specs/state.md). A read: no motors needed, never ``BusyError``."""
-        robot = self.robot
         read = await self._act("read_state", lambda r: r.read_state())
-        del robot
         return RobotState.from_read(read, self._eyes)
 
     async def set_volume(self, volume: int) -> None:
