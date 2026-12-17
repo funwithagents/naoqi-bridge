@@ -82,7 +82,7 @@ A live test says what it needs with `@pytest.mark.requires(...)`, never which ta
 | A body action and a reaction run to their end; cancelling a body action | `room_to_move`, `body_actions` |
 | `stop_dance`; cancelling a dance (both cases) | `room_to_move`, `dances` |
 | An app runs until `stop_app` ends it; cancelling `run_app` stops it on the robot (new: the app verbs have no live test yet) | `room_to_move`, `apps` |
-| The WebSocket server, whose connect ritual wakes the robot | `room_to_move`, `audio_in` |
+| The WebSocket server, whose `state` block wakes the robot while its client is attached | `room_to_move`, `audio_in` |
 | `test_live_sim.py`: the `sim` backend's own rules against the session's sim | `sim` |
 | `test_live_viewer.py`: the bridge's viewer opens and closes ([viewer.md](viewer.md)) | `display` |
 
