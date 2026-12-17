@@ -244,7 +244,7 @@ The bridge is the focus, so the examples are bridge configs, one per way of runn
 
 Every profile but `full.json` streams the joints (0.2 s), the front microphone and the top camera (`qvga`, 10 fps; the bottom camera present and off), with faces and people perception on.
 
-`examples/server_configs/` holds two server configs on the simulated Nao: `mcp-sim.json` (no stream) and `websocket-sim.json` (the streams above). Another robot is a profile pasted as the `bridge` block; the server pages ([docs/servers/](../docs/servers/mcp-server.md)) show the real robot's.
+`examples/server_configs/` holds two server configs on the simulated Nao: `mcp-sim.json` (no stream) and `websocket-sim.json` (the streams above, and a `state` block waking the robot with breathing on, applied while a client is attached). Another robot is a profile pasted as the `bridge` block; the server pages ([docs/servers/](../docs/servers/mcp-server.md)) show the real robot's.
 
 ## Open questions
 

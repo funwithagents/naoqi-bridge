@@ -579,13 +579,16 @@ def test_the_mcp_server_config_loads():
     NaoqiMcpServerConfig.from_json_file(SERVER_CONFIGS / "mcp-sim.json")
 
 
-def test_the_websocket_server_config_loads_with_every_stream():
-    streams = NaoqiWebsocketServerConfig.from_json_file(
+def test_the_websocket_server_config_loads_with_its_streams_and_state():
+    bridge = NaoqiWebsocketServerConfig.from_json_file(
         SERVER_CONFIGS / "websocket-sim.json"
-    ).bridge.streams
+    ).bridge
+    streams = bridge.streams
     assert streams.joints.enabled and streams.audio.enabled
     assert streams.cameras.top == CameraStream(enabled=True, resolution="qvga", fps=10)
     assert not streams.cameras.bottom.enabled
+    # What the server's old connect ritual did, now the config's, per client.
+    assert (bridge.state.awake, bridge.state.breathing) == (True, {"Body": True})
 
 
 # --- The exclusive block (specs/config.md "The `exclusive` block") ------------

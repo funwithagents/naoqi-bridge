@@ -1,6 +1,7 @@
 """The WebSocket server (specs/naoqi-websocket-server.md) on the ``fake`` backend: the
-JSON protocol through ``ClientSession`` over an in-memory connection, and the
-listener / single-client policy through ``NaoqiWebsocketServer`` on a loopback socket.
+JSON protocol through ``ClientSession`` over an in-memory connection, the listener /
+single-client policy through ``NaoqiWebsocketServer`` on a loopback socket, and the CLI
+as a subprocess.
 
 No robot or external network needed. Async runs via ``asyncio.run``.
 """
@@ -10,9 +11,15 @@ import base64
 import io
 import json
 import logging
+import signal
 import socket as socket_module
+import subprocess
+import sys
+import threading
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
 
@@ -23,7 +30,6 @@ from PIL import Image
 
 from naoqi_bridge import naoqi_websocket_server
 from naoqi_bridge.bridge import NaoqiBridge
-from naoqi_bridge.camera import DepthFrame
 from naoqi_bridge.config import (
     AudioStream,
     CameraStream,
@@ -31,6 +37,7 @@ from naoqi_bridge.config import (
     DepthCameraStream,
     JointsStream,
     NaoqiBridgeConfig,
+    StateSettings,
     StreamSettings,
 )
 from naoqi_bridge.fake_robot import (
@@ -65,6 +72,13 @@ NAOQI_STATE = {
 }
 TOUCH_ONLY = NaoqiWebsocketServerConfig(  # no stream switched on: touch is always on
     bridge=NaoqiBridgeConfig(),
+    server=LOOPBACK,
+)
+# What the old connect ritual did, now the config's: awake and breathing per client.
+AWAKE = NaoqiWebsocketServerConfig(
+    bridge=NaoqiBridgeConfig(
+        state=StateSettings(awake=True, breathing={"Body": True}),
+    ),
     server=LOOPBACK,
 )
 ALL_STREAMS = NaoqiWebsocketServerConfig(
@@ -144,16 +158,27 @@ def fake(bridge: NaoqiBridge) -> FakeNaoqiRobot:
     return robot
 
 
+@asynccontextmanager
+async def connected(config: NaoqiWebsocketServerConfig) -> AsyncIterator[NaoqiBridge]:
+    """A bridge connected as the server connects it at launch: each session runs it."""
+    bridge = NaoqiBridge(config.bridge)
+    await bridge.connect()
+    try:
+        yield bridge
+    finally:
+        await bridge.disconnect()
+
+
 def session(
     incoming: Sequence[dict[str, Any] | str],
     answers: int,
     config: NaoqiWebsocketServerConfig = TOUCH_ONLY,
 ) -> tuple[MemorySocket, list[str]]:
-    """Serve one in-memory client over a started bridge; the robot calls it made."""
+    """Serve one in-memory client over a connected bridge; the robot calls it made."""
     socket = MemorySocket(incoming, answers)
 
     async def run() -> list[str]:
-        async with NaoqiBridge(config.bridge) as bridge:
+        async with connected(config) as bridge:
             robot = fake(bridge)
             await ClientSession(bridge, config, socket).serve()
         return [name for name, _ in robot.commands]
@@ -164,24 +189,73 @@ def session(
 # --- the protocol, over an in-memory connection -------------------------------
 
 
-def test_a_client_session_readies_then_rests_the_robot():
-    socket, robot_calls = session([], answers=0)
-    assert socket.of("NaoqiState") == [NAOQI_STATE]
-    assert robot_calls[robot_calls.index("fade_eyes") :][:3] == [
-        "fade_eyes",
-        "wake_up",
-        "set_breathing",
-    ]
-    assert robot_calls[-7:] == [
-        "fade_eyes",
-        "set_breathing",
-        "rest",
-        "unsubscribe_awareness",
-        "unsubscribe_touch",
-        "unsubscribe_posture",
-        "close",
-    ]
+def test_a_client_session_runs_the_bridge_and_puts_the_robot_back():
+    async def run() -> tuple[MemorySocket, list[bool], list[str], FakeNaoqiRobot]:
+        async with connected(AWAKE) as bridge:
+            robot = fake(bridge)
+            socket = MemorySocket([command("c1", "Say", text="Hi")], answers=1)
+            during: list[bool] = []
+            original = socket.send
+
+            async def send(message: str) -> None:  # what the robot is at NaoqiState
+                if '"NaoqiState"' in message:
+                    during.extend(
+                        [bridge.running, robot.awake, robot.breathing["Head"]]
+                    )
+                await original(message)
+
+            socket.send = send  # type: ignore[method-assign]
+            await ClientSession(bridge, AWAKE, socket).serve()
+            after = [bridge.running, bridge.connected]
+            return socket, during + after, [name for name, _ in robot.commands], robot
+
+    socket, flags, robot_calls, robot = asyncio.run(run())
+    assert socket.sent[0] == {"id": "NaoqiState", "data": NAOQI_STATE}  # the first
+    assert flags == [True, True, True, False, True]  # running, then connected only
+    assert not robot.awake and not any(robot.breathing.values())  # put back as found
+    assert "fade_eyes" not in robot_calls  # no ritual: only the state block
     assert socket.closed
+
+
+def test_nothing_reaches_the_client_before_naoqi_state():
+    socket, _ = session([], answers=0, config=AWAKE)
+    ids = [m["id"] for m in socket.sent]
+    assert ids[0] == "NaoqiState" and "Log" in ids
+
+
+def test_a_failed_start_is_told_to_the_client_and_the_connection_closed(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def broken_camera(self: FakeNaoqiRobot, *args: object) -> None:
+        raise RuntimeError("camera busy")
+
+    monkeypatch.setattr(FakeNaoqiRobot, "subscribe_camera", broken_camera)
+    config = NaoqiWebsocketServerConfig(
+        bridge=NaoqiBridgeConfig(
+            streams=StreamSettings(
+                cameras=CameraStreams(top=CameraStream(enabled=True))
+            )
+        ),
+        server=LOOPBACK,
+    )
+
+    async def run() -> tuple[MemorySocket, bool]:
+        async with connected(config) as bridge:
+            socket = MemorySocket([], until=lambda s: s.closed)
+            await ClientSession(bridge, config, socket).serve()
+            return socket, bridge.connected
+
+    socket, still_connected = asyncio.run(run())
+    assert socket.sent[0]["data"] == {
+        **NAOQI_STATE,
+        "connected": False,
+        "robot": None,
+    }
+    [error] = [m for m in socket.of("Log") if m["logLevel"] == "ERROR"]
+    assert error["log"].startswith("Could not start the robot session:")
+    assert "camera busy" in error["log"]
+    assert socket.closed
+    assert still_connected  # the next client may try again
 
 
 def test_commands_answer_with_their_uuid_and_result():
@@ -201,37 +275,6 @@ def test_commands_answer_with_their_uuid_and_result():
     assert "say" in robot_calls
 
 
-def test_a_failed_ritual_step_is_a_warning_and_the_session_goes_on(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    def broken_wake_up(self: FakeNaoqiRobot) -> None:
-        raise RuntimeError("motors too hot")
-
-    monkeypatch.setattr(FakeNaoqiRobot, "wake_up", broken_wake_up)
-    socket, robot_calls = session([command("c1", "Say", text="Hello")], answers=1)
-    [ended] = socket.of("CommandEnded")
-    assert ended["resultType"] == "Success"
-    assert {
-        "log": "Session ritual step skipped: wake_up failed: motors too hot",
-        "logLevel": "WARNING",
-    } in socket.of("Log")
-    # The steps after the failed one still ran: breathing on, refused with the motors
-    # off, then the whole disconnect ritual.
-    assert {
-        "log": "Session ritual step skipped: set_breathing_enabled: the motors are "
-        "off; call wake_up() first",
-        "logLevel": "WARNING",
-    } in socket.of("Log")
-    assert robot_calls.count("set_breathing") == 1
-    assert robot_calls[-5:] == [
-        "rest",
-        "unsubscribe_awareness",
-        "unsubscribe_touch",
-        "unsubscribe_posture",
-        "close",
-    ]
-
-
 def test_every_command_result_carries_the_four_keys():
     socket, _ = session(
         [command("c9", "Fly"), command("c8", "Say")],  # unknown; missing `text`
@@ -243,7 +286,67 @@ def test_every_command_result_carries_the_four_keys():
         for r in ended.values()
     )
     assert ended["c9"]["resultType"] == "Error" and "Fly" in ended["c9"]["message"]
-    assert ended["c8"]["resultType"] == "Error" and "text" in ended["c8"]["message"]
+    assert ended["c8"] == {
+        "commandUuid": "c8",
+        "resultType": "Error",
+        "message": "commandData is missing 'text'",
+        "data": None,
+    }
+
+
+def test_command_data_is_checked_not_coerced():
+    socket, robot_calls = session(
+        [
+            command("c1", "SetBreathingEnabled", enabled="false", chainName="Body"),
+            command("c2", "Say", text=42),
+            command("c3", "StartAwareness", personId=True),
+            {
+                "id": "Command",
+                "data": {"commandUuid": "c4", "commandId": "Say", "commandData": []},
+            },
+        ],
+        answers=4,
+        config=AWAKE,
+    )
+    ended = {r["commandUuid"]: r["message"] for r in socket.of("CommandEnded")}
+    assert ended == {
+        "c1": "commandData.enabled must be a boolean, got 'false'",
+        "c2": "commandData.text must be a string, got 42",
+        "c3": "commandData.personId must be an integer, got True",
+        "c4": "commandData must be an object, got []",
+    }
+    # Breathing was turned on by the state block only, never by the "false".
+    assert robot_calls.count("say") == 0
+    assert "start_awareness" not in robot_calls
+
+
+def test_start_awareness_leaves_null_and_missing_modes_to_the_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(FakeNaoqiRobot, "CAPABILITIES", CAPABILITIES)
+
+    async def run() -> tuple[MemorySocket, list[dict[str, Any]]]:
+        async with connected(TOUCH_ONLY) as bridge:
+            robot = fake(bridge)
+            socket = MemorySocket(
+                [command("a1", "StartAwareness", engagementMode=None)], answers=1
+            )
+            await ClientSession(bridge, TOUCH_ONLY, socket).serve()
+            started = [
+                args for name, args in robot.commands if name == "start_awareness"
+            ]
+            return socket, started
+
+    socket, started = asyncio.run(run())
+    [ended] = socket.of("CommandEnded")
+    assert (ended["resultType"], ended["message"]) == ("Success", "")
+    assert started[0] == {"engagement_mode": "Unengaged", "tracking_mode": "Head"}
+
+
+def test_a_command_logs_reach_the_client_before_its_result():
+    socket, _ = session([command("c1", "Say", text="Hello")], answers=1)
+    ids = [m["id"] if m["id"] != "Log" else m["data"]["log"] for m in socket.sent]
+    assert ids.index("command 'Say' ended: Success") < ids.index("CommandEnded")
 
 
 def test_bad_messages_are_reported_and_the_session_goes_on():
@@ -281,16 +384,14 @@ def test_catalog_commands_use_camel_case_payloads():
 
 def test_a_stop_command_ends_a_running_dance():
     async def run() -> MemorySocket:
-        async with NaoqiBridge(TOUCH_ONLY.bridge) as bridge:
+        async with connected(AWAKE) as bridge:
             robot = fake(bridge)
             robot.behavior_duration_s = 5.0
             socket = MemorySocket(
                 [command("d1", "Dance", danceId="eagle-dance")],
                 answers=2,
             )
-            serving = asyncio.create_task(
-                ClientSession(bridge, TOUCH_ONLY, socket).serve()
-            )
+            serving = asyncio.create_task(ClientSession(bridge, AWAKE, socket).serve())
             await wait_until(lambda: "eagle-dance" in robot.running_behaviors)
             socket.push(command("d2", "StopDance", danceId="eagle-dance"))
             async with asyncio.timeout(2.0):
@@ -304,7 +405,7 @@ def test_a_stop_command_ends_a_running_dance():
 
 def test_touch_events_are_streamed_only_during_the_session():
     async def run() -> tuple[MemorySocket, int]:
-        async with NaoqiBridge(TOUCH_ONLY.bridge) as bridge:
+        async with connected(TOUCH_ONLY) as bridge:
             robot = fake(bridge)
             socket = MemorySocket([], until=lambda s: bool(s.of("Touch")))
             serving = asyncio.create_task(
@@ -329,31 +430,136 @@ def test_a_session_closed_while_opening_streams_nothing(
     wake_up = FakeNaoqiRobot.wake_up
 
     def slow_wake_up(self: FakeNaoqiRobot) -> None:
-        time.sleep(0.3)  # the opening ritual is still going when the session closes
+        time.sleep(0.3)  # start() is still applying the state when the session closes
         wake_up(self)
 
-    async def run() -> MemorySocket:
+    async def run() -> tuple[MemorySocket, bool, bool]:
         monkeypatch.setattr(FakeNaoqiRobot, "wake_up", slow_wake_up)
-        async with NaoqiBridge(TOUCH_ONLY.bridge) as bridge:
+        async with connected(AWAKE) as bridge:
             socket = MemorySocket([], until=lambda s: s.closed)
-            session = ClientSession(bridge, TOUCH_ONLY, socket)
+            session = ClientSession(bridge, AWAKE, socket)
             serving = asyncio.create_task(session.serve())
             await asyncio.sleep(0.1)
-            await session.close()
+            await session.close()  # waits for start(), then stops the bridge
+            running, awake = bridge.running, fake(bridge).awake
             async with asyncio.timeout(2.0):
                 await serving
             fake(bridge).touch("MiddleTactilTouched", 1.0)  # after the session
             await asyncio.sleep(0.05)
-        return socket
+        return socket, running, awake
 
-    socket = asyncio.run(run())
+    socket, running, awake = asyncio.run(run())
     assert socket.closed
-    assert socket.of("Touch") == []
+    assert socket.sent == []  # not even NaoqiState
+    assert (running, awake) == (False, False)  # the robot put back
+
+
+def test_a_session_closed_before_it_began_never_starts_the_bridge():
+    async def run() -> tuple[MemorySocket, list[str]]:
+        async with connected(AWAKE) as bridge:
+            robot = fake(bridge)
+            robot.commands.clear()
+            socket = MemorySocket([])
+            session = ClientSession(bridge, AWAKE, socket)
+            await session.close()
+            await session.serve()
+            return socket, [name for name, _ in robot.commands]
+
+    socket, robot_calls = asyncio.run(run())
+    assert socket.closed and socket.sent == []
+    assert "wake_up" not in robot_calls
+
+
+def test_a_dance_in_flight_is_stopped_when_its_client_leaves():
+    async def run() -> tuple[list[str], list[str], float]:
+        async with connected(AWAKE) as bridge:
+            robot = fake(bridge)
+            robot.behavior_duration_s = 30.0
+            socket = MemorySocket(
+                [command("d1", "Dance", danceId="eagle-dance")],
+                until=lambda s: s.closed,
+            )
+            session = ClientSession(bridge, AWAKE, socket)
+            serving = asyncio.create_task(session.serve())
+            await wait_until(lambda: "eagle-dance" in robot.running_behaviors)
+            began = time.monotonic()
+            await session.close()
+            took = time.monotonic() - began
+            await serving
+            return robot.running_behaviors, [n for n, _ in robot.commands], took
+
+    playing, robot_calls, took = asyncio.run(run())
+    assert playing == []
+    assert "stop_behavior" in robot_calls
+    assert robot_calls.index("stop_behavior") < len(robot_calls) - robot_calls[
+        ::-1
+    ].index("rest")  # stopped before the robot was put to rest
+    assert took < 5.0
+
+
+def test_a_command_sent_during_a_close_is_not_run(monkeypatch: pytest.MonkeyPatch):
+    rest = FakeNaoqiRobot.rest
+
+    def slow_rest(self: FakeNaoqiRobot) -> None:
+        time.sleep(0.3)  # the close is putting the robot back
+        rest(self)
+
+    async def run() -> list[str]:
+        monkeypatch.setattr(FakeNaoqiRobot, "rest", slow_rest)
+        async with connected(AWAKE) as bridge:
+            robot = fake(bridge)
+            socket = MemorySocket([], until=lambda s: s.closed)
+            session = ClientSession(bridge, AWAKE, socket)
+            serving = asyncio.create_task(session.serve())
+            await wait_until(lambda: bool(socket.of("NaoqiState")))
+            closing = asyncio.create_task(session.close())
+            await asyncio.sleep(0.1)
+            socket.push(command("late", "Say", text="too late"))
+            await closing
+            await serving
+            return [name for name, _ in robot.commands]
+
+    assert "say" not in asyncio.run(run())
+
+
+def test_a_stream_that_fails_is_reported_and_the_session_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def broken_encode(frame: object) -> bytes:
+        raise ValueError("bad frame")
+
+    monkeypatch.setattr(naoqi_websocket_server, "encode_jpeg", broken_encode)
+    config = NaoqiWebsocketServerConfig(
+        bridge=NaoqiBridgeConfig(
+            streams=StreamSettings(
+                cameras=CameraStreams(top=CameraStream(enabled=True, fps=30))
+            )
+        ),
+        server=LOOPBACK,
+    )
+    report = {
+        "log": "The top camera stream stopped: ValueError('bad frame')",
+        "logLevel": "ERROR",
+    }
+    # Open until the report and the answer to a command sent after it have come.
+    socket = MemorySocket([], answers=1, until=lambda s: report in s.of("Log"))
+
+    async def run() -> None:
+        async with connected(config) as bridge:
+            serving = asyncio.create_task(ClientSession(bridge, config, socket).serve())
+            await wait_until(lambda: report in socket.of("Log"))
+            socket.push(command("c1", "Say", text="still here"))
+            await serving
+
+    asyncio.run(run())
+    assert socket.of("Frame") == []
+    [ended] = socket.of("CommandEnded")
+    assert ended["resultType"] == "Success"
 
 
 def test_joints_and_audio_stream_to_the_client_during_its_session():
     async def run() -> tuple[MemorySocket, int]:
-        async with NaoqiBridge(ALL_STREAMS.bridge) as bridge:
+        async with connected(ALL_STREAMS) as bridge:
             fake(bridge).audio_chunk_s = 0.01
             socket = MemorySocket(
                 [],
@@ -397,7 +603,7 @@ def test_frames_of_the_enabled_camera_stream_as_jpeg_during_the_session():
     )
 
     async def run() -> tuple[MemorySocket, int, int]:
-        async with NaoqiBridge(config.bridge) as bridge:
+        async with connected(config) as bridge:
             socket = MemorySocket([], until=lambda s: len(s.of("Frame")) >= 3)
             await ClientSession(bridge, config, socket).serve()
             sent_at_close = len(socket.sent)
@@ -436,19 +642,17 @@ def test_depth_frames_stream_as_raw_millimetres_during_the_session(
         server=LOOPBACK,
     )
 
-    async def run() -> tuple[MemorySocket, DepthFrame]:
-        async with NaoqiBridge(config.bridge) as bridge:
+    async def run() -> MemorySocket:
+        async with connected(config) as bridge:
             socket = MemorySocket([], until=lambda s: len(s.of("DepthFrame")) >= 3)
             await ClientSession(bridge, config, socket).serve()
-            latest = bridge.depth_camera.latest()
-            assert latest is not None
-        return socket, latest
+        return socket
 
-    socket, latest = asyncio.run(run())
+    socket = asyncio.run(run())
     assert socket.of("Frame") == []  # no colour camera is on
     frames = socket.of("DepthFrame")
     ids = [f["frameId"] for f in frames]
-    assert ids == sorted(set(ids)) and ids[-1] <= latest.frame_id  # each frame once
+    assert ids == sorted(set(ids))  # each frame once
     frame = frames[-1]
     assert (frame["width"], frame["height"]) == (160, 120)
     assert (frame["format"], frame["unit"]) == ("uint16le", "mm")
@@ -466,7 +670,7 @@ def test_a_second_client_replaces_the_first_one_cleanly(
     caplog: pytest.LogCaptureFixture,
 ):
     async def run() -> tuple[MemorySocket, MemorySocket, list[str]]:
-        server = NaoqiWebsocketServer(TOUCH_ONLY)
+        server = NaoqiWebsocketServer(AWAKE)
         assert await server.start_connection()
         robot = fake(server.naoqi_bridge)
         first = MemorySocket([], until=lambda s: s.closed)
@@ -482,11 +686,89 @@ def test_a_second_client_replaces_the_first_one_cleanly(
 
     first, second, robot_calls = asyncio.run(run())
     assert first.closed and second.closed
-    # The first client is reset (rest) before the second is readied (wake_up).
+    # The first client's robot is put back (rest) before the second's start (wake_up).
     assert robot_calls.index("rest") < robot_calls.index("wake_up")
     assert robot_calls.count("rest") == 2
     assert second.of("NaoqiState") == [NAOQI_STATE]
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def slow_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A close that takes a while to put the robot back."""
+    rest = FakeNaoqiRobot.rest
+
+    def slow(self: FakeNaoqiRobot) -> None:
+        time.sleep(0.3)
+        rest(self)
+
+    monkeypatch.setattr(FakeNaoqiRobot, "rest", slow)
+
+
+async def first_client_leaving(server: NaoqiWebsocketServer) -> asyncio.Task[None]:
+    """A first client, served, then leaving: its close has begun on return."""
+    leave = asyncio.Event()
+    first = MemorySocket([], until=lambda s: leave.is_set())
+    serving = asyncio.create_task(server.attach(first))
+    await wait_until(lambda: bool(first.of("NaoqiState")))
+    leave.set()
+    await asyncio.sleep(0.05)
+    return serving
+
+
+def test_a_client_arriving_during_a_close_finds_the_robot_readied_and_kept(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    slow_rest(monkeypatch)
+
+    async def run() -> tuple[bool, bool, list[str]]:
+        server = NaoqiWebsocketServer(AWAKE)
+        assert await server.start_connection()
+        robot = fake(server.naoqi_bridge)
+        first_serving = await first_client_leaving(server)
+        robot.commands.clear()
+        second = MemorySocket([], until=lambda s: s.closed)
+        serving = asyncio.create_task(server.attach(second))
+        await wait_until(lambda: bool(second.of("NaoqiState")), timeout=5.0)
+        await asyncio.sleep(0.5)  # longer than a rest: nothing of the close left
+        awake, live = robot.awake, not second.closed
+        calls = [name for name, _ in robot.commands]
+        await server.stop_connection()
+        await asyncio.gather(first_serving, serving)
+        return awake, live, calls
+
+    awake, live, calls = asyncio.run(run())
+    assert (awake, live) == (True, True)
+    assert calls.index("rest") < calls.index("wake_up")  # put back, then readied
+
+
+def test_two_clients_arriving_during_a_close_are_served_one_after_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    slow_rest(monkeypatch)
+
+    async def run() -> tuple[bool, bool, MemorySocket]:
+        server = NaoqiWebsocketServer(AWAKE)
+        assert await server.start_connection()
+        first_serving = await first_client_leaving(server)
+        second = MemorySocket([], until=lambda s: s.closed)
+        third = MemorySocket([], until=lambda s: s.closed)
+        serving = [
+            asyncio.create_task(server.attach(second)),
+            asyncio.create_task(server.attach(third)),
+        ]
+        await wait_until(lambda: bool(third.of("NaoqiState")), timeout=5.0)
+        served = server.session
+        second_closed, third_live = (
+            second.closed,
+            served is not None and not served.closed,
+        )
+        await server.stop_connection()
+        await asyncio.gather(first_serving, *serving)
+        return second_closed, third_live, third
+
+    second_closed, third_live, third = asyncio.run(run())
+    assert (second_closed, third_live) == (True, True)
+    assert third.of("NaoqiState") == [NAOQI_STATE]
 
 
 def test_the_listener_serves_a_real_websocket_client_on_the_configured_host():
@@ -528,9 +810,27 @@ def test_stopping_the_server_ends_the_client_and_the_bridge():
         await server.stop_connection()
         async with asyncio.timeout(2.0):
             await serving
-        return socket.closed, server.address is None, server.naoqi_bridge.running
+        return socket.closed, server.address is None, server.naoqi_bridge.connected
 
     assert asyncio.run(run()) == (True, True, False)
+
+
+def test_the_bridge_is_connected_between_clients_and_streams_nothing():
+    async def run() -> tuple[list[object], list[object], list[str]]:
+        server = NaoqiWebsocketServer(ALL_STREAMS)
+        assert await server.start_connection()
+        bridge = server.naoqi_bridge
+        idle = [bridge.connected, bridge.running, bridge.joints.value]
+        socket = MemorySocket([], until=lambda s: bool(s.of("Joints")))
+        await server.attach(socket)
+        after = [bridge.connected, bridge.running, bridge.joints.value]
+        await server.stop_connection()
+        return idle, after, [m["id"] for m in socket.sent]
+
+    idle, after, ids = asyncio.run(run())
+    assert idle == [True, False, None]  # connected, not running, no joints
+    assert after == [True, False, None]  # the same once the client has left
+    assert "Joints" in ids  # streamed while the client was there
 
 
 def test_an_unreachable_robot_is_reported_not_raised():
@@ -609,5 +909,108 @@ def test_a_port_already_in_use_fails_the_start_and_stops_the_bridge(
             started = asyncio.run(server.start_connection())
     assert started is False
     assert server.address is None
-    assert not server.naoqi_bridge.running
+    assert not server.naoqi_bridge.connected
     assert any(f"Could not listen on 127.0.0.1:{port}" in m for m in caplog.messages)
+
+
+# --- the CLI, as a subprocess ------------------------------------------------
+
+
+@pytest.fixture
+def cli_config(tmp_path: Path) -> Path:
+    path = tmp_path / "server.json"
+    path.write_text(json.dumps({"server": {"host": "127.0.0.1", "port": 0}}))
+    return path
+
+
+class Cli:
+    """``naoqi-websocket-server`` on the fake, its log lines read as they come."""
+
+    def __init__(self, config: Path, stdin: int) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "naoqi_bridge.naoqi_websocket_server"]
+            + ["--config", str(config)],
+            stdin=stdin,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.lines: list[str] = []
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+
+    def _read(self) -> None:
+        assert self.process.stderr is not None
+        for line in self.process.stderr:
+            self.lines.append(line)
+
+    def wait_for(self, text: str, timeout: float = 30.0) -> None:
+        deadline = time.monotonic() + timeout
+        while not any(text in line for line in self.lines):
+            assert self.process.poll() is None, "".join(self.lines)
+            assert time.monotonic() < deadline, "".join(self.lines)
+            time.sleep(0.05)
+
+    def wait_for_exit_lines(self) -> None:
+        """Every line the process wrote, once it has exited."""
+        self._reader.join(timeout=5)
+
+    def end(self, signum: int) -> int:
+        """Send ``signum`` and wait for the exit; the server's output if it fails."""
+        self.process.send_signal(signum)
+        code = self.process.wait(timeout=15)
+        self._reader.join(timeout=5)
+        assert code == 0, f"exit {code}:\n" + "".join(self.lines)
+        return code
+
+
+@pytest.fixture
+def cli(cli_config: Path) -> Iterator[Callable[[int], Cli]]:
+    started: list[Cli] = []
+
+    def start(stdin: int) -> Cli:
+        started.append(Cli(cli_config, stdin))
+        return started[-1]
+
+    yield start
+    for one in started:
+        if one.process.poll() is None:
+            one.process.kill()
+            one.process.wait()
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+
+
+@posix_only
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_the_cli_stops_the_server_cleanly_on_a_signal(
+    cli: Callable[[int], Cli], signum: int
+):
+    server = cli(subprocess.PIPE)  # a terminal that never sends Enter
+    server.wait_for("WebSocket server listening on")
+    assert server.end(signum) == 0
+    assert any("Stopping the WebSocket server" in line for line in server.lines)
+    assert not any("Traceback" in line for line in server.lines)
+
+
+@posix_only
+def test_the_cli_without_stdin_runs_until_a_signal(cli: Callable[[int], Cli]):
+    server = cli(subprocess.DEVNULL)  # a service: stdin closed at once
+    server.wait_for("No terminal on stdin")
+    time.sleep(0.3)
+    assert server.process.poll() is None  # still serving, not dead of an EOFError
+    assert server.end(signal.SIGTERM) == 0
+    assert any("Stopping the WebSocket server" in line for line in server.lines)
+
+
+def test_the_cli_stops_the_server_cleanly_on_enter(cli: Callable[[int], Cli]):
+    server = cli(subprocess.PIPE)
+    server.wait_for("WebSocket server listening on")
+    stdin = server.process.stdin
+    assert stdin is not None
+    stdin.write("\n")
+    stdin.flush()
+    assert server.process.wait(timeout=15) == 0, "".join(server.lines)
+    server.wait_for_exit_lines()
+    assert any("Stopping the WebSocket server" in line for line in server.lines)

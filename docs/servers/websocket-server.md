@@ -7,7 +7,7 @@
 One option, `--config`: a JSON file with the bridge's config under `bridge` and the server's under `server` ([../reference/configuration.md](../reference/configuration.md#server-configs)). The server streams to its client every stream the `bridge` block enables, touch always, so enable there what the client should receive.
 
 ```
-uv run naoqi-websocket-server --config examples/server_configs/websocket-sim.json   # the simulator, started for you, every stream on
+uv run naoqi-websocket-server --config examples/server_configs/websocket-sim.json   # the simulator, started for you: joints, audio, top camera
 uv run naoqi-websocket-server --config path/to/websocket-real.json                  # your Nao: a copy with bridge.robot.ip set
 ```
 
@@ -26,18 +26,20 @@ uv run naoqi-websocket-server --config path/to/websocket-real.json              
 }
 ```
 
-The bridge connects at start; the server then listens on `server.host` and `server.port`. An empty `host`, the default, means the machine's LAN IP, so a client on another device can connect; the log line at start names the address. `"0.0.0.0"` binds every interface, `"127.0.0.1"` local clients only, port `0` lets the OS pick. The CLI runs until Enter is pressed. A config that doesn't load exits 2; a robot that can't be reached, or a sim that can't start, exits 1.
+The bridge connects at start; the server then listens on `server.host` and `server.port`. An empty `host`, the default, means the machine's LAN IP, so a client on another device can connect; the log line at start names the address. `"0.0.0.0"` binds every interface, `"127.0.0.1"` local clients only, port `0` lets the OS pick. The CLI runs until Enter, Ctrl-C or `SIGTERM`, each of which ends the client's session, puts the robot back and releases a sim it started, then exits 0; with no terminal on stdin (a service, Docker, `nohup`) it runs until a signal. A config that doesn't load exits 2; a robot that can't be reached, a sim that can't start or a port that can't be bound exits 1.
 
 On the fake with every stream on, the server sends silent audio, camera frames of a test pattern and joints for all 26 joints at the angles of the fake's posture, so a client can be developed end to end with no robot.
 
 ## One client at a time
 
-The server serves exactly one client. A new connection ends the previous session before its own starts. Each session has a ritual:
+The server serves exactly one client. A new connection ends the previous session before its own starts; connections arriving together are served one after the other.
 
-- **On connect**: the eyes turn cyan, the motors wake up, breathing starts on `Body`; the server sends `NaoqiState` and starts the client's streams. On a Pepper, waking up also stands it up, so `NaoqiState` comes some seconds later (16 s on the simulator).
-- **On disconnect**: the streams stop, the eyes turn white, breathing stops, the robot rests.
+The bridge is connected while the server runs, and **runs while a client is attached**: a session starts it and stops it. So what the robot does when a client comes and goes is the bridge config's [`state` block](../reference/configuration.md), not the server's:
 
-A step that fails is logged (and mirrored to the client as a `Log`) and the session goes on.
+- **On connect**: the bridge starts, which applies `state` (`websocket-sim.json` wakes the robot and turns breathing on), then the server sends `NaoqiState` and starts the client's streams. On a Pepper, waking up also stands it up, so `NaoqiState` comes some seconds later (16 s on the simulator). Between clients nothing streams.
+- **On disconnect**: the client's commands still running are cancelled (a dance stops), its streams stop, and the bridge stops, which puts the robot back as it was when the client connected (`state.restore_at_stop`). The eyes are left as they are: the bridge can't read them, so it doesn't know what to put back.
+
+If the bridge can't start for a client (a device that refuses its subscription), the client gets `NaoqiState` with `"connected": false`, an `ERROR` `Log` with the reason, and the connection is closed; it may connect again.
 
 ## The protocol
 
@@ -67,8 +69,8 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 
 | `id` | `data` | When |
 |---|---|---|
-| `NaoqiState` | `{"protocolVersion": 3, "connected": true, "fakeRobot": false, "robot": {"model": "pepper", "bodyType": "Juliette", "bodyVersion": "1.1.0", "postures": ["Crouch", "Stand", "StandInit", "StandZero"]}}` | First message of every session. `robot` says which robot this is: `model` is `"nao"`, `"pepper"` or `null`; a client can leave out what the robot can't do (`SitDown` on a Pepper, whose postures have no `Sit`) |
-| `CommandEnded` | `{"commandUuid", "resultType": "Success" \| "Error", "message", "data"}` | When a command ends. `message` is empty on success and the reason on error: the bridge's own message (the motors are off, an unknown dance and the known ones, Naoqi's error), or a note on a malformed command. `data` is the result above, or `null` |
+| `NaoqiState` | `{"protocolVersion": 3, "connected": true, "fakeRobot": false, "robot": {"model": "pepper", "bodyType": "Juliette", "bodyVersion": "1.1.0", "postures": ["Crouch", "Stand", "StandInit", "StandZero"]}}` | First message of every session: nothing, not even a `Log`, comes before it. `connected` is false, and `robot` null, when the bridge couldn't start for this client. `robot` says which robot this is: `model` is `"nao"`, `"pepper"` or `null`; a client can leave out what the robot can't do (`SitDown` on a Pepper, whose postures have no `Sit`) |
+| `CommandEnded` | `{"commandUuid", "resultType": "Success" \| "Error", "message", "data"}` | When a command ends. `message` is empty on success and the reason on error: the bridge's own message (the motors are off, an unknown dance and the known ones, Naoqi's error), or the field at fault in `commandData` (`commandData.enabled must be a boolean, got 'false'`): fields are checked, never coerced. `data` is the result above, or `null` |
 | `Touch` | `{"part", "touched"}` | A head sensor changed; always on |
 | `Joints` | `{"jointsNames", "jointsAngles"}` | Every `streams.joints.period_s`, radians |
 | `Audio` | `{"rate", "channels", "nbSamplesPerChannel", "data"}` | One per microphone chunk; `data` is base64 int16 LE PCM |
@@ -76,7 +78,7 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 | `DepthFrame` | `{"frameId", "width", "height", "format": "uint16le", "unit": "mm", "data", "cameraTransform", "fov"}` | One per frame of the depth camera, when `streams.depth_camera` is enabled (a Pepper 1.8a); `data` is base64 of the raw depth, little-endian `uint16` millimetres, row-major, 0 where the sensor has no reading: in JavaScript, `new Uint16Array(bytes.buffer)`. Not compressed: JPEG can't carry 16 bits (38 KB a QQVGA frame) |
 | `Log` | `{"log", "logLevel"}` | The session's own log lines: the connection, each command's start and result, bad input |
 
-Joints, frames and depth frames are latest-wins: a slow connection skips samples and frames rather than lagging. Audio is every chunk. A message that isn't JSON, isn't the envelope or names an unknown command is answered with an `ERROR` `Log` and the session continues; only the connection closing ends it.
+Joints, frames and depth frames are latest-wins: a slow connection skips samples and frames rather than lagging. Audio is every chunk. Messages reach the client in the order the server produced them: a command's `Log` lines come before its `CommandEnded`. A message that isn't JSON or isn't the envelope is answered with an `ERROR` `Log`; a command that fails (an unknown `commandId`, bad `commandData`) with a `CommandEnded` `Error` and the same reason as an `ERROR` `Log`. Either way the session continues; only the connection closing ends it. A stream that fails is reported as an `ERROR` `Log` and stays silent; the others go on.
 
 **The version.** `protocolVersion` is bumped on an incompatible change only (a message, command or field removed, renamed or changed in meaning); additions keep it, so a client ignores ids and fields it doesn't know and checks the version on `NaoqiState`. Version 2 renamed the first message from `NaoState` to `NaoqiState`; version 3, the current one, replaced `SetBasicAwarenessState` with `StartAwareness` and `StopAwareness`.
 
