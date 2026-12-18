@@ -101,7 +101,6 @@ class PerceptionSettings:
 
 @dataclass
 class StateSettings:       # state.md "The `state` block": every field None leaves it as found
-    autonomous_life: AutonomousLifeState | None = None   # "disabled" | "solitary" | "interactive" | "safeguard"
     awake: bool | None = None
     posture: str | None = None
     breathing: Mapping[BreathChain, bool] | None = None   # Body, Arms, Head, LArm, RArm, Legs; applied in order

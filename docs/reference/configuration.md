@@ -22,7 +22,6 @@ Every field of the bridge's config, its default and what it does; then the two s
     "people": { "enabled": false }
   },
   "state": {
-    "autonomous_life": null,
     "awake": null,
     "posture": null,
     "breathing": null,
@@ -90,11 +89,10 @@ The person basic awareness follows (`bridge.awareness`) has no switch: it only l
 
 ## `state`: the robot's state
 
-The state the robot keeps between verbs: Autonomous Life, the motors, the posture, breathing, basic awareness, the autonomous abilities, the eyes, the language, the volume. Every field is `null` by default, which means "leave it as found": the default config sets nothing on the robot. A field given here is set at `start()`, after touch, the posture, awareness and perception are followed and before the microphone and the cameras open ([specs/state.md](../../specs/state.md)).
+The state the robot keeps between verbs: the motors, the posture, breathing, basic awareness, the autonomous abilities, the eyes, the language, the volume. Every field is `null` by default, which means "leave it as found": the default config sets nothing else on the robot. A field given here is set at `start()`, after touch, the posture, awareness and perception are followed and before the microphone and the cameras open ([specs/state.md](../../specs/state.md)).
 
 | Field | Default | What it does |
 |---|---|---|
-| `autonomous_life` | `null` | Autonomous Life's state: `disabled`, `solitary`, `interactive` or `safeguard`. NAOqi wakes the robot for `solitary` and `interactive`, and rests it for `disabled` |
 | `awake` | `null` | `true` turns the motors on (`wake_up`), `false` rests the robot |
 | `posture` | `null` | A posture to go to (`Stand`, `Sit`, …), once the motors are on. With `awake: false` it's a `ConfigError`; with `awake` left out and the motors off, it's skipped. A posture the robot doesn't have (a Pepper's `Sit`) is logged and skipped |
 | `breathing` | `null` | Chains to switches, applied in order: `{"Body": false, "Arms": true}` turns every chain off, then the arms on. Chains: `Body`, `Arms`, `Head`, `LArm`, `RArm`, `Legs` |
@@ -106,7 +104,9 @@ The state the robot keeps between verbs: Autonomous Life, the motors, the postur
 | `restore_after_behaviors` | `true` | Read the state before the first behavior the bridge starts (`run_behavior`, a catalog verb) and put back what changed once the last one ends, failed or was cancelled. The verb returns once it's done |
 | `restore_at_stop` | `true` | At `stop()`, put back the state found at `start()`: a robot found at rest is rested again, awareness found stopped is stopped |
 
-The fields are set in this order, because some calls change others: `autonomous_life`, `awake`, `posture`, `breathing`, `abilities`, `awareness`, `leds`, `language`, `volume`. Only what differs from the robot's own state is set. A field the robot refuses is logged as a warning and skipped: the session starts anyway.
+**Autonomous Life is not a field: the bridge disables it at `start()`** and gives it back at `stop()` (with `restore_at_stop`). The bridge drives the robot alone, and Autonomous Life would fight it for the same motors, awareness and abilities. NAOqi rests the robot when Autonomous Life is disabled, so a config that wants the robot up on a robot found under Autonomous Life says `"awake": true` and a posture. Basic awareness and the abilities still work with it disabled. `autonomous_life` in the block is a `ConfigError` ([specs/state.md](../../specs/state.md) "Autonomous Life").
+
+The fields are set in this order, because some calls change others: Autonomous Life disabled, `awake`, `posture`, `breathing`, `abilities`, `awareness`, `leds`, `language`, `volume`. Only what differs from the robot's own state is set. A field the robot refuses is logged as a warning and skipped: the session starts anyway.
 
 The eyes can't be read back from NAOqi, so the bridge knows the colour it set last (here or with `change_eyes_color`), and puts back only that.
 
@@ -126,7 +126,7 @@ A behavior can speak by itself, and often listens: an installed app above all. N
 }
 ```
 
-Nothing is exclusive by default. A name that matches no behavior and no package installed is logged at `connect()` and ignored, so one config serves several robots. What the bridge didn't start (another client, Autonomous Life) is not covered, and neither is basic awareness already running: it keeps turning the head.
+Nothing is exclusive by default. A name that matches no behavior and no package installed is logged at `connect()` and ignored, so one config serves several robots. What the bridge didn't start (another client; Autonomous Life is disabled for the session) is not covered, and neither is basic awareness already running: it keeps turning the head.
 
 ## `sim`: the simulator
 

@@ -30,9 +30,7 @@ from .awareness import Awareness, AwarenessReport
 from .camera import CameraFeed, DepthCameraFeed
 from .config import (
     ABILITIES,
-    AUTONOMOUS_LIFE_STATES,
     Ability,
-    AutonomousLifeState,
     Backend,
     ExclusiveKind,
     NaoqiBridgeConfig,
@@ -983,8 +981,10 @@ class NaoqiBridge:
     # region State (specs/state.md)
 
     async def _start_state(self, robot: NaoqiRobot) -> None:
-        """Read the state found, which ``restore_at_stop`` puts back, then apply the
-        config's ``state`` block; a field that fails is logged and skipped."""
+        """Read the state found, which ``restore_at_stop`` puts back, then disable
+        Autonomous Life and apply the config's ``state`` block, in the order of a
+        change: the bridge drives the robot alone (specs/state.md "Autonomous Life").
+        A field that fails is logged and skipped."""
         self._session += 1
         self._eyes = None
         self._target = None
@@ -997,8 +997,8 @@ class NaoqiBridge:
         else:
             self._found = StateTarget.from_read(read, eyes=None)
         target = StateTarget.from_settings(self._config.state)
-        if not target.is_empty():
-            await self._apply_state(robot, target, "state")
+        target.autonomous_life = "disabled"  # set only when it reads otherwise
+        await self._apply_state(robot, target, "state")
 
     async def _apply_state(
         self, robot: NaoqiRobot, target: StateTarget, what: str
@@ -1138,40 +1138,6 @@ class NaoqiBridge:
         async with self._changing():
             await self._act("set_volume", lambda r: r.set_volume(volume))
             self._note(volume=volume)
-
-    async def set_autonomous_life(self, state: AutonomousLifeState) -> None:
-        """Set Autonomous Life's state; ``solitary`` and ``interactive`` wake the robot,
-        ``disabled`` rests it (as NAOqi does)."""
-        robot = self._running_robot()  # NotRunningError while stopped, before the value
-        if state not in AUTONOMOUS_LIFE_STATES:
-            raise ValueError(
-                f"unknown Autonomous Life state {state!r}; "
-                f"choose from {', '.join(AUTONOMOUS_LIFE_STATES)}"
-            )
-        verb = "set_autonomous_life"
-        self._require_free(verb)
-        async with self._changing():
-            self._require_free(verb)
-            await self._act(verb, lambda r: r.set_autonomous_life(state))
-            await self._reread_posture(robot)
-            await self._awareness.refresh(None)  # setState ends an engagement
-            if self._target is not None:
-                # setState woke or rested the robot: the restore keeps that too.
-                try:
-                    read = await asyncio.to_thread(robot.read_state)
-                except Exception:
-                    logger.debug(
-                        "Reading the state after setState failed", exc_info=True
-                    )
-                    self._note(autonomous_life=state)
-                else:
-                    self._note(
-                        autonomous_life=state,
-                        awake=read.awake,
-                        posture=read.posture,
-                        posture_family=read.posture_family,
-                        awareness=read.awareness,
-                    )
 
     async def set_autonomous_ability(self, ability: Ability, enabled: bool) -> None:
         """Turn an autonomous ability on or off (blinking, background_movement,

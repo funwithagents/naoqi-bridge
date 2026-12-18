@@ -216,15 +216,15 @@ def test_the_state_controls_set_the_robot_and_the_table_reads_it_back(
     )
     with ControlPanelController(PANEL) as controller:
         controller.set_volume(35)
-        controller.set_autonomous_life("solitary")
+        controller.wake_up()
         controller.set_autonomous_ability("background_movement", True)
         controller.set_eyes("blue")
         with pytest.raises(NotSupportedError):
             controller.set_autonomous_ability("blinking", True)
         table = state_markdown(controller.read_state())
     assert "| **volume** | 35 |" in table
-    assert "| **Autonomous Life** | solitary |" in table
-    assert "| **motors** | on |" in table  # solitary woke it, as NAOqi does
+    assert "| **Autonomous Life** | disabled |" in table  # the bridge drives it
+    assert "| **motors** | on |" in table
     assert "background_movement on" in table and "blinking —" in table
     assert "| **eyes** | blue |" in table
 

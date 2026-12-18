@@ -205,7 +205,7 @@ def test_awareness_stopped_in_the_session_is_not_stopped_again():
 
 
 def test_awareness_running_before_the_session_outlives_it():
-    # Started by someone else (Autonomous Life, another client): the session may change
+    # Started by someone else (another client): the session may change
     # its modes, and puts them back at stop, leaving it running.
     config = NaoqiBridgeConfig(
         state=StateSettings(awareness=AwarenessSettings(enabled=True))

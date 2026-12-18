@@ -112,7 +112,6 @@ def test_a_full_config_loads_every_field():
             },
             "perception": {"faces": {"enabled": True}, "people": {"enabled": True}},
             "state": {
-                "autonomous_life": "solitary",
                 "awake": True,
                 "posture": "Stand",
                 "breathing": {"Body": False, "Arms": True},
@@ -131,7 +130,6 @@ def test_a_full_config_loads_every_field():
         }
     )
     assert config.state == StateSettings(
-        autonomous_life="solitary",
         awake=True,
         posture="Stand",
         breathing={"Body": False, "Arms": True},
@@ -258,9 +256,10 @@ def test_a_full_config_loads_every_field():
             "state.awareness.tracking_mode must be one of",
         ),
         ({"state": {"mood": "happy"}}, "unknown key 'state.mood'"),
+        # The bridge disables Autonomous Life for the session: not a setting.
         (
-            {"state": {"autonomous_life": "asleep"}},
-            "state.autonomous_life must be one of 'disabled', 'solitary'",
+            {"state": {"autonomous_life": "solitary"}},
+            "unknown key 'state.autonomous_life'",
         ),
         ({"state": {"awake": "yes"}}, "state.awake must be a boolean"),
         (

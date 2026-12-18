@@ -41,7 +41,6 @@
     }
   },
   "state": {
-    "autonomous_life": null,
     "awake": null,
     "posture": null,
     "breathing": null,

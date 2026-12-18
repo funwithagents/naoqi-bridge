@@ -81,8 +81,8 @@ _RAW_BLOCKS: dict[str, tuple[str, str, bool]] = {
     "state": (
         "Robot state",
         (
-            "What the bridge sets at start, each field null to leave it: "
-            "autonomous_life, awake, posture, breathing (per chain), awareness "
+            "What the bridge sets at start, each field null to leave it "
+            "(Autonomous Life is always disabled): awake, posture, breathing (per chain), awareness "
             "(enabled, engagement_mode, tracking_mode), abilities, leds (eyes), "
             "language, volume; and restore_after_behaviors, restore_at_stop; as JSON."
         ),

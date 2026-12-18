@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 __all__ = [
     "ABILITIES",
     "AUDIO_CHANNELS",
-    "AUTONOMOUS_LIFE_STATES",
     "BACKENDS",
     "BREATH_CHAINS",
     "BREATH_LEAVES",
@@ -45,7 +44,6 @@ __all__ = [
     "AbilitySettings",
     "AudioChannel",
     "AudioStream",
-    "AutonomousLifeState",
     "AwarenessSettings",
     "Backend",
     "BreathChain",
@@ -112,15 +110,9 @@ TRACKING_MODES: tuple[TrackingMode, ...] = (
 )
 SIM_SPAWNS: tuple[SimSpawn, ...] = ("never", "auto", "always")
 
-# The robot's state (specs/state.md): Autonomous Life's states, the chains breathing
-# takes (the groups and the four leaves the state holds), the autonomous abilities.
-type AutonomousLifeState = Literal["disabled", "solitary", "interactive", "safeguard"]
-AUTONOMOUS_LIFE_STATES: tuple[AutonomousLifeState, ...] = (
-    "disabled",
-    "solitary",
-    "interactive",
-    "safeguard",
-)
+# The robot's state (specs/state.md): the chains breathing takes (the groups and the
+# four leaves the state holds), the autonomous abilities. Autonomous Life is not one of
+# its settings: the bridge disables it for the session ("Autonomous Life").
 type BreathChain = Literal["Body", "Arms", "Head", "LArm", "RArm", "Legs"]
 BREATH_CHAINS: tuple[BreathChain, ...] = (
     "Body",
@@ -560,9 +552,9 @@ class LedSettings(JsonConfig):
 class StateSettings(JsonConfig):
     """The robot's state (specs/state.md "The `state` block"): what ``start()`` sets,
     each field ``None`` to leave it as found, and whether the bridge restores the state
-    after its behaviors and at ``stop()``."""
+    after its behaviors and at ``stop()``. No Autonomous Life: the bridge disables it
+    for the session (specs/state.md "Autonomous Life")."""
 
-    autonomous_life: AutonomousLifeState | None = None
     awake: bool | None = None
     posture: str | None = None
     # Chains to switches, applied in order: {"Body": false, "Arms": true}.
@@ -576,13 +568,6 @@ class StateSettings(JsonConfig):
     restore_at_stop: bool = True
 
     def __post_init__(self) -> None:
-        _require(
-            self.autonomous_life is None
-            or self.autonomous_life in AUTONOMOUS_LIFE_STATES,
-            "autonomous_life",
-            f"must be one of {', '.join(map(repr, AUTONOMOUS_LIFE_STATES))}, "
-            f"got {self.autonomous_life!r}",
-        )
         _require(
             self.posture is None or bool(self.posture),
             "posture",
@@ -621,7 +606,6 @@ class StateSettings(JsonConfig):
             cls,
             data,
             path,
-            autonomous_life=_optional(as_choice(AUTONOMOUS_LIFE_STATES)),
             awake=_optional(as_bool),
             posture=_optional(as_str),
             breathing=_optional(_as_breathing),

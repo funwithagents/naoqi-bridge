@@ -12,7 +12,7 @@ From `naoqi_bridge`:
 |---|---|
 | `NaoqiBridge` | The bridge: a session with verbs and streams |
 | `NaoqiBridgeConfig`, `RobotSettings`, `StreamSettings`, `JointsStream`, `AudioStream`, `CameraStreams`, `CameraStream`, `DepthCameraStream`, `PerceptionSettings`, `PerceptionModuleSettings`, `StateSettings`, `AwarenessSettings`, `AbilitySettings`, `LedSettings`, `ExclusiveSettings`, `SimSettings`, `ViewerSettings` | The config and its blocks, for a config assembled in code ([configuration.md](configuration.md)) |
-| `Backend`, `SimSpawn`, `CameraResolution`, `DepthCameraResolution`, `Camera`, `TouchPart`, `EngagementMode`, `TrackingMode`, `AutonomousLifeState`, `BreathChain`, `Ability`, `PerceptionSource`, `ExclusiveKind` | The literal types of the config's words and the streams' keys |
+| `Backend`, `SimSpawn`, `CameraResolution`, `DepthCameraResolution`, `Camera`, `TouchPart`, `EngagementMode`, `TrackingMode`, `BreathChain`, `Ability`, `PerceptionSource`, `ExclusiveKind` | The literal types of the config's words and the streams' keys |
 | `BehaviorInfos`, `LocalizedString` | A catalog entry and its names |
 | `RobotInfo`, `RobotModel` | Which robot the bridge drives ([Lifecycle](#lifecycle)) |
 | `RobotCapability` | What the robot offers ([Capabilities](#capabilities)) |
@@ -114,8 +114,8 @@ Every verb is `async`, returns `None` when it succeeded, and raises to say why i
 | Postures | `stand_up()`, `sit_down()`: go to `Stand` / `Sit`; `CommandFailedError` when the robot didn't reach it | yes | the move |
 | Expression | `change_eyes_color(color)`: `white`, `red`, `green`, `blue`, `yellow`, `magenta`, `cyan` | no | instant |
 | | `set_breathing_enabled(enabled, chain_name)`: Naoqi's breathing on a chain, `"Body"` for all | to enable | instant |
-| State | `read_state() -> RobotState`: Autonomous Life, the motors, the posture, breathing, awareness, the abilities, the eyes, the language, the volume | no | instant |
-| | `set_volume(volume)`: 0 to 100; `set_autonomous_life(state)`: `disabled`, `solitary`, `interactive`, `safeguard`; `set_autonomous_ability(ability, enabled)`: `blinking`, `background_movement`, `listening_movement`, `speaking_movement` | no | instant |
+| State | `read_state() -> RobotState`: Autonomous Life (disabled while the bridge runs), the motors, the posture, breathing, awareness, the abilities, the eyes, the language, the volume | no | instant |
+| | `set_volume(volume)`: 0 to 100; `set_autonomous_ability(ability, enabled)`: `blinking`, `background_movement`, `listening_movement`, `speaking_movement` | no | instant |
 | Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`: run Naoqi's face detection or people perception for `faces` / `people` ([Perception](#perception)); `NotSupportedError` to switch on one the robot lacks ([Capabilities](#capabilities)) | no | instant |
 | | `start_awareness(*, engagement_mode="Unengaged", tracking_mode="Head", person_id=None)`: Naoqi's basic awareness, which turns the robot toward people; with `person_id`, toward that person. `stop_awareness()` | no | instant |
 | Behaviors | `run_behavior(behavior_name)`: any installed behavior by its Naoqi name; returns when it ends. `stop_behavior(behavior_name)` | yes | the behavior |
@@ -137,7 +137,8 @@ The robot keeps a state between verbs, and a Choregraphe behavior often changes 
 - **The config sets it at `start()`**, field by field, and leaves alone what it doesn't name ([configuration.md](configuration.md#state-the-robots-state)).
 - **After the bridge's behaviors**, the bridge puts back what they changed: it reads the state before the first behavior it starts (`run_behavior`, a catalog verb), and sets back what differs once the last one ends, failed or was cancelled. The verb returns once that's done, and a cancel doesn't interrupt it. A bridge verb called meanwhile (`set_volume`, `stop_awareness`, `change_eyes_color`, `wake_up`, …) updates what is put back, and a verb that speaks or moves, sent by another task during the restore, waits for it. `state.restore_after_behaviors: false` turns this off.
 - **At `stop()`**, the bridge puts back the state it found at `start()`; `state.restore_at_stop: false` leaves the robot as it is.
-- **`set_autonomous_life`** wakes or rests the robot, as NAOqi does (`solitary`, `interactive` wake it; `disabled` rests it). **`set_autonomous_ability`** on an ability the robot lacks raises `NotSupportedError`.
+- **Autonomous Life is off while the bridge runs.** `start()` disables it (NAOqi then rests the robot) before it applies the `state` block, and `stop()` gives it back with the rest of the state found. The bridge drives the robot alone: no verb, field or server command sets Autonomous Life, and `read_state()` reports it ([configuration.md](configuration.md#state-the-robots-state)).
+- **`set_autonomous_ability`** on an ability the robot lacks raises `NotSupportedError`.
 
 ## The behavior catalog
 
@@ -302,7 +303,7 @@ async with NaoqiBridge(config) as bridge:
 | `NotSupportedError(BridgeError)` | What the robot can't do by its make: `sit_down` on a Pepper, which has no Sit posture; `connect()` with a stream it can't serve; switching on perception or awareness it lacks ([Capabilities](#capabilities)); `set_autonomous_ability` for an ability its NAOqi lacks. Nothing was sent |
 | `CommandFailedError(BridgeError)` | The robot failed the command: Naoqi's exception, chained as `__cause__`; or a posture not reached |
 | `ViewerError(BridgeError)` | `connect()` couldn't launch the viewer: no display, no meshes, a timeout (naoqi-viewer's message chained) |
-| `ValueError` | A catalog id or reaction type the catalog doesn't hold, or a reaction type with no behavior installed (the message lists the known ones); a volume, Autonomous Life state or ability out of range |
+| `ValueError` | A catalog id or reaction type the catalog doesn't hold, or a reaction type with no behavior installed (the message lists the known ones); a volume or ability out of range |
 
 So `except (BridgeError, ValueError)` catches every expected verb failure, and that is what both servers do to turn a failure into a readable reason for their client.
 

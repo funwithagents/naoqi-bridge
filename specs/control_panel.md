@@ -76,7 +76,7 @@ examples/configs/
   - `set_language(language)`, `set_eyes(color)`, `set_breathing(enabled, chain)`
   - `start_awareness(engagement_mode, tracking_mode, person_id=None)`, `stop_awareness()`
   - `set_face_detection(enabled)`, `set_people_perception(enabled)`
-  - `read_state()`, `set_volume(volume)`, `set_autonomous_life(state)`, `set_autonomous_ability(ability, enabled)` ([state.md](state.md) "Verbs")
+  - `read_state()`, `set_volume(volume)`, `set_autonomous_ability(ability, enabled)` ([state.md](state.md) "Verbs")
 
   Bridge errors (`MotorsOffError`, `BusyError`, `NotSupportedError`, `CommandFailedError`, …) and `ValueError`s reach the caller unchanged.
 - **Spanning verbs block for their whole effect and can be stopped from another thread.** Each takes one **slot**:
@@ -142,7 +142,7 @@ The Robot tab reads top to bottom:
   2. **Motors and posture**: Wake up, Rest, Stand, Sit, Stop move, in one row. Sit is greyed on a robot whose postures have no `Sit` (a Pepper), from `robot_info` at each Start.
   3. **Awareness and perception**: engagement mode and tracking mode dropdowns, a person id (a textbox, empty by default: automatic; a whole number otherwise, else a `ValueError` toast), Start awareness and Stop awareness, then two checkboxes, Face detection and People perception, applied on user input.
   4. **Speak and play**: the text with Say and Stop; the catalog as a two-by-two grid (Dance and Reaction, then Body action and App), each a dropdown of the cached catalog (exclusive items marked `· exclusive`) with Play and Stop; a behaviour's Naoqi name with Run and Stop.
-  5. **Robot state and settings**, folded: the speech language (`English`, `French`) with Set, the eyes' colour (the seven colours `change_eyes_color` takes) with Apply, a breathing chain (`Body`, `Legs`, `Arms`, `LArm`, `RArm`, `Head`) with On and Off; an Autonomous Life dropdown (`disabled`, `solitary`, `interactive`, `safeguard`) with Set, an ability dropdown (`blinking`, `background_movement`, `listening_movement`, `speaking_movement`) with On and Off, a volume slider (0 to 100) with Set; and Read the state, which shows `read_state()` as a table (`state_markdown`): a field NAOqi couldn't read, or an ability the robot lacks, as `—`. Read on demand, not on the timer: it is about fifteen NAOqi calls.
+  5. **Robot state and settings**, folded: the speech language (`English`, `French`) with Set, the eyes' colour (the seven colours `change_eyes_color` takes) with Apply, a breathing chain (`Body`, `Legs`, `Arms`, `LArm`, `RArm`, `Head`) with On and Off; an ability dropdown (`blinking`, `background_movement`, `listening_movement`, `speaking_movement`) with On and Off, a volume slider (0 to 100) with Set; and Read the state, which shows `read_state()` as a table (`state_markdown`): a field NAOqi couldn't read, or an ability the robot lacks, as `—`. Read on demand, not on the timer: it is about fifteen NAOqi calls.
   6. **Logs**, folded, three tabs: **Log**, the last 50 outcomes (each verb's completion, stop or error, timestamped); **Events**, `events()` newest first; and **Joints**, `joints()` as a two-column table in degrees.
 
   The controls take their initial values from the saved config when the page is built, and again from the session's config at each Start: the perception checkboxes, the awareness modes (`state.awareness`'s, or `FullyEngaged` and `Head` when it is `null`), the catalog, Sit's availability.
@@ -162,7 +162,7 @@ The panel shows what the bridge reports, so a backend's limits show as they are:
 - **Bring-up and teardown.** The catalog is cached, a bring-up that fails is re-raised, and a stop during bring-up unwinds.
 - **Instant verbs** dispatch, and their errors reach the caller (`MotorsOffError` on Stand with the motors off; `NotSupportedError` on Sit with the fake set to a Pepper).
 - **`snapshot()`** follows the motors, the posture and touch.
-- **The state controls** set the volume, Autonomous Life and an ability, an ability the robot lacks refused, and `state_markdown` reads them back.
+- **The state controls** set the volume and an ability, an ability the robot lacks refused, and `state_markdown` reads them back.
 - **The spanning verbs stopped mid-flight from another thread**, one per slot kind: speech, a posture move, a dance. The robot stops, the verb returns `False`, and the session is still usable.
 - **The faces and people.** `face_view` projects a face to the expected box, `draw_faces` marks its pixels and stamps its label, and a face found in the other camera is not drawn.
 - **The events** follow an arrival, an awareness engagement, a touch and a departure at a stop. The `describe_*` functions name each transition.

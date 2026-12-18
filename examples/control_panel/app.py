@@ -48,7 +48,6 @@ from examples.control_panel.session import SECTION, RobotSession
 from naoqi_bridge import BridgeError, NaoqiBridgeConfig
 from naoqi_bridge.config import (
     ABILITIES,
-    AUTONOMOUS_LIFE_STATES,
     ENGAGEMENT_MODES,
     TRACKING_MODES,
 )
@@ -520,12 +519,6 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
             breathe_on = gr.Button("On", scale=0)
             breathe_off = gr.Button("Off", scale=0)
         with gr.Row(equal_height=True):
-            life = gr.Dropdown(
-                list(AUTONOMOUS_LIFE_STATES),
-                value=AUTONOMOUS_LIFE_STATES[0],
-                label="Autonomous Life",
-            )
-            set_life = gr.Button("Set", scale=0)
             ability = gr.Dropdown(list(ABILITIES), value=ABILITIES[0], label="Ability")
             ability_on = gr.Button("On", scale=0)
             ability_off = gr.Button("Off", scale=0)
@@ -626,7 +619,6 @@ def _robot_tab(model: AppModel, session: RobotSession) -> gr.Markdown:
     bind(stop_say.click, "stop_saying", C.stop_saying)
     bind(set_language.click, "set_language", C.set_language, language)
     bind(set_eyes.click, "set_eyes", C.set_eyes, eyes)
-    bind(set_life.click, "set_autonomous_life", C.set_autonomous_life, life)
     bind(
         ability_on.click,
         "ability_on",

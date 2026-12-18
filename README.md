@@ -93,7 +93,7 @@ The bridge starts a Nao v5 in a window, speaking on your loudspeaker, and stops 
 | Apps | `get_app_behaviors()`, `run_app(app_id)`, `stop_app(app_id)` |
 | Any installed behavior | `run_behavior(behavior_name)`, `stop_behavior(behavior_name)` |
 | Perception | `set_face_detection(enabled)`, `set_people_perception(enabled)`, `start_awareness(...)`, `stop_awareness()` |
-| The robot's state | `read_state()`, `is_awake()`, `set_volume(volume)`, `set_autonomous_life(state)`, `set_autonomous_ability(ability, enabled)` |
+| The robot's state | `read_state()`, `is_awake()`, `set_volume(volume)`, `set_autonomous_ability(ability, enabled)` |
 
 Dances, reactions, body actions and apps are a catalog the bridge builds from the packages installed on the robot.
 

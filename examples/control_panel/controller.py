@@ -41,7 +41,6 @@ from naoqi_bridge import (
 )
 from naoqi_bridge.config import (
     Ability,
-    AutonomousLifeState,
     Backend,
     EngagementMode,
     ExclusiveKind,
@@ -668,9 +667,6 @@ class ControlPanelController:
 
     def set_volume(self, volume: int) -> None:
         self._call(self._bridge.set_volume(volume))
-
-    def set_autonomous_life(self, state: str) -> None:
-        self._call(self._bridge.set_autonomous_life(cast(AutonomousLifeState, state)))
 
     def set_autonomous_ability(self, ability: str, enabled: bool) -> None:
         self._call(self._bridge.set_autonomous_ability(cast(Ability, ability), enabled))

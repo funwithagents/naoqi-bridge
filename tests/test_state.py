@@ -81,7 +81,7 @@ def test_the_default_config_sets_nothing_on_the_robot():
 
 def test_start_applies_every_field_in_the_order_of_a_change():
     config = state(
-        autonomous_life="solitary",
+        awake=True,
         posture="Stand",
         breathing={"Body": True, "Arms": False},
         awareness=AwarenessSettings(
@@ -117,9 +117,9 @@ def test_start_applies_every_field_in_the_order_of_a_change():
             "set_volume",
         }
     ]
-    # Autonomous Life woke the robot, so no wake_up; breathing per leaf, the arms off.
+    # Autonomous Life found disabled: left alone. Breathing per leaf, the arms off.
     assert applied == [
-        "set_autonomous_life",
+        "wake_up",
         "go_to_posture",
         "set_breathing",
         "set_breathing",
@@ -131,7 +131,7 @@ def test_start_applies_every_field_in_the_order_of_a_change():
         "set_volume",
     ]
     assert robot.breathing == {"Head": True, "LArm": False, "RArm": False, "Legs": True}
-    assert read.autonomous_life == "solitary"
+    assert read.autonomous_life == "disabled"
     assert read.awake is True
     assert (read.posture, read.posture_family) == ("Stand", "Standing")
     assert read.awareness == AwarenessRead(True, "SemiEngaged", "BodyRotation")
@@ -506,7 +506,7 @@ def test_a_breathing_chain_the_state_does_not_read_is_not_restored():
     assert asyncio.run(run()) == []
 
 
-def test_a_robot_without_awareness_changes_autonomous_life_and_stops_cleanly(
+def test_a_robot_without_awareness_has_autonomous_life_disabled_and_given_back(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(
@@ -515,16 +515,20 @@ def test_a_robot_without_awareness_changes_autonomous_life_and_stops_cleanly(
         FakeNaoqiRobot.CAPABILITIES - {"awareness"},
     )
 
-    async def run() -> tuple[FakeNaoqiRobot, bool]:
-        bridge = NaoqiBridge(state(autonomous_life="solitary"))
-        await bridge.start()
+    async def run() -> tuple[FakeNaoqiRobot, str | None, bool]:
+        bridge = NaoqiBridge("fake")
+        await bridge.connect()
         robot = fake(bridge)
-        await bridge.set_autonomous_life("interactive")
+        robot.set_autonomous_life("interactive")
+        await bridge.start()
+        during = robot.autonomous_life
         await bridge.stop()
-        return robot, bridge.connected
+        await bridge.disconnect()
+        return robot, during, bridge.connected
 
-    robot, connected = asyncio.run(run())
-    assert robot.autonomous_life == "disabled"  # put back at stop
+    robot, during, connected = asyncio.run(run())
+    assert during == "disabled"
+    assert robot.autonomous_life == "interactive"  # given back at stop
     assert names(robot)[-3:] == ["unsubscribe_touch", "unsubscribe_posture", "close"]
     assert not connected and not robot.connected
 
@@ -633,6 +637,134 @@ def test_stop_leaves_the_robot_with_restore_at_stop_off():
     assert robot.awake and robot.volume == 70
 
 
+# --- Autonomous Life ---------------------------------------------------------------
+
+SETTERS = {
+    "set_autonomous_life",
+    "wake_up",
+    "rest",
+    "go_to_posture",
+    "set_breathing",
+    "set_ability",
+    "start_awareness",
+    "stop_awareness",
+    "set_awareness_modes",
+    "fade_eyes",
+    "set_language",
+    "set_volume",
+}
+
+
+def setters(robot: FakeNaoqiRobot, since: int = 0) -> list[str]:
+    return [name for name in names(robot, since) if name in SETTERS]
+
+
+async def started_under_life(
+    config: NaoqiBridgeConfig, life: str = "solitary"
+) -> tuple[NaoqiBridge, FakeNaoqiRobot, int]:
+    """A bridge started on a robot Autonomous Life drives (awake, as NAOqi leaves it);
+    the index of the first command ``start()`` sent."""
+    bridge = NaoqiBridge(config)
+    await bridge.connect()
+    robot = fake(bridge)
+    robot.set_autonomous_life(life)
+    since = len(robot.commands)
+    await bridge.start()
+    return bridge, robot, since
+
+
+def test_start_disables_autonomous_life_before_the_block():
+    config = state(awake=True, posture="Stand", volume=70)
+
+    async def run() -> tuple[list[str], Any, FakeNaoqiRobot]:
+        bridge, robot, since = await started_under_life(config)
+        read = await bridge.read_state()
+        sent = setters(robot, since)
+        await bridge.stop()
+        await bridge.disconnect()
+        return sent, read, robot
+
+    sent, read, robot = asyncio.run(run())
+    # Disabling it rests the robot; the block then wakes it and stands it up.
+    assert sent == ["set_autonomous_life", "wake_up", "go_to_posture", "set_volume"]
+    assert (read.autonomous_life, read.awake, read.posture) == (
+        "disabled",
+        True,
+        "Stand",
+    )
+    # Given back at stop: Autonomous Life wakes it again, the rest as found.
+    assert (robot.autonomous_life, robot.awake, robot.volume) == ("solitary", True, 50)
+
+
+def test_autonomous_life_found_disabled_is_left_alone():
+    async def run() -> list[dict[str, Any]]:
+        bridge = NaoqiBridge(state(awake=True))
+        async with bridge:
+            robot = fake(bridge)
+        return [args for name, args in robot.commands if name == "set_autonomous_life"]
+
+    assert asyncio.run(run()) == []
+
+
+def test_autonomous_life_stays_disabled_with_restore_at_stop_off():
+    async def run() -> FakeNaoqiRobot:
+        bridge, robot, _ = await started_under_life(
+            state(restore_at_stop=False), life="interactive"
+        )
+        await bridge.stop()
+        await bridge.disconnect()
+        return robot
+
+    robot = asyncio.run(run())
+    assert (robot.autonomous_life, robot.awake) == ("disabled", False)
+
+
+def test_a_behavior_that_turns_autonomous_life_on_has_it_disabled_again():
+    async def run() -> tuple[FakeNaoqiRobot, list[dict[str, Any]]]:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            robot = await ready(bridge)
+            robot.behavior_duration_s = 5.0
+            dance = asyncio.ensure_future(bridge.dance(DANCE))
+            await wait_until(lambda: robot.running_behaviors == [DANCE])
+            robot.autonomous_life = "solitary"  # behind the bridge, as a behavior would
+            since = len(robot.commands)
+            robot.stop_behavior(DANCE)
+            await dance
+            return robot, [
+                args
+                for name, args in robot.commands[since:]
+                if name == "set_autonomous_life"
+            ]
+
+    robot, sent = asyncio.run(run())
+    assert sent == [{"state": "disabled"}]
+    assert_ready(robot)  # and the rest put back after it, the robot woken again
+
+
+def test_a_robot_that_refuses_to_disable_autonomous_life_is_still_started(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    def refusing(self: FakeNaoqiRobot, state: str) -> None:
+        raise RuntimeError("ALAutonomousLife refused")
+
+    async def run() -> tuple[bool, Any]:
+        bridge = NaoqiBridge(state(volume=70, restore_at_stop=False))
+        await bridge.connect()
+        robot = fake(bridge)
+        robot.autonomous_life = "solitary"
+        monkeypatch.setattr(FakeNaoqiRobot, "set_autonomous_life", refusing)
+        await bridge.start()
+        running, read = bridge.running, await bridge.read_state()
+        await bridge.disconnect()
+        return running, read
+
+    with caplog.at_level(logging.WARNING, logger="naoqi_bridge"):
+        running, read = asyncio.run(run())
+    assert running
+    assert (read.autonomous_life, read.volume) == ("solitary", 70)  # the rest applied
+    assert "setting autonomous_life failed" in caplog.text
+
+
 # --- The verbs ---------------------------------------------------------------------
 
 
@@ -679,25 +811,11 @@ def test_an_ability_the_robot_lacks_reads_none_and_is_refused(
     }
 
 
-def test_autonomous_life_wakes_and_rests_the_robot_as_naoqi_does():
-    async def run() -> tuple[Any, Any]:
-        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
-            await bridge.set_autonomous_life("solitary")
-            solitary = await bridge.read_state()
-            await bridge.set_autonomous_life("disabled")
-            return solitary, await bridge.read_state()
-
-    solitary, disabled = asyncio.run(run())
-    assert (solitary.autonomous_life, solitary.awake) == ("solitary", True)
-    assert (disabled.autonomous_life, disabled.awake) == ("disabled", False)
-
-
 @pytest.mark.parametrize(
     ("call", "message"),
     [
         (lambda b: b.set_volume(101), "volume must be an integer from 0 to 100"),
         (lambda b: b.set_volume(True), "volume must be an integer"),
-        (lambda b: b.set_autonomous_life("asleep"), "unknown Autonomous Life state"),
         (lambda b: b.set_autonomous_ability("dancing", True), "unknown ability"),
     ],
 )
@@ -721,11 +839,9 @@ def test_the_verbs_need_a_running_bridge():
         for call in (
             bridge.read_state(),
             bridge.set_volume(50),
-            bridge.set_autonomous_life("disabled"),
             bridge.set_autonomous_ability("blinking", False),
             # Before the value is checked (specs/bridge.md "Errors").
             bridge.set_volume(999),
-            bridge.set_autonomous_life("nonsense"),  # pyright: ignore[reportArgumentType]
             bridge.set_autonomous_ability("nonsense", True),  # pyright: ignore[reportArgumentType]
         ):
             with pytest.raises(NotRunningError):
@@ -751,7 +867,6 @@ def test_under_exclusivity_only_what_leaves_the_body_alone_is_allowed():
             await bridge.set_autonomous_ability("blinking", False)
             await bridge.read_state()
             for refused in (
-                bridge.set_autonomous_life("solitary"),
                 bridge.set_autonomous_ability("blinking", True),
                 bridge.change_eyes_color("red"),
             ):

@@ -1,8 +1,9 @@
 """The robot's state: what the bridge sets, reads and puts back (specs/state.md).
 
 ``RobotState`` is what ``bridge.read_state()`` returns. ``StateTarget`` is a state to
-reach, each field ``None`` to leave it: the config's ``state`` block at ``start()``,
-the state read before the first behavior, the state found at ``start()``.
+reach, each field ``None`` to leave it: the config's ``state`` block at ``start()``
+(with Autonomous Life disabled, which only the bridge sets), the state read before the
+first behavior, the state found at ``start()``.
 ``apply_state`` reaches one in "The order of a change", setting only what differs; it
 blocks, and the bridge runs it in a thread.
 """
@@ -84,6 +85,8 @@ class RobotState:
 class StateTarget:
     """A state to reach; ``None`` (or a key left out) leaves a field as found."""
 
+    # Set by the bridge alone: disabled at start, put back at stop (specs/state.md
+    # "Autonomous Life"); never by the config's ``state`` block.
     autonomous_life: str | None = None
     awake: bool | None = None
     posture: str | None = None
@@ -107,7 +110,6 @@ class StateTarget:
                 breathing[leaf] = on
         awareness = settings.awareness
         return cls(
-            autonomous_life=settings.autonomous_life,
             awake=settings.awake,
             posture=settings.posture,
             breathing=breathing,

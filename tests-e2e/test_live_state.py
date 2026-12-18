@@ -1,5 +1,5 @@
 """Live: the robot's state (specs/state.md), read, set at start, put back after a
-behavior and at stop.
+behavior and at stop; Autonomous Life disabled for the session and given back at stop.
 
 Run explicitly: `uv run pytest tests-e2e/test_live_state.py` (a sim; set
 NAOQI_E2E_SIM_VERSION for 2.5 or 2.8), or
@@ -20,7 +20,6 @@ from naoqi_bridge import (
     RobotState,
     StateSettings,
 )
-from naoqi_bridge.config import AUTONOMOUS_LIFE_STATES
 from naoqi_bridge.testing import live_config, live_session
 
 
@@ -42,7 +41,7 @@ def test_read_state_answers_every_field():
             return await bridge.read_state()
 
     state = asyncio.run(run())
-    assert state.autonomous_life in AUTONOMOUS_LIFE_STATES
+    assert state.autonomous_life == "disabled"  # the bridge drives the robot
     assert isinstance(state.awake, bool)
     assert state.posture and state.posture_family
     assert set(state.breathing) == {"Head", "LArm", "RArm", "Legs"}
@@ -78,6 +77,29 @@ def test_the_config_s_state_is_set_at_start_and_put_back_at_stop():
     assert during.awareness.running != before.awareness.running
     assert after.volume == before.volume
     assert after.awareness == before.awareness
+
+
+def test_autonomous_life_is_disabled_for_the_session_and_given_back_at_stop():
+    async def run() -> tuple[str | None, str | None, str | None, bool | None]:
+        bridge = NaoqiBridge(with_state(StateSettings()))
+        await bridge.connect()
+        robot = bridge.robot
+        found = await asyncio.to_thread(lambda: robot.read_state().autonomous_life)
+        try:
+            await asyncio.to_thread(robot.set_autonomous_life, "solitary")
+            await bridge.start()
+            during = (await bridge.read_state()).autonomous_life
+            await bridge.stop()
+            after = await asyncio.to_thread(robot.read_state)
+            return found, during, after.autonomous_life, after.awake
+        finally:
+            if found is not None:  # the robot as this test found it
+                await asyncio.to_thread(robot.set_autonomous_life, found)
+            await bridge.disconnect()
+
+    _, during, after, awake = asyncio.run(run())
+    assert during == "disabled"
+    assert (after, awake) == ("solitary", True)  # handed back: it woke the robot
 
 
 @pytest.mark.requires("room_to_move", "dances")
