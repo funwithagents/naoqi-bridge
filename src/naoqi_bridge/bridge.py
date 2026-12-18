@@ -34,6 +34,7 @@ from .config import (
     Backend,
     ExclusiveKind,
     NaoqiBridgeConfig,
+    StateChange,
 )
 from .errors import (
     BridgeError,
@@ -71,9 +72,11 @@ from .sim import SimLease, acquire_sim
 from .state import (
     POSTURE_MAX_TRIES,
     POSTURE_SPEED,
+    Applied,
     RobotState,
     StateTarget,
     apply_state,
+    breath_leaves,
 )
 from .viewer import close_viewer, open_viewer, viewer_target
 
@@ -451,7 +454,7 @@ _KIND_WORD = {
 }
 
 
-async def _owned(coro: Coroutine[Any, Any, None]) -> None:
+async def _owned[T](coro: Coroutine[Any, Any, T]) -> T:
     """Run ``coro`` to its end even if the caller is cancelled meanwhile; a cancel
     absorbed on the way is re-raised once it's done."""
     task = asyncio.ensure_future(coro)
@@ -461,9 +464,10 @@ async def _owned(coro: Coroutine[Any, Any, None]) -> None:
             await asyncio.shield(task)
         except asyncio.CancelledError:
             cancelled = True
-    task.result()
+    result = task.result()
     if cancelled:
         raise asyncio.CancelledError
+    return result
 
 
 def _drop_outcome(future: asyncio.Future[Any]) -> None:
@@ -1001,33 +1005,41 @@ class NaoqiBridge:
         await self._apply_state(robot, target, "state")
 
     async def _apply_state(
-        self, robot: NaoqiRobot, target: StateTarget, what: str
-    ) -> None:
+        self, robot: NaoqiRobot, target: StateTarget, what: str, *, verb: bool = False
+    ) -> Applied:
         """Reach ``target`` (in a thread, to its end past a cancel), then bring the eyes,
         the awareness and posture observables up to date. Awareness the robot lacks is
-        left out (warned about at ``connect()``)."""
+        left out (warned about at ``connect()``). A state that can't be read is logged,
+        or raised as ``CommandFailedError`` for a ``verb``."""
         postures = self._robot_info.postures
         if target.awareness is not None and "awareness" not in self._capabilities:
             target = replace(target, awareness=None)
 
-        async def apply() -> None:
+        async def apply() -> Applied:
             try:
-                changed = await asyncio.to_thread(
+                applied = await asyncio.to_thread(
                     apply_state, robot, target, postures, what=what
                 )
-            except Exception:
+            except Exception as e:
+                if verb:
+                    raise CommandFailedError(
+                        f"{what} failed: reading the robot's state failed: "
+                        f"{e or type(e).__name__}"
+                    ) from e
                 logger.warning(
                     "%s: reading the robot's state failed", what, exc_info=True
                 )
-                return
+                return Applied()
+            changed = applied.changed
             if "eyes" in changed:
                 self._eyes = target.eyes
             if changed & {"autonomous_life", "awake", "posture"}:
                 await self._reread_posture(robot)
             if changed & {"autonomous_life", "awareness"}:
                 await self._awareness.refresh(None)
+            return applied
 
-        await _owned(apply())
+        return await _owned(apply())
 
     async def _reread_posture(self, robot: NaoqiRobot) -> None:
         if self._posture_names is None:
@@ -1119,6 +1131,97 @@ class NaoqiBridge:
                 self._restored.set()
 
         await _owned(restore())
+
+    async def apply_state(self, change: StateChange) -> None:
+        """Set the robot's state: the fields of a ``state`` block, at any moment of the
+        session (specs/state.md "`apply_state`"). A field left ``None`` is left as it
+        is; the others are set in the order of a change, where they differ.
+
+        ``NotSupportedError`` for a posture or awareness the robot lacks, ``BusyError``
+        while an exclusive item plays for a field its verb can't set then,
+        ``MotorsOffError`` for a posture or breathing on with the motors off; nothing
+        is sent then. A field that fails doesn't stop the others: once they are set,
+        ``CommandFailedError`` names it. A cancel waits for the change to end."""
+        verb = "apply_state"
+        robot = self._running_robot()  # NotRunningError while stopped, before the value
+        if not isinstance(change, StateChange):
+            raise TypeError(f"{verb} takes a StateChange, got {type(change).__name__}")
+        if change.is_empty():
+            return
+        if change.posture is not None:
+            self._require_posture(verb, change.posture)
+        if change.awareness is not None:
+            self._require_capability(
+                verb, "awareness", "basic awareness (ALBasicAwareness)"
+            )
+        target = StateTarget.from_settings(change)
+        moves = (
+            change.awake is not None
+            or change.posture is not None
+            or target.eyes is not None
+            or any(target.breathing.values())
+            or (change.awareness is not None and change.awareness.enabled)
+            or any(target.abilities.values())
+        )
+        if moves:
+            self._require_free(verb)
+        async with self._changing():
+            needs_motors = change.posture is not None or any(target.breathing.values())
+            if needs_motors and change.awake is not True:
+                await self._require_awake(verb)
+            if moves:
+                self._require_free(verb)  # again, after the awaits
+            applied = await self._apply_state(robot, target, verb, verb=True)
+            await self._note_change(robot, change, target, applied)
+        if applied.failed:
+            first = next(iter(applied.failed.values()))
+            raise CommandFailedError(
+                f"{verb}: could not set {', '.join(applied.failed)}: "
+                f"{first or type(first).__name__}"
+            ) from first
+
+    async def _note_change(
+        self,
+        robot: NaoqiRobot,
+        change: StateChange,
+        requested: StateTarget,
+        applied: Applied,
+    ) -> None:
+        """``apply_state`` during behaviors: the restore keeps the fields it set, as
+        read once it's done, so a field that failed keeps its earlier value."""
+        if self._target is None:
+            return
+        try:
+            read = await asyncio.to_thread(robot.read_state)
+        except Exception:
+            logger.debug("Reading the state after apply_state failed", exc_info=True)
+            now = requested  # the values asked for, short of a read
+        else:
+            now = StateTarget.from_read(read, eyes=self._eyes)
+        target = self._target
+        if target is None:  # the behaviors ended meanwhile
+            return
+        fields: dict[str, object] = {}
+        if change.awake is not None:
+            fields["awake"] = now.awake
+        if change.posture is not None:
+            fields.update(posture=now.posture, posture_family=now.posture_family)
+        if change.awareness is not None:
+            fields["awareness"] = now.awareness
+        if change.language is not None:
+            fields["language"] = now.language
+        if change.volume is not None:
+            fields["volume"] = now.volume
+        if "eyes" in applied.changed:
+            fields["eyes"] = requested.eyes
+        self._note(**{k: v for k, v in fields.items() if v is not None})
+        for chain in change.breathing or {}:
+            for leaf in breath_leaves(chain):
+                if (on := now.breathing.get(leaf)) is not None:
+                    target.breathing[leaf] = on
+        for ability in dict(change.abilities.items()):
+            if (on := now.abilities.get(ability)) is not None:
+                target.abilities[ability] = on
 
     async def read_state(self) -> RobotState:
         """The robot's state, as NAOqi answers it, and the eyes' colour the bridge last

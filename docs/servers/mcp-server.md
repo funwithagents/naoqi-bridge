@@ -76,8 +76,10 @@ Models tend to answer in text instead of calling `say` when asked to *be* the ro
 | `get_app_list()` | The installed apps, as JSON |
 | `run_app(app_id)`, `stop_app(app_id)` | Start one; stop it |
 | `get_running()` | What is playing now: `{"dances": [...], "expressive_reactions": [...], "body_actions": [...], "apps": [...]}` |
+| `read_state()` | The robot's state as JSON: Autonomous Life, the motors, the posture, breathing, basic awareness, the abilities, the eyes, the language, the volume ([../reference/api.md](../reference/api.md#the-robots-state)) |
+| `apply_state(state)` | Set any of it: `state` is an object with the fields of the config's `state` block ([../reference/configuration.md](../reference/configuration.md#state-the-robots-state)), each optional; a bad field comes back as the reason |
 
-Each tool's description is its docstring, which the model reads, and which says the order things go in: `wake_up` before a move, a `get_*` list before its verb. Deliberately not exposed: `stop_say`, the eyes, breathing, basic awareness and raw `run_behavior`, which belong to a program, not a conversation.
+Each tool's description is its docstring, which the model reads, and which says the order things go in: `wake_up` before a move, a `get_*` list before its verb. Deliberately not exposed: `stop_say`, the state's single-field verbs and raw `run_behavior`, which belong to a program, not a conversation; the eyes, breathing, basic awareness and the rest of the state are one `apply_state` call, read back with `read_state`.
 
 **Behaviors return once started.** A dance or an app can last minutes, and most MCP clients issue one tool call at a time, so `dance`, `expressive_reaction`, `body_action` and `run_app` return `"Nao started …"` as soon as the behavior is playing, and it goes on while the agent calls other tools. `get_running` says whether it is still playing and the matching `stop_*` tool ends it. A behavior that fails after it started is logged by the server and is simply gone from `get_running`.
 

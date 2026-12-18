@@ -1,5 +1,6 @@
-"""Live: the robot's state (specs/state.md), read, set at start, put back after a
-behavior and at stop; Autonomous Life disabled for the session and given back at stop.
+"""Live: the robot's state (specs/state.md), read, set at start and by
+``apply_state``, put back after a behavior and at stop; Autonomous Life disabled for
+the session and given back at stop.
 
 Run explicitly: `uv run pytest tests-e2e/test_live_state.py` (a sim; set
 NAOQI_E2E_SIM_VERSION for 2.5 or 2.8), or
@@ -18,6 +19,7 @@ from naoqi_bridge import (
     NaoqiBridge,
     NaoqiBridgeConfig,
     RobotState,
+    StateChange,
     StateSettings,
 )
 from naoqi_bridge.testing import live_config, live_session
@@ -100,6 +102,31 @@ def test_autonomous_life_is_disabled_for_the_session_and_given_back_at_stop():
     _, during, after, awake = asyncio.run(run())
     assert during == "disabled"
     assert (after, awake) == ("solitary", True)  # handed back: it woke the robot
+
+
+def test_apply_state_sets_what_it_names_and_stop_puts_it_back():
+    async def run() -> tuple[RobotState, RobotState, RobotState]:
+        async with NaoqiBridge(live_config()) as bridge:
+            before = await bridge.read_state()
+            assert before.awareness is not None
+            await bridge.apply_state(
+                StateChange(
+                    volume=30 if before.volume != 30 else 40,
+                    awareness=AwarenessSettings(enabled=not before.awareness.running),
+                )
+            )
+            during = await bridge.read_state()
+        async with NaoqiBridge(live_config()) as bridge:
+            after = await bridge.read_state()
+        return before, during, after
+
+    before, during, after = asyncio.run(run())
+    assert before.awareness is not None and during.awareness is not None
+    assert during.volume != before.volume
+    assert during.awareness.running != before.awareness.running
+    assert (during.awake, during.posture) == (before.awake, before.posture)  # left
+    assert after.volume == before.volume
+    assert after.awareness == before.awareness
 
 
 @pytest.mark.requires("room_to_move", "dances")

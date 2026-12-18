@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import inspect
 import io
 import json
 import logging
@@ -23,7 +24,7 @@ import sys
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Protocol, Self, cast
 
 import websockets
@@ -32,15 +33,20 @@ from websockets.asyncio.server import Server, ServerConnection
 from .bridge import BehaviorInfos, NaoqiBridge, TouchEvent
 from .camera import CameraFrame
 from .config import (
+    ABILITIES,
+    AwarenessSettings,
     ConfigError,
     JsonConfig,
+    LedSettings,
     NaoqiBridgeConfig,
+    StateChange,
     as_int,
     as_str,
     parse_block,
 )
 from .errors import BridgeError
 from .robot import CAMERAS, Camera, RobotConnectionError
+from .state import RobotState
 
 __all__ = [
     "PROTOCOL_VERSION",
@@ -68,7 +74,8 @@ FLUSH_S = 1.0
 
 # A command's ``commandData`` object.
 type CommandData = dict[str, Any]
-# A verb: runs the command, raising why it failed. A query: answers with a payload.
+# A verb: runs the command, raising why it failed. A query: answers with a payload,
+# or an awaitable of one.
 type Verb = Callable[[CommandData], Awaitable[None]]
 type Query = Callable[[], Any]
 
@@ -143,6 +150,80 @@ def _behavior_payload(behavior: BehaviorInfos) -> dict[str, Any]:
         "localizedName": asdict(behavior.localized_name),
         "description": behavior.description,
     }
+
+
+def _camel(name: str) -> str:
+    """A snake_case name as the protocol spells it: ``background_movement`` →
+    ``backgroundMovement``. A name without ``_`` (NAOqi's ``LArm``) is kept."""
+    head, *rest = name.split("_")
+    return head + "".join(word.capitalize() for word in rest)
+
+
+def _state_payload(state: RobotState) -> dict[str, Any]:
+    """``read_state()`` as the protocol's camelCase object (``ReadState``)."""
+    awareness = state.awareness
+    return {
+        "autonomousLife": state.autonomous_life,
+        "awake": state.awake,
+        "posture": state.posture,
+        "postureFamily": state.posture_family,
+        "breathing": dict(state.breathing),
+        "awareness": (
+            None
+            if awareness is None
+            else {
+                "running": awareness.running,
+                "engagementMode": awareness.engagement_mode,
+                "trackingMode": awareness.tracking_mode,
+            }
+        ),
+        "abilities": {_camel(k): v for k, v in state.abilities.items()},
+        "leds": dict(state.leds),
+        "language": state.language,
+        "volume": state.volume,
+    }
+
+
+# The keys of a state change, and of its blocks, as the config spells them; the
+# protocol spells them in camelCase. Breathing's keys are NAOqi's chain names, kept.
+_STATE_KEYS: dict[str, tuple[str, ...]] = {
+    "": tuple(f.name for f in fields(StateChange)),
+    "awareness": tuple(f.name for f in fields(AwarenessSettings)),
+    "abilities": ABILITIES,
+    "leds": tuple(f.name for f in fields(LedSettings)),
+}
+
+
+def _snake_keys(data: dict[str, Any], block: str) -> dict[str, Any]:
+    """``data``'s camelCase keys as the config's; one it doesn't know is refused."""
+    table = {_camel(name): name for name in _STATE_KEYS[block]}
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        if key not in table:
+            path = ".".join(p for p in ("commandData", _camel(block), key) if p)
+            raise CommandDataError(
+                f"unknown key {path!r}; expected one of: {', '.join(table)}"
+            )
+        out[table[key]] = value
+    return out
+
+
+def _state_change(data: CommandData) -> StateChange:
+    """``ApplyState``'s ``commandData``, checked as the config's ``state`` block is
+    (specs/naoqi-websocket-server.md "Commands"), its errors naming the camelCase
+    field."""
+    change = _snake_keys(data, "")
+    for block in ("awareness", "abilities", "leds"):
+        value = change.get(block)
+        if isinstance(value, dict):
+            change[block] = _snake_keys(cast(dict[str, Any], value), block)
+    try:
+        return StateChange.from_dict(change)
+    except ConfigError as e:
+        if not e.key:
+            raise CommandDataError(f"commandData {e.detail}") from None
+        key = ".".join(_camel(part) for part in e.key.split("."))
+        raise CommandDataError(f"commandData.{key} {e.detail}") from None
 
 
 class CommandDataError(ValueError):
@@ -248,6 +329,7 @@ class ClientSession:
             ),
             "RunBehavior": lambda d: b.run_behavior(_text(d, "name")),
             "StopBehavior": lambda d: b.stop_behavior(_text(d, "name")),
+            "ApplyState": lambda d: b.apply_state(_state_change(d)),
         }
         self._queries: dict[str, Query] = {
             "GetDanceBehaviors": lambda: [
@@ -260,6 +342,7 @@ class ClientSession:
             "GetAppBehaviors": lambda: [
                 _behavior_payload(x) for x in b.get_app_behaviors()
             ],
+            "ReadState": self._read_state,
         }
 
     @property
@@ -554,7 +637,10 @@ class ClientSession:
                 await self._verbs[command_id](cast(CommandData, command_data))
                 result = True
             elif command_id in self._queries:
-                result, data = True, self._queries[command_id]()
+                data = self._queries[command_id]()
+                if inspect.isawaitable(data):
+                    data = await data
+                result = True
             else:
                 message = f"command not found: {command_id}"
         except (BridgeError, ValueError) as e:  # a verb's own reason
@@ -576,6 +662,9 @@ class ClientSession:
                 "data": data,
             },
         )
+
+    async def _read_state(self) -> dict[str, Any]:
+        return _state_payload(await self._bridge.read_state())
 
     async def _generic(self, command_data: CommandData) -> None:
         self._log(logging.INFO, f"text = {_text(command_data, 'text')}")

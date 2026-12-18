@@ -18,12 +18,15 @@ from naoqi_bridge import (
     AwarenessRead,
     AwarenessSettings,
     BusyError,
+    CommandFailedError,
     ExclusiveSettings,
     LedSettings,
+    MotorsOffError,
     NaoqiBridge,
     NaoqiBridgeConfig,
     NotRunningError,
     NotSupportedError,
+    StateChange,
     StateSettings,
 )
 from naoqi_bridge.fake_robot import PEPPER, FakeNaoqiRobot
@@ -639,25 +642,6 @@ def test_stop_leaves_the_robot_with_restore_at_stop_off():
 
 # --- Autonomous Life ---------------------------------------------------------------
 
-SETTERS = {
-    "set_autonomous_life",
-    "wake_up",
-    "rest",
-    "go_to_posture",
-    "set_breathing",
-    "set_ability",
-    "start_awareness",
-    "stop_awareness",
-    "set_awareness_modes",
-    "fade_eyes",
-    "set_language",
-    "set_volume",
-}
-
-
-def setters(robot: FakeNaoqiRobot, since: int = 0) -> list[str]:
-    return [name for name in names(robot, since) if name in SETTERS]
-
 
 async def started_under_life(
     config: NaoqiBridgeConfig, life: str = "solitary"
@@ -878,3 +862,274 @@ def test_under_exclusivity_only_what_leaves_the_body_alone_is_allowed():
 
     robot = asyncio.run(run())
     assert robot.volume == 30  # set during the dance: kept by the restore
+
+
+# --- apply_state ----------------------------------------------------------------
+
+SETTERS = {
+    "set_autonomous_life",
+    "wake_up",
+    "rest",
+    "go_to_posture",
+    "set_breathing",
+    "set_ability",
+    "start_awareness",
+    "stop_awareness",
+    "set_awareness_modes",
+    "fade_eyes",
+    "set_language",
+    "set_volume",
+}
+
+
+def setters(robot: FakeNaoqiRobot, since: int = 0) -> list[str]:
+    return [name for name in names(robot, since) if name in SETTERS]
+
+
+def test_apply_state_sets_what_differs_in_the_order_of_a_change():
+    change = StateChange(
+        volume=30,
+        language="French",
+        leds=LedSettings(eyes="red"),
+        breathing={"Arms": True},
+        posture="Stand",
+        awake=True,
+    )
+
+    async def run() -> tuple[FakeNaoqiRobot, list[str], list[str], Any]:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            robot = fake(bridge)
+            since = len(robot.commands)
+            await bridge.apply_state(change)
+            first = setters(robot, since)
+            since = len(robot.commands)
+            await bridge.apply_state(change)  # the robot is there already
+            return robot, first, setters(robot, since), await bridge.read_state()
+
+    robot, first, again, read = asyncio.run(run())
+    assert first == [
+        "wake_up",
+        "go_to_posture",
+        "set_breathing",
+        "set_breathing",
+        "fade_eyes",
+        "set_language",
+        "set_volume",
+    ]
+    assert again == ["fade_eyes"]  # the eyes can't be read: set whenever named
+    assert robot.breathing == {"Head": False, "LArm": True, "RArm": True, "Legs": False}
+    assert (read.posture, read.language, read.volume) == ("Stand", "French", 30)
+    assert read.leds == {"eyes": "red"}
+
+
+def test_an_empty_apply_state_sends_nothing():
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            robot = fake(bridge)
+            since = len(robot.commands)
+            await bridge.apply_state(StateChange())
+            return names(robot, since)
+
+    assert asyncio.run(run()) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "error", "message"),
+    [
+        (StateChange(posture="Sit"), NotSupportedError, "a Pepper has no Sit posture"),
+        (StateChange(posture="Stand"), MotorsOffError, "the motors are off"),
+        (StateChange(breathing={"Body": True}), MotorsOffError, "the motors are off"),
+    ],
+)
+def test_apply_state_refuses_what_this_robot_cannot_take_before_sending_anything(
+    change: StateChange,
+    error: type[Exception],
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(FakeNaoqiRobot, "ROBOT", PEPPER)
+
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            robot = fake(bridge)
+            since = len(robot.commands)
+            with pytest.raises(error, match=message):
+                await bridge.apply_state(change)
+            return setters(robot, since)
+
+    assert asyncio.run(run()) == []
+
+
+def test_apply_state_wakes_the_robot_before_its_posture():
+    async def run() -> FakeNaoqiRobot:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            await bridge.apply_state(
+                StateChange(awake=True, posture="Stand", breathing={"Body": True})
+            )
+            return fake(bridge)
+
+    robot = asyncio.run(run())
+    assert robot.awake and robot.posture == "Stand"
+    assert robot.breathing == dict.fromkeys(robot.breathing, True)
+
+
+def test_apply_state_of_awareness_needs_a_robot_with_awareness(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        FakeNaoqiRobot, "CAPABILITIES", FakeNaoqiRobot.CAPABILITIES - {"awareness"}
+    )
+
+    async def run() -> list[str]:
+        async with NaoqiBridge("fake") as bridge:
+            robot = fake(bridge)
+            since = len(robot.commands)
+            with pytest.raises(NotSupportedError, match="no basic awareness"):
+                await bridge.apply_state(
+                    StateChange(volume=20, awareness=AwarenessSettings(enabled=False))
+                )
+            return names(robot, since)
+
+    assert asyncio.run(run()) == []
+
+
+def test_a_field_that_fails_is_reported_once_the_others_are_set(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # NAOqi 2.1's abilities: no blinking. The language and the volume still hold.
+    monkeypatch.setattr(
+        FakeNaoqiRobot,
+        "ABILITIES",
+        frozenset({"background_movement", "listening_movement"}),
+    )
+    change = StateChange(
+        abilities=AbilitySettings(blinking=True, background_movement=True),
+        language="French",
+        volume=30,
+    )
+
+    async def run() -> FakeNaoqiRobot:
+        async with NaoqiBridge(state(restore_at_stop=False)) as bridge:
+            with pytest.raises(
+                CommandFailedError, match="could not set the blinking ability"
+            ) as caught:
+                await bridge.apply_state(change)
+            assert isinstance(caught.value.__cause__, NotSupportedError)
+            return fake(bridge)
+
+    robot = asyncio.run(run())
+    assert robot.abilities == {"background_movement": True, "listening_movement": False}
+    assert (robot.language, robot.volume) == ("French", 30)
+
+
+def test_apply_state_under_exclusivity_takes_only_what_leaves_the_body_alone():
+    config = NaoqiBridgeConfig(
+        exclusive=ExclusiveSettings(kinds=("dance",)),
+        state=StateSettings(restore_at_stop=False),
+    )
+
+    async def run() -> tuple[FakeNaoqiRobot, list[str]]:
+        async with NaoqiBridge(config) as bridge:
+            robot = fake(bridge)
+            await bridge.wake_up()
+            robot.behavior_duration_s = 5.0
+            dance = asyncio.ensure_future(bridge.dance(DANCE))
+            await wait_until(lambda: robot.running_behaviors == [DANCE])
+            await bridge.apply_state(
+                StateChange(
+                    volume=30,
+                    language="French",
+                    breathing={"Body": False},
+                    abilities=AbilitySettings(blinking=False),
+                    awareness=AwarenessSettings(enabled=False),
+                )
+            )
+            since = len(robot.commands)
+            for refused in (
+                StateChange(volume=40, leds=LedSettings(eyes="red")),
+                StateChange(volume=40, breathing={"Arms": True}),
+                StateChange(volume=40, awake=True),
+                StateChange(volume=40, abilities=AbilitySettings(blinking=True)),
+                StateChange(volume=40, awareness=AwarenessSettings(enabled=True)),
+            ):
+                with pytest.raises(BusyError, match="apply_state: dance"):
+                    await bridge.apply_state(refused)
+            refused_sent = setters(robot, since)
+            await bridge.stop_dance(DANCE)
+            await dance
+            return robot, refused_sent
+
+    robot, refused_sent = asyncio.run(run())
+    assert refused_sent == []
+    assert (robot.volume, robot.language) == (30, "French")  # kept by the restore
+
+
+def test_apply_state_during_a_behavior_is_kept_and_undone_at_stop():
+    async def run() -> tuple[FakeNaoqiRobot, Any]:
+        bridge = NaoqiBridge("fake")
+        await bridge.start()
+        robot = fake(bridge)
+        await ready(bridge)
+        robot.behavior_duration_s = 5.0
+        dance = asyncio.ensure_future(bridge.dance(DANCE))
+        await wait_until(lambda: robot.running_behaviors == [DANCE])
+        await bridge.apply_state(
+            StateChange(
+                volume=80,
+                breathing={"Arms": True},
+                leds=LedSettings(eyes="red"),
+                awareness=AwarenessSettings(enabled=False),
+            )
+        )
+        disturb(robot)  # the behavior changes them all again
+        robot.stop_behavior(DANCE)
+        await dance
+        after_dance = await bridge.read_state()
+        await bridge.stop()
+        return robot, after_dance
+
+    robot, after_dance = asyncio.run(run())
+    assert after_dance.volume == 80
+    assert after_dance.breathing == {
+        "Head": False,
+        "LArm": True,
+        "RArm": True,
+        "Legs": False,
+    }
+    assert after_dance.awareness is not None and not after_dance.awareness.running
+    assert after_dance.leds == {"eyes": "red"}
+    # stop() puts back the state found at start(): at rest, breathing off, volume 50.
+    assert not robot.awake
+    assert robot.breathing == dict.fromkeys(robot.breathing, False)
+    assert robot.volume == 50
+
+
+def test_apply_state_needs_a_running_bridge_and_a_state_change():
+    async def run() -> None:
+        with pytest.raises(NotRunningError):
+            await NaoqiBridge("fake").apply_state(StateChange(volume=20))
+        async with NaoqiBridge("fake") as bridge:
+            with pytest.raises(TypeError, match="takes a StateChange"):
+                await bridge.apply_state({"volume": 20})  # pyright: ignore[reportArgumentType]
+
+    asyncio.run(run())
+
+
+def test_a_state_change_loads_as_the_state_block_does():
+    change = StateChange.from_dict(
+        {"awake": True, "breathing": {"Body": False}, "abilities": {"blinking": True}}
+    )
+    assert change == StateChange(
+        awake=True,
+        breathing={"Body": False},
+        abilities=AbilitySettings(blinking=True),
+    )
+    with pytest.raises(ValueError, match="unknown key 'restore_at_stop'"):
+        StateChange.from_dict(
+            {"restore_at_stop": False}
+        )  # the config's, not a change's
+    with pytest.raises(ValueError, match="posture needs the motors on"):
+        StateChange.from_dict({"posture": "Stand", "awake": False})
+    # The bridge disables Autonomous Life for the session: not a change's to set.
+    with pytest.raises(ValueError, match="unknown key 'autonomous_life'"):
+        StateChange.from_dict({"autonomous_life": "solitary"})
