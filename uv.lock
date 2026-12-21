@@ -876,7 +876,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=1.9,<2" },
-    { name = "naoqi-sim", extras = ["viewer", "webcam"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=b3d658e72d298d1dc9fe76665c3d3153c5fa3547" },
+    { name = "naoqi-sim", extras = ["viewer", "webcam"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", git = "https://github.com/funwithagents/naoqi-sim?rev=35c752bda9882489fb276720ff29345fbbb9c9e5" },
     { name = "naoqi-viewer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'viewer') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'viewer') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'viewer')", git = "https://github.com/funwithagents/naoqi-viewer?rev=8748114c7137feec2cce8557d0699023fcd9c12f" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=10" },
@@ -901,7 +901,7 @@ dev = [
 [[package]]
 name = "naoqi-sim"
 version = "1.0.0"
-source = { git = "https://github.com/funwithagents/naoqi-sim?rev=b3d658e72d298d1dc9fe76665c3d3153c5fa3547#b3d658e72d298d1dc9fe76665c3d3153c5fa3547" }
+source = { git = "https://github.com/funwithagents/naoqi-sim?rev=35c752bda9882489fb276720ff29345fbbb9c9e5#35c752bda9882489fb276720ff29345fbbb9c9e5" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
