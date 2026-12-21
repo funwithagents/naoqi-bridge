@@ -1,6 +1,6 @@
 # naoqi-sim moved to its fixes after 1.0.0
 
-**Status:** In progress
+**Status:** Done
 
 Moves the pinned naoqi-sim from `b3d658e` (2026-12-12, version 1.0.0) to `35c752b` (2026-12-21, still 1.0.0). naoqi-viewer stays at `8748114`: the new naoqi-sim pins the same commit, and [project.md](../specs/project.md) asks the two to move together.
 
@@ -31,4 +31,10 @@ Left out: exposing the webcam size in the bridge's `sim` block. naoqi-sim's own 
 ## Verification
 
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`: pass (630 tests).
-- The live tier at the new pin: CI's `e2e-sim` on the pull request.
+- The live tier at the new pin: CI's `e2e-sim` on `main` after the merge (run 50794082400, 2026-12-21), images built from the new pin — the pull request's jobs were cancelled by the merge:
+
+  | Sim | Result |
+  |---|---|
+  | 2.1 | 37 passed, 11 skipped |
+  | 2.5 (a Pepper) | 35 passed, 13 skipped |
+  | 2.8 | 37 passed, 11 skipped |
