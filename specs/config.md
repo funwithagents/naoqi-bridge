@@ -100,7 +100,7 @@ class PerceptionSettings:
     people: PerceptionModuleSettings = field(default_factory=PerceptionModuleSettings)  # enabled: bool = False
 
 @dataclass
-class StateSettings:       # state.md "The `state` block": every field None leaves it as found
+class StateChange:         # state.md "The `state` block": every field None leaves it as found; what apply_state takes
     awake: bool | None = None
     posture: str | None = None
     breathing: Mapping[BreathChain, bool] | None = None   # Body, Arms, Head, LArm, RArm, Legs; applied in order
@@ -109,6 +109,9 @@ class StateSettings:       # state.md "The `state` block": every field None leav
     leds: LedSettings = field(default_factory=LedSettings)              # eyes: str | None
     language: str | None = None
     volume: int | None = None                              # 0–100
+
+@dataclass
+class StateSettings(StateChange):   # the block: the fields, and the restore switches
     restore_after_behaviors: bool = True
     restore_at_stop: bool = True
 

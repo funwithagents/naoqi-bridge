@@ -63,6 +63,8 @@ Every message, both ways, is `{"id": "<message id>", "data": {…}}`. Payload ke
 | `BodyAction` / `StopBodyAction` | `{"bodyActionId"}` | — |
 | `RunApp` / `StopApp` | `{"appId"}` | — |
 | `RunBehavior` / `StopBehavior` | `{"name"}` | — |
+| `ReadState` | `{}` | The robot's state: `{"autonomousLife", "awake", "posture", "postureFamily", "breathing": {"Head", "LArm", "RArm", "Legs"}, "awareness": {"running", "engagementMode", "trackingMode"} \| null, "abilities": {"blinking", "backgroundMovement", "listeningMovement", "speakingMovement"}, "leds": {"eyes"}, "language", "volume"}`, `null` where the robot couldn't read a field ([api.md](../reference/api.md#the-robots-state)) |
+| `ApplyState` | The fields of the config's `state` block in camelCase, each optional: `{"awake"?, "posture"?, "breathing"?: {"Body": true, …}, "awareness"?: {"enabled", "engagementMode", "trackingMode"}, "abilities"?: {"blinking", "backgroundMovement", …}, "leds"?: {"eyes"}, "language"?, "volume"?}`: set what it names, leave the rest ([configuration.md](../reference/configuration.md#state-the-robots-state)). Checked as the config is: an unknown field is an error, not ignored | — |
 | `GenericNao` | `{"text"}` | — (logged only) |
 
 **Server to client**:

@@ -18,7 +18,14 @@ from typing import Any, Literal, Self
 from mcp.server.fastmcp import FastMCP
 
 from .bridge import NaoqiBridge
-from .config import ConfigError, JsonConfig, NaoqiBridgeConfig, as_choice, parse_block
+from .config import (
+    ConfigError,
+    JsonConfig,
+    NaoqiBridgeConfig,
+    StateChange,
+    as_choice,
+    parse_block,
+)
 from .errors import BridgeError, ViewerError
 from .robot import RobotConnectionError
 
@@ -142,6 +149,8 @@ class NaoqiMcpServer:
             self.run_app,
             self.stop_app,
             self.get_running,
+            self.read_state,
+            self.apply_state,
         ):
             self.mcp.add_tool(tool)
 
@@ -494,6 +503,78 @@ class NaoqiMcpServer:
                 "body_actions": list(bridge.current_body_actions),
                 "apps": list(bridge.current_apps),
             }
+        )
+
+    async def read_state(self) -> str:
+        """Read Nao's state: Autonomous Life (disabled while the bridge drives Nao),
+        whether the motors are on, the posture, breathing per chain, basic awareness,
+        the autonomous abilities, the eyes' colour (the last one set), the speech
+        language and the volume.
+
+        Returns:
+            str: JSON object with "autonomous_life", "awake", "posture",
+                "posture_family", "breathing", "awareness" ("running",
+                "engagement_mode", "tracking_mode"), "abilities", "leds" ("eyes"),
+                "language" and "volume"; null where Nao couldn't read a field
+        """
+        try:
+            state = await self.naoqi_bridge.read_state()
+        except BridgeError as e:
+            return f"Nao failed to read its state: {e}"
+        awareness = state.awareness
+        return json.dumps(
+            {
+                "autonomous_life": state.autonomous_life,
+                "awake": state.awake,
+                "posture": state.posture,
+                "posture_family": state.posture_family,
+                "breathing": dict(state.breathing),
+                "awareness": (
+                    None
+                    if awareness is None
+                    else {
+                        "running": awareness.running,
+                        "engagement_mode": awareness.engagement_mode,
+                        "tracking_mode": awareness.tracking_mode,
+                    }
+                ),
+                "abilities": dict(state.abilities),
+                "leds": dict(state.leds),
+                "language": state.language,
+                "volume": state.volume,
+            }
+        )
+
+    async def apply_state(self, state: dict[str, Any]) -> str:
+        """Set Nao's state: only the fields given change, the others stay as they are.
+        Call read_state to see the state before or after.
+
+        Args:
+            state: a JSON object with any of these fields:
+                - "awake": true to enable the motors, false to rest
+                - "posture": a posture Nao has, e.g. "Stand" (needs the motors on)
+                - "breathing": chains to true or false, e.g. {"Body": true};
+                  chains "Body", "Arms", "Head", "LArm", "RArm", "Legs"
+                - "awareness": {"enabled": true or false, "engagement_mode":
+                  "Unengaged", "SemiEngaged" or "FullyEngaged", "tracking_mode":
+                  "Head", "BodyRotation", "WholeBody" or "MoveContextually"}: basic
+                  awareness, which turns Nao toward people
+                - "abilities": "blinking", "background_movement",
+                  "listening_movement", "speaking_movement", each true or false
+                - "leds": {"eyes": "white", "red", "green", "blue", "yellow",
+                  "magenta" or "cyan"}
+                - "language": the speech language, e.g. "English", "French"
+                - "volume": 0 to 100
+
+        Returns:
+            str: Status message indicating success or failure, with the reason
+        """
+
+        async def apply() -> None:
+            await self.naoqi_bridge.apply_state(StateChange.from_dict(state))
+
+        return await _attempt(
+            apply(), "Nao's state is set", "Nao failed to apply the state"
         )
 
     # endregion

@@ -382,6 +382,105 @@ def test_catalog_commands_use_camel_case_payloads():
     }
 
 
+def test_apply_state_and_read_state_speak_camel_case():
+    apply = command(
+        "c1",
+        "ApplyState",
+        awake=True,
+        breathing={"Arms": True},
+        abilities={"backgroundMovement": True, "blinking": None},
+        awareness={"enabled": False, "engagementMode": "SemiEngaged"},
+        leds={"eyes": "red"},
+        volume=30,
+    )
+    socket = MemorySocket([apply], answers=2)
+
+    async def run() -> None:
+        async with connected(TOUCH_ONLY) as bridge:
+            serving = asyncio.ensure_future(
+                ClientSession(bridge, TOUCH_ONLY, socket).serve()
+            )
+            await wait_until(lambda: len(socket.of("CommandEnded")) == 1)
+            socket.push(command("c2", "ReadState"))  # once the change is done
+            await serving
+
+    asyncio.run(run())
+    applied, read = socket.of("CommandEnded")
+    assert (applied["commandUuid"], applied["resultType"]) == ("c1", "Success")
+    assert read["resultType"] == "Success"
+    assert read["data"] == {
+        "autonomousLife": "disabled",
+        "awake": True,
+        "posture": "Crouch",  # woken where it rested, as NAOqi 2.1 names it
+        "postureFamily": "Standing",
+        "breathing": {"Head": False, "LArm": True, "RArm": True, "Legs": False},
+        "awareness": {
+            "running": False,
+            "engagementMode": "SemiEngaged",
+            "trackingMode": "Head",
+        },
+        "abilities": {
+            "blinking": False,
+            "backgroundMovement": True,
+            "listeningMovement": False,
+            "speakingMovement": False,
+        },
+        "leds": {"eyes": "red"},
+        "language": "English",
+        "volume": 30,
+    }
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (
+            {"abilities": {"blinkng": True}},
+            (
+                "unknown key 'commandData.abilities.blinkng'; expected one of: "
+                "blinking, backgroundMovement, listeningMovement, speakingMovement"
+            ),
+        ),
+        ({"restoreAtStop": False}, "unknown key 'commandData.restoreAtStop'"),
+        # The bridge disables Autonomous Life for the session: not a client's to set.
+        (
+            {"autonomousLife": "solitary"},
+            "unknown key 'commandData.autonomousLife'",
+        ),
+        ({"volume": 101}, "commandData.volume must be an integer from 0 to 100"),
+        ({"awake": "yes"}, "commandData.awake must be a boolean, got 'yes'"),
+        (
+            {"awareness": {"trackingMode": "Eyes"}},
+            "commandData.awareness.trackingMode must be one of",
+        ),
+        ({"breathing": {"Tail": True}}, "commandData.breathing.Tail must be one of"),
+        (
+            {"posture": "Stand", "awake": False},
+            "commandData.posture needs the motors on",
+        ),
+    ],
+)
+def test_apply_state_checks_its_fields_as_the_config_does(
+    data: dict[str, Any], message: str
+):
+    socket, robot_calls = session([command("c1", "ApplyState", **data)], answers=1)
+    [ended] = socket.of("CommandEnded")
+    assert ended["resultType"] == "Error"
+    assert ended["message"].startswith(message), ended["message"]
+    assert not {"wake_up", "set_volume", "set_ability"} & set(robot_calls)
+
+
+def test_apply_state_reports_the_bridge_s_refusal():
+    # A posture with the motors off: the bridge's MotorsOffError, nothing sent.
+    socket, robot_calls = session(
+        [command("c1", "ApplyState", posture="Stand")], answers=1
+    )
+    [ended] = socket.of("CommandEnded")
+    assert ended["resultType"] == "Error"
+    assert ended["message"] == "apply_state: the motors are off; call wake_up() first"
+    assert "go_to_posture" not in robot_calls
+
+
 def test_a_stop_command_ends_a_running_dance():
     async def run() -> MemorySocket:
         async with connected(AWAKE) as bridge:
